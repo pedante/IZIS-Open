@@ -40,9 +40,21 @@ def exercise():
         def passed(label):
             checks.append(label); print('PASS:', label, flush=True)
         call('acquire'); assert not state['active']
-        call('new', size=9, color='B', mode='normal', difficulty='ai:default')
+        call('new', size=9, color='B', mode='normal', difficulty='ai:default',
+             smartgo=dict(program='katrain', strength='rank', rank='10k', threshold=None),
+             analysis_options=dict(visits=64, after_each=False))
         observe([]); assert state['ready']
-        passed('Authenticated 9x9 game and explicit full-grid reconciliation')
+        assert state['smartgo_active'] and state['position_analysis'] is None
+        call('analyze', visits=64, after_each=False)
+        deadline = time.monotonic() + 40
+        while not state['position_analysis'] and time.monotonic() < deadline:
+            time.sleep(.25)
+            call('status')
+        analysis = state['position_analysis']
+        assert analysis and len(analysis['policy']) == 82 and len(analysis['ownership']) == 81
+        call('analyze', visits=64, after_each=False)
+        assert state['position_analysis'] == analysis
+        passed('Authenticated 9x9 game, on-demand real KataGo fields and shared cache')
         stones = [[0, 1, 'B']]; observe(stones)
         result = call('physical_proposal', point=[0, 1], color='B', physical=grid(stones))
         assert result['proposal']['accepted'] and result['depth'] == 1

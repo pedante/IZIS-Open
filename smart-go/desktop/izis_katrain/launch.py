@@ -9,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def configure(runtime, katago, size, visits, backend="local", remote_url=None):
+def configure(runtime, katago, size, visits, backend="local", remote_url=None, human_model=None):
     if backend not in ("local", "remote"):
         raise ValueError("Unsupported engine backend")
     runtime = Path(runtime).resolve()
@@ -44,7 +44,14 @@ def configure(runtime, katago, size, visits, backend="local", remote_url=None):
         if not config["engine"].get("remote_url"):
             raise ValueError("Read19 is not configured; run with --engine read19 --setup-read19 first")
         runtime.chmod(0o700)
-    if not exists or remote_url is not None:
+    model_changed = False
+    if human_model is not None:
+        model = Path(human_model).expanduser().resolve()
+        if backend != "local" or not model.is_file():
+            raise ValueError("Select an existing KataGo Human SL model with the local engine")
+        model_changed = config["engine"].get("humanlike_model") != str(model)
+        config["engine"]["humanlike_model"] = str(model)
+    if not exists or remote_url is not None or model_changed:
         # Create private before writing: the remote URL contains an access token.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as stream:
@@ -65,6 +72,13 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
         request_analysis = engine.request_analysis
         engine.last_analysis_response = None
         def request(node, callback, *args, **kwargs):
+            touch = getattr(katrain, "touch", None)
+            explicit = kwargs.pop("smartgo", False)
+            if touch and touch.play.options and not explicit:
+                return
+            if explicit and config.get("backend", "local") == "local":
+                # Root ownership is enough for the touchscreen.
+                kwargs["ownership"] = True
             def received(result, partial):
                 if not partial and result.get("rootInfo", {}).get("visits", 0) > 0:
                     engine.last_analysis_response = time.time()
@@ -85,11 +99,24 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
 
         def __call__(self, message, *args, **kwargs):
             if self.touch and self.touch.leased and message.replace("-", "_") not in (
-                "touch_request", "izis_tick", "update_state", "ai_move", "save_game"
+                "touch_request", "touch_analysis", "izis_tick", "update_state", "ai_move", "save_game"
             ):
                 self.log("Touchscreen owns this game; disconnect it before using desktop controls")
                 return
             super().__call__(message, *args, **kwargs)
+
+        def update_calculated_ranks(self):
+            super().update_calculated_ranks()
+            options = self.touch.play.options if self.touch else None
+            if options and options["strength"] in ("rank", "human"):
+                from .play import rank_number
+
+                for player in self.players_info.values():
+                    if player.ai:
+                        player.calculated_rank = rank_number(options["rank"])
+
+        def _do_touch_analysis(self, callback, *args):
+            callback(*args)
 
         def _do_touch_request(self, request, future, deadline):
             import time
@@ -123,12 +150,22 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
                 self.control_server = ControlServer(self, runtime / "pairing", port=control_port)
                 pairing_button = Button(text="Android pairing", size_hint=(1, None), height=40)
                 def pairing(*_):
+                    import socket
                     from kivy.uix.popup import Popup
                     from kivy.uix.textinput import TextInput
+
+                    host = "This computer’s LAN address"
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+                        try:
+                            route.connect(("192.0.2.1", 9))
+                            host = route.getsockname()[0]
+                        except OSError:
+                            pass
                     code = self.control_server.pairing
-                    Popup(title="Private pairing — enter on your Izis screen",
-                          content=TextInput(text=f"Port: {control_port}\nSHA-256: {code['fingerprint']}\nPairing key: {code['token']}",
-                                            readonly=True), size_hint=(0.9, 0.5)).open()
+                    Popup(title="Pairing details for Smart Go",
+                          content=TextInput(text=f"IP / hostname: {host}\nPort: {control_port}\n"
+                                                 f"SHA-256: {code['fingerprint']}\nPairing key: {code['token']}",
+                                            readonly=True), size_hint=(0.95, 0.55)).open()
                 pairing_button.bind(on_release=pairing)
                 self.board_controls.parent.add_widget(pairing_button)
 
@@ -157,6 +194,9 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
                 self.board_link.display({})
                 return
             self.izis.refresh(accept_move=False)
+            if self.touch and self.touch.leased and self.touch.play.options and not self.touch.review:
+                self.touch.play.tick(self.izis.ready)
+                self.izis.refresh()
             for event in self.board_link.buttons():
                 self.izis.button(*event)
             if self.touch:
@@ -169,7 +209,12 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
         def _do_update_state(self, *args, **kwargs):
             if self.izis and self.game.board_size == (self.board_link.size, self.board_link.size):
                 self.izis.refresh()
-            super()._do_update_state(*args, **kwargs)
+            if self.touch and self.touch.play.options:
+                node = self.game.current_node
+                redraw = kwargs.get("redraw_board", args[0] if args else False)
+                Clock.schedule_once(lambda _dt: self.update_gui(node, redraw_board=redraw), -1)
+            else:
+                super()._do_update_state(*args, **kwargs)
             if self.izis:
                 if self.game.board_size == (self.board_link.size, self.board_link.size):
                     self.izis.refresh()
@@ -188,7 +233,7 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
             super()._do_play(coords)
 
         def _do_ai_move(self, node=None):
-            if self.touch and (self.touch.save_error or self.touch.review):
+            if self.touch and (self.touch.save_error or self.touch.review or self.touch.play.options):
                 return
             if self.izis and self.board_link.active:
                 if self.game.board_size != (self.board_link.size, self.board_link.size):
@@ -223,6 +268,7 @@ def main():
     parser.add_argument("--engine", choices=("local", "read19"), default="local")
     parser.add_argument("--setup-read19", action="store_true", help="Privately enter the Read19 URL and exit without connecting")
     parser.add_argument("--katago", default=str(ROOT / "runtime/katago/squashfs-root/AppRun"))
+    parser.add_argument("--human-model", help="Optional KataGo Human SL model file")
     parser.add_argument("--runtime", help="Separate saved settings; defaults to runtime/session or runtime/read19")
     parser.add_argument("--human-only", action="store_true")
     parser.add_argument("--control-port", type=int, default=0,
@@ -253,8 +299,12 @@ def main():
             parser.error(str(exc))
     profile = args.runtime or str(ROOT / "runtime" / ("session" if args.engine == "local" else "read19"))
     try:
+        human_model = args.human_model
+        if args.engine == "local" and human_model is None:
+            from .human_model import install
+            human_model = install(ROOT / "runtime" / "katago")
         runtime = configure(profile, args.katago, args.size, args.visits,
-                            backend="local" if args.engine == "local" else "remote", remote_url=url)
+                            backend="local" if args.engine == "local" else "remote", remote_url=url, human_model=human_model)
         if args.engine == "read19":
             from .remote import validate_read19_url
             validate_read19_url(json.loads((runtime / "config.json").read_text())["engine"]["remote_url"])

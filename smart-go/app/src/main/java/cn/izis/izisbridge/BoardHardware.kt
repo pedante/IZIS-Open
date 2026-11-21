@@ -11,7 +11,8 @@ internal fun wireIndex(point: Int, size: Int): Int {
 
 /** Manufacturer Binder owns all serial writes. */
 class BoardHardware(private val context: Context, private val update: (String) -> Unit,
-                    private val snapshot: (IntArray?) -> Unit, private val whiteLongPress: () -> Unit = {}) {
+                    private val snapshot: (IntArray?) -> Unit, private val whiteLongPress: () -> Unit = {},
+                    private val analyze: ((BoardAnalysis) -> Unit)? = null) {
     private val diagnostics = java.util.ArrayDeque<String>()
     private var lastDiagnostic = ""
     internal fun diagnostic(event: String) {
@@ -89,7 +90,9 @@ class BoardHardware(private val context: Context, private val update: (String) -
                 if (!text.startsWith("RX: ")) return
                 val frame = text.removePrefix("RX: ")
                 leds?.receive(frame)
-                if (active && buttons.accept(frame, android.os.SystemClock.elapsedRealtime())) whiteLongPress()
+                if (active) buttons.action(frame, android.os.SystemClock.elapsedRealtime())?.let {
+                    if (analyze != null) analyze.invoke(it) else if (it == BoardAnalysis.BEST) whiteLongPress()
+                }
                 if (!active || !frame.startsWith("~SDA")) return
                 try {
                     observed = BoardPosition.decode(frame)
@@ -103,15 +106,16 @@ class BoardHardware(private val context: Context, private val update: (String) -
         }).also { it.connect() }
         main.post(tick)
     }
+    var brightness = 6
     fun display(points: Map<Int, Int>, size: Int, suggestions: IntArray = IntArray(0)) {
         if (!active || stopping) return
         val board = observed ?: run { leds?.display(emptyMap()); return }
         val pattern = linkedMapOf<Int, String>()
-        BoardPosition.boundary(size).forEachIndexed { p, boundary -> if (boundary) pattern[361 - p] = LedController.GREEN }
-        suggestions.forEachIndexed { p, rgb -> if (rgb != 0 && board[p] == 0) pattern[361 - p] = LedController.RED }
+        BoardPosition.boundary(size).forEachIndexed { p, boundary -> if (boundary) pattern[361 - p] = LedController.color(0x000800, brightness) }
+        suggestions.forEachIndexed { p, rgb -> if (rgb != 0 && board[p] == 0) pattern[361 - p] = LedController.color(rgb, brightness) }
         // Guide one missing stone at a time. The screen lists all outstanding corrections.
         val indicator = (points.entries.firstOrNull { board[BoardPosition.fullPoint(it.key, size)] == 0 } ?: points.entries.firstOrNull())?.let {
-            (361 - BoardPosition.fullPoint(it.key, size)) to if (it.value == 1) LedController.GREEN else LedController.WHITE
+            (361 - BoardPosition.fullPoint(it.key, size)) to LedController.color(if (it.value == 1) 0x000800 else 0x080808, brightness)
         }
         leds?.display(pattern, indicator)
     }

@@ -57,10 +57,10 @@ class TrainingDeviceTest {
     }
     @Test fun matchNavigationAndSettings() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            onView(withText("Start Game")).perform(scrollTo()).check(matches(isDisplayed()))
-            onView(withText("Start Game")).perform(scrollTo(), click())
-            onView(withText("Local Computer")).perform(click())
-            onView(withText("Start Game · Local Computer")).check(matches(isDisplayed()))
+            onView(withText("New Game")).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText("New Game")).perform(scrollTo(), click())
+            onView(withText("Opponent")).check(matches(isDisplayed()))
+            onView(withText("Engine provider")).check(matches(isDisplayed()))
             onView(withText("Cancel")).perform(click())
             onView(withText("Settings")).perform(click())
             onView(withText("Submit stable human moves automatically")).perform(scrollTo()).check(matches(isDisplayed()))

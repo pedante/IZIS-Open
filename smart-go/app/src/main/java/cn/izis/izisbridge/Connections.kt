@@ -65,7 +65,17 @@ internal fun rankedMoves(moves: JSONArray): JSONArray = JSONArray(
     (0 until moves.length()).map { moves.getJSONObject(it) }.sortedBy { it.optInt("order", Int.MAX_VALUE) }
 )
 
-class Read19Connection(private val changed: () -> Unit, private val completed: (String, JSONObject?) -> Unit) {
+internal fun validateKifubaraUrl(value: String): String {
+    val url = value.trim()
+    require(url.matches(Regex("wss://kifubara\\.app/ws/katago/[A-Za-z0-9._~%-]+"))) {
+        "Use the personal wss://kifubara.app/ws/katago/ URL from your account"
+    }
+    return url
+}
+
+class Read19Connection(private val changed: () -> Unit, private val completed: (String, JSONObject?) -> Unit,
+                       private val kifubara: Boolean) {
+    constructor(changed: () -> Unit, completed: (String, JSONObject?) -> Unit) : this(changed, completed, false)
     val status = ProfileStatus()
     private val client = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS)
@@ -84,7 +94,7 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
 
     @Synchronized fun configure(value: String) {
         disconnect()
-        credential = validateCloudCredential(value)
+        credential = if (kifubara) validateKifubaraUrl(value) else validateCloudCredential(value)
         lastUsage = null; usageTime = 0; lastUsageAttempt = 0
         status.apply { state = ConnectionState.UNTESTED; configuration = "Configured"; authentication = "Not checked"; analysis = "Not verified"; quota = "Usage unavailable"; lastCheck = 0; message = "" }
         changed()
@@ -118,9 +128,9 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
                             status.state = providerState(400, result.optString("errorCode", result.optJSONObject("error")?.optString("code") ?: ""))
                             status.message = safeError(status.state)
                             completed(id, null)
-                        } else if (result.has("rootInfo") && result.has("moveInfos") && !result.optBoolean("isDuringSearch", false)) {
+                        } else if (result.has("rootInfo") && !result.optBoolean("isDuringSearch", false)) {
                             require(result.getJSONObject("rootInfo").optInt("visits") > 0)
-                            result.put("moveInfos", rankedMoves(result.getJSONArray("moveInfos")))
+                            result.optJSONArray("moveInfos")?.let { result.put("moveInfos", rankedMoves(it)) }
                             pending.remove(id)
                             status.apply { state = ConnectionState.READY; analysis = "Successful response"; lastCheck = System.currentTimeMillis(); message = "" }
                             completed(id, result)
@@ -130,6 +140,9 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
                     } catch (_: Exception) {
                         status.state = ConnectionState.UNSUPPORTED
                         status.message = "Invalid analysis response"
+                        val ids = pending.keys.toList()
+                        pending.clear()
+                        ids.forEach { completed(it, null) }
                         changed()
                     }
                 }
@@ -174,7 +187,7 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
         }
     }
     @Synchronized fun refreshUsage(manual: Boolean = false) {
-        if (credential.isEmpty()) return
+        if (kifubara || credential.isEmpty()) return
         if (credential.startsWith("wss://")) {
             status.quota = "Usage unavailable — compatibility URL. Configure a kg_live_ key with usage:read."
             changed(); return
@@ -223,6 +236,17 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
         status.network = "Disconnected"
         changed()
     }
+}
+
+internal fun phoneDesktopPairing(fields: Map<String, String>, saved: JSONObject?): JSONObject {
+    val fingerprint = fields.getValue("fingerprint")
+    val sameCertificate = fingerprint.replace(":", "").equals(saved?.optString("fingerprint")?.replace(":", ""), ignoreCase = true)
+    val token = fields.getValue("token").ifEmpty {
+        require(sameCertificate) { "Enter a pairing key for this certificate" }
+        saved!!.getString("token")
+    }
+    return JSONObject().put("host", fields.getValue("host")).put("port", fields.getValue("port").toInt())
+        .put("fingerprint", fingerprint).put("token", token)
 }
 
 class DesktopConnection(host: String, port: Int, fingerprint: String, private val token: String) {

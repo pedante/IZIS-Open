@@ -17,6 +17,7 @@ class GoBoardView(context: Context) : View(context) {
     var policy: JSONArray? = null
     var candidates: JSONArray? = null
     var heatmap = false
+    var analysisMarks: List<AnalysisMark> = emptyList()
     var marked: Set<Int> = emptySet()
     var onPoint: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -34,6 +35,18 @@ class GoBoardView(context: Context) : View(context) {
         }
         val data = policy
         val peak = if (data != null && data.length() == size * size + 1) (0 until size * size).maxOf { data.optDouble(it, 0.0) }.coerceAtLeast(0.0001) else 1.0
+        for (mark in analysisMarks) {
+            val x = edge + mark.point % size * step
+            val y = edge + (size - 1 - mark.point / size) * step
+            val color = mark.rgb
+            val intensity = maxOf(color shr 16 and 255, color shr 8 and 255, color and 255)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.argb(70 + intensity * 20,
+                if (color shr 16 and 255 != 0) 245 else 25,
+                if (color shr 8 and 255 != 0) 235 else 25,
+                if (color and 255 != 0) 250 else 25)
+            canvas.drawRect(x - step * .42f, y - step * .42f, x + step * .42f, y + step * .42f, paint)
+        }
         for (p in 0 until size * size) {
             val x = edge + p % size * step; val y = edge + (size - 1 - p / size) * step
             if (heatmap && data != null) {

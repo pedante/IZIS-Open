@@ -138,3 +138,20 @@ def test_fast_profile_restores_full_and_rejects_remote(system, tmp_path):
         control.set_engine_profile("fast")
     control.set_engine_profile("full")
     assert app.engine.config == remote
+
+
+def test_saved_legacy_game_can_return_position_analysis(system, tmp_path, monkeypatch):
+    app, _, _, control = session(system, tmp_path)
+    app.engine.query_generation = 0
+    submitted = []
+    monkeypatch.setattr(app.engine, "request_analysis",
+                        lambda *args, **kwargs: submitted.append(kwargs["callback"]))
+    monkeypatch.setattr(type(app), "__call__", lambda self, op, callback, *args: callback(*args))
+    state = request(control, "acquire")
+    assert "smartgo" not in state["record"]
+    request(control, "analyze", controller_epoch=control.epoch, visits=64, after_each=False)
+    final = {"rootInfo": {"visits": 64, "winrate": .5, "scoreLead": 0}, "moveInfos": []}
+    submitted[0](final, False)
+    state = request(control, "status")
+    assert state["smartgo_active"]
+    assert state["position_analysis"] == final

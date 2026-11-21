@@ -1,7 +1,13 @@
 package cn.izis.izisbridge
 
 import android.content.*
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.text.InputType
 import android.view.View
@@ -10,13 +16,20 @@ import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.Inet4Address
 import java.text.DateFormat
 import java.util.Date
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
+    private var setupDialog: AlertDialog? = null
+    private var setupServer: PhoneSetupServer? = null
     private var service: TrainingService? = null
     private var visible = false
     private var bound = false
@@ -24,6 +37,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var body: LinearLayout
     private var statusView: TextView? = null
     private var detailsView: TextView? = null
+    private var teachingAlert: TextView? = null
+    private var keepMove: Button? = null
     private var boardView: GoBoardView? = null
     private var exportSgf: String? = null
     private var libraryVersion = ""
@@ -52,8 +67,8 @@ class MainActivity : AppCompatActivity() {
     private fun text(value: String, parent: LinearLayout = body): TextView = TextView(this).apply {
         text = value; textSize = 16f; setPadding(0, dp(6), 0, dp(6)); parent.addView(this)
     }
-    private fun button(label: String, action: () -> Unit) = Button(this).apply {
-        text = label; minHeight = dp(48); setOnClickListener { safe(action) }; body.addView(this)
+    private fun button(label: String, parent: LinearLayout = body, action: () -> Unit) = Button(this).apply {
+        text = label; minHeight = dp(48); setOnClickListener { safe(action) }; parent.addView(this)
     }
     private fun safe(action: () -> Unit) {
         try { action() } catch (e: Exception) {
@@ -77,13 +92,23 @@ class MainActivity : AppCompatActivity() {
         if (page == "Analysis") root.addView(Button(this).apply {
             text = "? Help — buttons and LED colors"; minHeight = dp(48); setOnClickListener { help() }
         })
+        teachingAlert = null
+        keepMove = null
+        val s = service
+        if (s != null && (page == "Match" || page == "Analysis")) {
+            teachingAlert = text("", root).apply {
+                visibility = View.GONE
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+            keepMove = button("Keep my move", root) { s.keepTeachingMove() }.apply { visibility = View.GONE }
+        }
         body = column()
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         statusView = null; detailsView = null; boardView = null
-        val s = service ?: run { text("Starting Izis training…"); return }
+        if (s == null) { text("Starting Izis training…"); return }
         if (page != "Match") text("Izis · $page").textSize = 23f
-        if (page == "Match") button("Start Game") { chooseOpponent(s) }
+        if (page == "Match") button("New Game") { newGame(s) }
         statusView = text("").apply { if (page == "Match" || page == "Analysis") { setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END } }
         when (page) { "Settings" -> settings(s); "Games" -> library(s); else -> match(s) }
         refresh()
@@ -93,17 +118,36 @@ class MainActivity : AppCompatActivity() {
         body.addView(CheckBox(this).apply { text = "Submit stable human moves automatically"; isChecked = s.automaticMoves; setOnCheckedChangeListener { _, value -> s.setAutomaticMoves(value) } })
         button("Confirm physical move") { s.confirmPhysicalMove() }
         button("Retry save") { s.retrySave() }
-        text("Local engine profile")
-        val engineProfile = spinner(listOf("Full strength", "Fast Testing — 64 visits / 1 second"), body)
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
-        engineProfile.setSelection(if (prefs.getBoolean("fastTesting", false)) 1 else 0)
-        engineProfile.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { prefs.edit().putBoolean("fastTesting", position == 1).apply() }
+        text("Analysis behavior")
+        val behavior = spinner(listOf("On demand", "After each move"), body)
+        behavior.setSelection(if (s.afterEach) 1 else 0)
+        text("Analysis depth")
+        val depth = spinner(listOf("Fast · 64 visits", "Balanced · 160 visits", "Deep · 400 visits"), body)
+        depth.setSelection(s.depth)
+        onSelection(behavior) { s.setAnalysisOptions(depth.selectedItemPosition, it == 1) }
+        onSelection(depth) { s.setAnalysisOptions(it, behavior.selectedItemPosition == 1) }
+        text("Higher visits and after-each-move analysis can consume Read19 or Kifubara allowances substantially faster.")
+        text("LED brightness")
+        val brightness = spinner(listOf("Night", "Normal", "Daylight"), body)
+        brightness.setSelection(prefs.getInt("brightness", 1).coerceIn(0, 2))
+        onSelection(brightness, s::setBrightness)
+        button("Configure Read19 credential") { credentialDialog(s) }
+        button("Configure Kifubara · Experimental — Not tested") {
+            val fields = column()
+            text("Sign in at kifubara.app/katrain and copy your personal KataGo WSS URL. Smart Go stores the complete URL as a secret.", fields)
+            val url = field("Personal WSS URL", fields, true)
+            form("Kifubara · Experimental — Not tested", fields) { s.configureKifubara(url.text.toString()); url.text.clear() }
         }
-        button("Default game preferences") { chooseOpponent(s, true) }
-        button("Configure / Replace Read19 credential") { credentialDialog(s) }
-        button("Configure / Replace desktop pairing") { desktopDialog(s) }
+        button("Configure local computer pairing") { desktopDialog(s) }
+        button("Configure via phone") { phoneSetup(s) }
+        button("Local setup instructions") {
+            AlertDialog.Builder(this).setTitle("Local KataGo / KaTrain").setMessage(
+                "On your computer, follow smart-go/README.md in IZIS-Open to install the desktop companion and KataGo. " +
+                    "From smart-go/desktop run .venv/bin/python -m izis_katrain.launch --size 9 --control-port 8767. " +
+                    "Open Android pairing on the computer for its connection details. Use Configure via phone on this board, or enter the details here."
+            ).setPositiveButton("OK", null).show()
+        }
         button("Discover local computer") {
             thread {
                 val hosts = try { DesktopConnection.discover() } catch (_: Exception) { emptyList() }
@@ -115,11 +159,105 @@ class MainActivity : AppCompatActivity() {
             }
         }
         button("Disconnect to edit an active connection") { s.disconnect() }
-        button("Test connection (no analysis)") { s.checkConnection() }
+        button("Test provider connection") {
+            AlertDialog.Builder(this).setTitle("Test connection without analysis")
+                .setItems(arrayOf("Local computer", "Read19", "Kifubara · Experimental — Not tested")) { _, i ->
+                    safe { s.checkProvider(listOf("desktop", "cloud", "kifubara")[i]) }
+                }.show()
+        }
         button("Test analysis (uses a small amount of allowance)") { s.testAnalysis() }
         button("Refresh Read19 usage") { s.refreshUsage() }
-        text("Computer mode uses the paired SmartGo desktop controller. Stable human placements submit automatically by default; KaTrain accepts moves and owns game history.")
+
     }
+    private fun phoneSetup(s: TrainingService) {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val network = (listOfNotNull(manager.activeNetwork) + manager.allNetworks).distinct()
+            .firstNotNullOfOrNull { candidate ->
+                val caps = manager.getNetworkCapabilities(candidate)
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true &&
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) != true) null
+                else manager.getLinkProperties(candidate)?.linkAddresses?.firstOrNull {
+                    it.address is Inet4Address && it.address.isSiteLocalAddress && it.prefixLength in 1..32
+                }
+            } ?: error("Connect the IZIS board to local Wi-Fi or Ethernet first")
+        val address = network.address as Inet4Address
+        val saved = s.credentials.get("desktop")?.let { JSONObject(it) }
+        val fields = if (saved == null) emptyMap() else
+            listOf("host", "port", "fingerprint").associateWith { saved.optString(it) }
+        val content = column()
+        val message = text("Starting private setup…", content)
+        val scroll = ScrollView(this).apply { addView(content) }
+        val dialog = AlertDialog.Builder(this).setTitle("Configure via phone").setView(scroll)
+            .setNegativeButton("Cancel", null).create()
+        setupDialog = dialog
+        val handler = Handler(Looper.getMainLooper())
+        val expire = Runnable {
+            if (setupDialog === dialog) {
+                dialog.dismiss()
+                Toast.makeText(this, "Phone setup expired", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.setOnDismissListener {
+            if (setupDialog === dialog) {
+                setupDialog = null
+                setupServer?.close()
+                setupServer = null
+            }
+            handler.removeCallbacks(expire)
+        }
+        dialog.show()
+        s.disconnect {
+            if (setupDialog !== dialog) return@disconnect
+            thread(name = "SmartGo phone setup", isDaemon = true) {
+                try {
+                    val (tls, fingerprint, cleanup) = phoneSetupTls(address.hostAddress!!)
+                    try {
+                        PhoneSetupServer(tls, address, network.prefixLength, fields, { provider, submitted ->
+                            val apply = FutureTask {
+                                if (setupDialog !== dialog) false
+                                else runCatching { s.configureFromPhone(provider, submitted); true }.getOrDefault(false)
+                            }
+                            handler.post(apply)
+                            try { apply.get(3, TimeUnit.SECONDS) }
+                            catch (_: Exception) { apply.cancel(false); false }
+                        }).use { server ->
+                            val matrix = QRCodeWriter().encode(server.url, BarcodeFormat.QR_CODE, 400, 400)
+                            val pixels = IntArray(400 * 400) { if (matrix[it % 400, it / 400]) Color.BLACK else Color.WHITE }
+                            val qr = Bitmap.createBitmap(pixels, 400, 400, Bitmap.Config.ARGB_8888)
+                            handler.post {
+                                if (setupDialog !== dialog) server.close()
+                                else {
+                                    setupServer = server
+                                    message.text = "Scan with your phone camera, or open this address on a computer on the same local network."
+                                    content.addView(ImageView(this).apply {
+                                        setImageBitmap(qr)
+                                        contentDescription = "Phone setup QR code"
+                                    }, LinearLayout.LayoutParams(-1, dp(230)))
+                                    text("IP ${address.hostAddress}   ·   Port ${server.port}\n${server.url}", content)
+                                        .setTextIsSelectable(true)
+                                    text("Your browser may show a certificate warning. Compare its SHA-256 fingerprint with the value below before continuing. Use manual settings if your browser cannot show the fingerprint.", content)
+                                    text(fingerprint, content).setTextIsSelectable(true)
+                                    handler.postDelayed(expire, 300_000)
+                                }
+                            }
+                            val savedOnPhone = server.serve()
+                            handler.post {
+                                if (setupDialog === dialog) {
+                                    dialog.dismiss()
+                                    Toast.makeText(this, if (savedOnPhone) "Configuration saved. Test the provider in Settings." else "Phone setup expired", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    } finally { cleanup() }
+                } catch (_: Exception) {
+                    handler.post {
+                        if (setupDialog === dialog) message.text = "Could not start secure phone setup. Use manual configuration or reconnect the board to your local network and retry."
+                    }
+                }
+            }
+        }
+    }
+
     private fun field(label: String, parent: LinearLayout, secret: Boolean = false, value: String = ""): EditText {
         text(label, parent)
         return EditText(this).apply {
@@ -137,7 +275,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun credentialDialog(s: TrainingService) {
         val fields = column()
-        text("Prefer a kg_live_ analysis key with analysis:write and usage:read. Compatibility WSS URLs cannot supply usage.", fields)
+        text("Sign in at read19.com/en/developers and create an analysis key in your account console. Enter the kg_live_ key shown once. It permits analysis and usage checks. You can also use the account-generated KaTrain WSS URL, which supports analysis without usage checks. The separate private desktop pairing key comes from your own computer.", fields)
         val key = field("Read19 credential (hidden)", fields, true)
         form("Read19 credential", fields) { s.configureCloud(key.text.toString()); key.text.clear() }
     }
@@ -156,7 +294,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun help() {
             AlertDialog.Builder(this).setTitle("Physical board help")
-                .setMessage("Dim green marks the board boundary and a missing black stone. White marks a missing white stone. Hold the white timer for up to four red suggestions. Match numbers the same intersections. Follow the screen to remove extra stones.")
+                .setMessage("Dim green marks the board boundary and a missing black stone. White marks a missing white stone. Hold White for four red suggestions. Tap White for blue policy probability. Tap Black for searched move quality (green, yellow, red). Hold Black for estimated ownership (green Black, white White). Press again to hide. Heatmaps light selected empty points and the Analysis screen shows all available marks. Follow the screen for stone removal.")
                 .setPositiveButton("OK", null).show()
     }
     private fun match(s: TrainingService) {
@@ -178,13 +316,13 @@ class MainActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         detailsView = text("")
+        button("Winrate / score estimate") { s.toggleWinrate() }
         if (page == "Analysis") {
-            text("Heat intensity shows relative policy probability; numbered circles are candidates. Outlines show required stones during correction.")
             button("Analyze / retry current position") { s.analyzePosition() }
-            button("Show timer suggestions") { s.requestSuggestions() }
+            for (mode in BoardAnalysis.values()) button(mode.label) { s.selectVisualization(mode) }
             button("Previous review move") { s.reviewStep(-1) }
             button("Next review move") { s.reviewStep(1) }
-            button("Teaching thresholds") { thresholds(s) }
+
         } else {
             button("Score / end game") { scoring(s) }
 
@@ -211,74 +349,122 @@ class MainActivity : AppCompatActivity() {
         adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, values)
         minimumHeight = dp(48); parent.addView(this)
     }
-    private fun chooseOpponent(s: TrainingService, defaults: Boolean = false) {
-        AlertDialog.Builder(this).setTitle(if (defaults) "Defaults for opponent" else "Start Game · Choose opponent")
-            .setItems(arrayOf("Local Computer", "Read19")) { _, index -> newGame(s, if (index == 0) "desktop" else "cloud", defaults) }
-            .setNegativeButton("Cancel", null).show()
+    private fun onSelection(spinner: Spinner, selected: (Int) -> Unit) {
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = selected(position)
+        }
     }
-    private fun newGame(s: TrainingService, opponent: String, defaults: Boolean) {
-        val providerName = if (opponent == "desktop") "Local Computer" else "Read19"
-        val fields = column()
-        text("Board size", fields); val size = spinner(listOf("9 × 9", "13 × 13", "19 × 19"), fields)
-        text("Your color", fields); val color = spinner(listOf("Black", "White", "Random"), fields)
+
+    private fun newGame(s: TrainingService) {
+        val fields = column().apply { isFocusableInTouchMode = true }
+        val status = text("Clear the physical board before starting.", fields)
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
-        size.setSelection(listOf(9, 13, 19).indexOf(prefs.getInt("$opponent.size", prefs.getInt("size", 9))).coerceAtLeast(0))
-        color.setSelection(listOf("B", "W", "random").indexOf(prefs.getString("$opponent.color", prefs.getString("color", "W"))).coerceAtLeast(0))
-        text("Zero handicap; existing controller rules and komi are retained.", fields)
-        text("Game mode", fields)
-        val mode = spinner(listOf("Normal game — KataGo", if (opponent == "desktop") "Teaching game — KaTrain" else "Experimental teaching — score-loss retry"), fields)
-        text("Difficulty (detailed engine profile is in Settings)", fields)
-        val difficulty = spinner(if (opponent == "desktop") listOf("Full strength", "KaTrain configured rank") else listOf("Full strength only"), fields)
-        mode.setSelection(if (prefs.getBoolean("$opponent.teaching", prefs.getBoolean("teaching", false))) 1 else 0)
-        difficulty.setSelection(if (opponent == "desktop" && prefs.getString("$opponent.difficulty", prefs.getString("difficulty", "ai:default")) == "ai:rank") 1 else 0)
-        val builder = AlertDialog.Builder(this).setTitle(if (defaults) "$providerName defaults" else "Start Game · $providerName").setView(ScrollView(this).apply { addView(fields) }).setNegativeButton("Cancel", null).setPositiveButton(if (defaults) "Save" else "Start", null)
-        if (!defaults) builder.setMessage("Remove all stones from the board before starting.")
-        val dialog = builder.create()
+        text("Opponent", fields)
+        val program = spinner(listOf("KataGo", "KaTrain"), fields)
+        program.setSelection(prefs.getInt("v04.program", 0))
+        text("Engine provider", fields)
+        val providers = listOf("desktop", "cloud", "kifubara")
+        val provider = spinner(listOf("Local computer", "Read19", "Kifubara · Experimental — Not tested"), fields)
+        provider.setSelection(providers.indexOf(s.profile).coerceAtLeast(0))
+        text("Opponent strength", fields)
+        val strength = spinner(listOf("Standard · 64 playing visits", "Reduced search · 16 playing visits"), fields)
+        val availability = text("", fields)
+        val rankFields = column().also(fields::addView)
+        text("Opponent rank", rankFields)
+        val presets = listOf("16k", "10k", "3k", "1d")
+        val ranks = spinner(listOf("16 kyu", "10 kyu", "3 kyu", "1 dan", "Custom"), rankFields)
+        ranks.setSelection(1)
+        val customFields = column().also(rankFields::addView)
+        val custom = field("Custom rank, e.g. 7k or 3d", customFields)
+        val teaching = CheckBox(this).apply { text = "Teaching game"; fields.addView(this) }
+        val teachingFields = column().also(fields::addView)
+        val points = field("Mistake threshold (points)", teachingFields, value = prefs.getString("v04.threshold", "3.0") ?: "3.0")
+            .apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        text("Board size", fields)
+        val size = spinner(listOf("9 × 9", "13 × 13", "19 × 19"), fields)
+        val sizes = listOf(9, 13, 19)
+        size.setSelection(sizes.indexOf(prefs.getInt("${s.profile}.size", 9)).coerceAtLeast(0))
+        text("Your color", fields)
+        val color = spinner(listOf("Black", "White", "Random"), fields)
+        val colors = listOf("B", "W", "random")
+        color.setSelection(colors.indexOf(prefs.getString("${s.profile}.color", "W")).coerceAtLeast(0))
+        val common = listOf("Standard · 64 playing visits", "Reduced search · 16 playing visits")
+        var strengths = listOf("full", "limited")
+        fun updateOptions() {
+            val local = provider.selectedItemPosition == 0
+            val katrain = program.selectedItemPosition == 1
+            val newStrengths = listOf("full", "limited") + if (local) listOf("rank") else emptyList()
+            if (newStrengths != strengths) {
+                strengths = newStrengths
+                strength.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+                    common + if ("rank" in strengths) listOf("Ranked opponent") else emptyList())
+            }
+            availability.text = when {
+                katrain && !local -> "KaTrain game management needs the local companion. Choose Local computer or play KataGo."
+                local -> ""
+                else -> "This direct cloud connection offers unranked KataGo play."
+            }
+            availability.visibility = if (availability.text.isEmpty()) View.GONE else View.VISIBLE
+            teaching.visibility = if (katrain && local) View.VISIBLE else View.GONE
+            teachingFields.visibility = if (katrain && local && teaching.isChecked) View.VISIBLE else View.GONE
+            rankFields.visibility = if (strengths.getOrNull(strength.selectedItemPosition) == "rank") View.VISIBLE else View.GONE
+            customFields.visibility = if (ranks.selectedItemPosition == presets.size) View.VISIBLE else View.GONE
+        }
+        listOf(provider, program, strength, ranks).forEach { onSelection(it) { updateOptions() } }
+        teaching.setOnCheckedChangeListener { _, _ -> updateOptions() }
+        updateOptions()
+        // A single content panel lets AppCompat reserve space for the action buttons.
+        val scroll = ScrollView(this).apply { addView(fields) }
+        val dialog = AlertDialog.Builder(this).setTitle("New Game")
+            .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Start", null).create()
+        fun showStatus(message: String) {
+            status.text = message
+            fields.requestFocus()
+            scroll.smoothScrollTo(0, 0)
+        }
         dialog.setOnShowListener {
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            fields.requestFocus()
             val start = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             val cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
             fun failed(message: String) {
-                dialog.setMessage(message.ifBlank { "Unable to start the game. Check the connection and try again." })
+                showStatus(message.ifBlank { "Unable to start. Check the provider and board." })
                 dialog.setCancelable(true); start.isEnabled = true; cancel.isEnabled = true
             }
             start.setOnClickListener {
-                safe {
-                    start.isEnabled = false; dialog.setCancelable(false); cancel.isEnabled = false
-                    try {
-                        val boardSize = listOf(9, 13, 19)[size.selectedItemPosition]
-                        val player = listOf("B", "W", "random")[color.selectedItemPosition]
-                        val teaching = mode.selectedItemPosition == 1
-                        val strength = if (difficulty.selectedItemPosition == 0) "ai:default" else "ai:rank"
-                        if (defaults) {
-                            prefs.edit().putInt("$opponent.size", boardSize).putString("$opponent.color", player).putBoolean("$opponent.teaching", teaching).putString("$opponent.difficulty", strength).apply()
+                try {
+                    val katrain = program.selectedItemPosition == 1
+                    val engine = providers[provider.selectedItemPosition]
+                    require(!katrain || engine == "desktop") { "Choose Local computer for KaTrain games" }
+                    val selected = strengths[strength.selectedItemPosition]
+                    val rank = presets.getOrNull(ranks.selectedItemPosition) ?: custom.text.toString().trim().lowercase(java.util.Locale.ROOT)
+                    if (selected == "rank") rankNumber(rank)
+                    val teachingGame = katrain && teaching.isChecked
+                    val threshold = if (teachingGame) points.text.toString().toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
+                        ?: error("Enter a mistake threshold from 0 to 100 points") else null
+                    val options = JSONObject().put("program", if (katrain) "katrain" else "katago")
+                        .put("strength", selected).put("rank", rank).put("threshold", threshold ?: JSONObject.NULL)
+                    start.isEnabled = false; cancel.isEnabled = false; dialog.setCancelable(false)
+                    showStatus("Connecting and checking fresh board sensors…")
+                    s.startAgainst(engine, sizes[size.selectedItemPosition], colors[color.selectedItemPosition],
+                        teachingGame, "ai:default", options) { ok ->
+                        if (ok) {
+                            prefs.edit().putInt("v04.program", program.selectedItemPosition)
+                                .putString("v04.threshold", points.text.toString()).apply()
                             dialog.dismiss()
-                            return@safe
-                        }
-                        dialog.setMessage("Connecting and checking the board…")
-                        s.startAgainst(opponent, boardSize, player, teaching, strength) { ok ->
-                            if (ok) dialog.dismiss() else failed(s.notice)
-                        }
-                    } catch (e: Exception) { failed(e.message.orEmpty()) }
-                }
+                        } else failed(s.notice)
+                    }
+                } catch (e: Exception) { failed(e.message.orEmpty()) }
             }
         }
         dialog.show()
     }
-    private fun thresholds(s: TrainingService) {
-        val fields = column()
-        if (s.profile == "desktop") {
-            val values = s.desktop?.optJSONArray("thresholds") ?: error("Connect desktop first")
-            val input = field("KaTrain thresholds: descending, comma separated", fields, value = (0 until values.length()).joinToString(",") { values.get(it).toString() })
-            form("Teaching thresholds", fields) { s.desktopCommand("thresholds", JSONObject().put("values", JSONArray(input.text.toString().split(",").map { it.trim().toDouble() }))) }
-        } else {
-            val input = field("Retry above score loss (points)", fields, value = (s.game?.threshold ?: 3.0).toString())
-            form("Experimental teaching", fields) { s.setThreshold(input.text.toString().toDouble()) }
-        }
-    }
     private fun scoring(s: TrainingService) {
         val fields = column()
         val result = field("Agreed SGF result (B+3.5, W+R, 0 or Void)", fields)
-        if (s.profile == "cloud") {
+        if (s.remoteGame) {
             val game = s.game ?: error("Start or resume a game")
             val dead = mutableSetOf<Int>()
             val scoreText = text("Area score with all stones alive, Black minus White: ${game.score()}", fields)
@@ -295,8 +481,7 @@ class MainActivity : AppCompatActivity() {
             fields.addView(board, LinearLayout.LayoutParams(-1, dp(280)))
             text("Tap groups to mark or unmark dead stones. Confirm only after agreeing life and death. Sensed stones remain unchanged.", fields)
         } else {
-            s.desktopCommand("score")
-            text("KataGo estimate (Black): ${s.desktop?.opt("score_lead_black") ?: "unavailable"}. Enter the agreed final result; an estimate is not a final score.", fields)
+            text(s.displayAnalysis?.let(::winrateText) ?: "Run position analysis to see the estimated score.", fields)
         }
         form("Confirm scoring / end game", fields) { s.action("finish", result.text.toString().trim()) }
     }
@@ -308,7 +493,7 @@ class MainActivity : AppCompatActivity() {
         if (games.isEmpty()) text("No saved games yet")
         for (record in games) {
             val result = if (record.isNull("result")) "Unfinished" else record.optString("result", "Unfinished")
-            button("${record.optString("profile")} · ${record.optInt("size")}×${record.optInt("size")} · $result\n${timestamp(record.optLong("saved_at"))}") {
+            button("${record.optString("provider", record.optString("profile"))} · ${record.optInt("size")}×${record.optInt("size")} · $result\n${timestamp(record.optLong("saved_at"))}") {
                 AlertDialog.Builder(this).setTitle("Saved game").setItems(arrayOf("Continue unfinished game", "Review", "Export SGF")) { _, choice -> safe {
                     if (choice == 2) export(record.getString("sgf"))
                     else { s.openSaved(record, choice == 1); page = if (choice == 1) "Analysis" else "Match"; build() }
@@ -338,21 +523,29 @@ class MainActivity : AppCompatActivity() {
         }
         if (page == "Settings") {
             fun describe(name: String, st: ProfileStatus) = "$name — ${st.state.label}\nConfiguration: ${st.configuration}\nNetwork: ${st.network}\nAuthentication: ${st.authentication}\nAnalysis: ${st.analysis}\nLast successful check: ${timestamp(st.lastCheck)}\n${st.message}"
-            statusView?.text = describe("Read19 Cloud", s.cloud.status) + "\n\nQuota:\n${s.cloud.status.quota}\nUsage timestamp: ${timestamp(s.cloud.usageTime)}\n\n" + describe("Local computer", s.desktopStatus) + "\n${s.notice}"
+            statusView?.text = describe("Read19 Cloud", s.cloud.status) + "\n\nQuota:\n${s.cloud.status.quota}\nUsage timestamp: ${timestamp(s.cloud.usageTime)}\n\n" + describe("Local computer", s.desktopStatus) + "\n\n" + describe("Kifubara · Experimental — Not tested", s.kifubara.status) + "\n${s.notice}"
             return
         }
-        statusView?.text = "${if (s.profile == "cloud") "Read19 Cloud" else "Local computer"} · ${if (s.profile == "cloud") s.cloud.status.state.label else s.desktopStatus.state.label}\n${s.hardwareStatus}\n${s.notice}"
-        if (page == "Match") statusView?.text = "${if (s.profile == "cloud") "Read19" else "Computer"} · ${if (if (s.profile == "cloud") s.cloud.connected else s.desktopConnected) "Connected" else "Disconnected"} · ${if (s.hardware.observed != null) "Sensors connected" else "Waiting for sensors"}" + if (s.notice.isNotEmpty()) "\n${s.notice}" else ""
-        if (page == "Analysis") statusView?.text = "${if (s.profile == "desktop") "Local Computer" else "Read19"} · ${s.hardwareStatus}\n${s.notice.ifEmpty { if (s.profile == "desktop") s.desktopStatus.state.label else s.cloud.status.state.label }}"
+        statusView?.text = "${s.providerName} · ${if (s.remoteGame) s.remote.status.state.label else s.desktopStatus.state.label}\n${s.hardwareStatus}\n${s.notice}"
+        if (page == "Match") statusView?.text = "${s.providerName} · ${if (if (s.remoteGame) s.remote.connected else s.desktopConnected) "Connected" else "Disconnected"} · ${if (s.hardware.observed != null) "Sensors connected" else "Waiting for sensors"}" + if (s.notice.isNotEmpty()) "\n${s.notice}" else ""
+        if (page == "Analysis") statusView?.text = "${s.providerName} · ${s.hardwareStatus}\n${s.notice.ifEmpty { if (s.profile == "desktop") s.desktopStatus.state.label else s.remote.status.state.label }}"
         val board = boardView ?: return
-        board.heatmap = page == "Analysis"
-        if (s.profile == "cloud") {
+        board.heatmap = s.review || s.desktop?.optBoolean("review") == true && !s.remoteGame
+        val teachingMessage = s.teachingMessage
+        val showingTeaching = teachingMessage.isNotBlank()
+        teachingAlert?.apply {
+            if (text.toString() != teachingMessage) text = teachingMessage
+            visibility = if (showingTeaching) View.VISIBLE else View.GONE
+        }
+        keepMove?.visibility = if (showingTeaching && s.desktop?.optBoolean("teaching_evaluating") != true) View.VISIBLE else View.GONE
+        keepMove?.isEnabled = s.canKeepTeachingMove
+        if (s.remoteGame) {
             val g = s.game ?: run { detailsView?.text = "Choose Start Game to play."; return }
             board.size = g.size; board.expected = g.board; board.physical = s.sync.observed
-            board.policy = s.analysis?.optJSONArray("policy"); board.candidates = s.suggestions ?: (if (page == "Analysis") s.analysis?.optJSONArray("moveInfos") else null)
+            board.policy = s.analysis?.optJSONArray("policy"); board.candidates = s.suggestions ?: s.analysis?.optJSONArray("moveInfos")?.takeIf { s.review }
             detailsView?.text = "Move ${g.moves.size} · ${if (g.next == 1) "Black" else "White"} to play · You: ${if (g.human == 1) "Black" else "White"}\n${g.result ?: if (g.twoPasses) "Two passes — score the game" else "In progress"}\n${s.sync.status}\n${if (s.sync.observed == null) "No fresh physical position" else "Solid stones: physical board; outlines: required position"}\n${g.feedback}\n" +
                 (if (g.teaching) "Experimental: score-loss retry; full KaTrain unavailable\n" else "") +
-                (s.analysis?.let { "Black score estimate: ${it.optJSONObject("rootInfo")?.opt("scoreLead")}\n${candidateText(it.optJSONArray("moveInfos"))}" } ?: "Analysis not available")
+                if (s.review) candidateText(s.analysis?.optJSONArray("moveInfos")) else ""
         } else {
             val state = s.desktop ?: run { detailsView?.text = "Choose Start Game to play."; return }
             board.size = state.getJSONArray("board_size").getInt(0)
@@ -364,15 +557,32 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             board.expected = stones("stones"); board.physical = if (state.optBoolean("physical_available")) stones("physical") else null
-            board.policy = state.optJSONArray("policy"); board.candidates = s.suggestions ?: (if (page == "Analysis") state.optJSONArray("candidate_details") else null)
-            detailsView?.text = "Move ${state.optInt("depth")} · ${state.optString("next_player")} to play\n${state.optString("status")}\nController: ${state.optString("controller")}\nResult: ${state.opt("result")}\nLast analysis: ${timestamp((state.optDouble("last_analysis", 0.0) * 1000).toLong())}\nScore loss: ${state.opt("last_move_points_lost")}\nBlack estimate: ${state.opt("score_lead_black")}\n${candidateText(state.optJSONArray("candidate_details"))}"
+            board.policy = state.optJSONArray("policy"); board.candidates = s.suggestions ?: state.optJSONArray("candidate_details")?.takeIf { state.optBoolean("review") }
+            detailsView?.text = "Move ${state.optInt("depth")} · ${state.optString("next_player")} to play\n${state.optString("status")}\nController: ${state.optString("controller")}\nResult: ${state.opt("result")}\nLast analysis: ${timestamp((state.optDouble("last_analysis", 0.0) * 1000).toLong())}" +
+                if (state.optBoolean("review")) "\n${candidateText(state.optJSONArray("candidate_details"))}" else ""
         }
         if (s.finishedGame) { board.physical = board.expected; board.candidates = null }
-        if (page == "Match") detailsView?.text = if (s.finishedGame) "Finished · ${if (s.profile == "cloud") s.game?.result else s.desktop?.optString("result")} — remove stones at leisure" else
-            if (s.profile == "cloud") "Move ${s.game?.moves?.size ?: 0} · ${if (s.game?.next == 1) "Black" else "White"} to play" else "Move ${s.desktop?.optInt("depth") ?: 0} · ${s.desktop?.optString("next_player") ?: ""} to play"
+        if (page == "Match") detailsView?.text = if (s.finishedGame) "Finished · ${if (s.remoteGame) s.game?.result else s.desktop?.optString("result")} — remove stones at leisure" else
+            if (s.remoteGame) "Move ${s.game?.moves?.size ?: 0} · ${if (s.game?.next == 1) "Black" else "White"} to play" else "Move ${s.desktop?.optInt("depth") ?: 0} · ${s.desktop?.optString("next_player") ?: ""} to play"
+        val marks = if (!s.position.differs()) s.marks(board.size, board.physical ?: board.expected) else null
+        board.analysisMarks = marks.orEmpty()
+        if (s.showWinrate) detailsView?.append("\n" + (s.displayAnalysis?.let(::winrateText)
+            ?: s.desktop?.optString("analysis_issue")?.takeIf { it.isNotBlank() } ?: "Waiting for position analysis"))
+        s.visualization?.let { mode ->
+            val status = when {
+                mode == BoardAnalysis.BEST && (s.suggestions?.length() ?: 0) > 0 -> ""
+                s.displayAnalysis == null -> " · Waiting for position analysis"
+                mode == BoardAnalysis.BEST -> " · No legal suggestions returned"
+                marks == null -> " · Provider did not return this field"
+                marks.isEmpty() -> " · No eligible points"
+                else -> ""
+            }
+            detailsView?.append("\n${mode.label}$status")
+        }
+        if (!s.remoteGame) s.desktop?.optString("analysis_issue")?.takeIf { it.isNotBlank() }?.let { detailsView?.append("\n$it") }
         if (s.notice.isNotEmpty()) detailsView?.append("\n${s.notice}")
         if (s.hardwareStatus.contains("unconfirmed") || (!s.hardware.active && !s.hardware.released)) detailsView?.append("\n${s.hardwareStatus}")
-        if (!s.finishedGame) s.position.guidance(board.size).takeIf { it.isNotEmpty() }?.let { detailsView?.append("\n$it") }
+        if (!s.finishedGame && s.desktop?.optBoolean("teaching_evaluating") != true) s.position.guidance(board.size).takeIf { it.isNotEmpty() }?.let { detailsView?.append("\n$it") }
         val region = (0 until board.size * board.size).map { BoardPosition.fullPoint(it, board.size) }.toSet()
         val outside = s.position.observed?.indices?.filter { it !in region && s.position.observed!![it] != 0 }.orEmpty()
         if (!s.finishedGame && outside.isNotEmpty()) detailsView?.append("\nRemove stones outside the playing region: " + outside.joinToString { "${"ABCDEFGHJKLMNOPQRST"[it % 19]}${it / 19 + 1}" })
@@ -385,7 +595,10 @@ class MainActivity : AppCompatActivity() {
         val c = array.getJSONObject(it); "${it + 1}. ${c.optString("move")} · score ${c.opt("scoreLead")} · variation ${c.optJSONArray("pv") ?: "unavailable"}"
     }
     override fun onStart() { super.onStart(); visible = true; service?.visibility(true) }
-    override fun onStop() { visible = false; service?.visibility(false); super.onStop() }
+    override fun onStop() {
+        setupDialog?.dismiss()
+        visible = false; service?.visibility(false); super.onStop()
+    }
     @Deprecated("API 25 board navigation")
     override fun onBackPressed() {
         AlertDialog.Builder(this).setTitle("Exit Smart Go and release the board?")

@@ -16,6 +16,8 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
     var result: String? = null
     var threshold = 3.0
     var feedback = ""
+    var provider = "cloud"
+    var playingVisits = 64
     val twoPasses: Boolean get() = moves.size >= 2 && moves.takeLast(2).all { it.point == null }
     init { require(size in listOf(9, 13, 19) && human in 1..2 && komi.isFinite()) }
 
@@ -86,7 +88,8 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
         fun escape(s: String) = s.replace("\\", "\\\\").replace("]", "\\]").replace("\r", "")
         val out = StringBuilder("(;GM[1]FF[4]CA[UTF-8]AP[Izis:2]SZ[$size]KM[$komi]RU[Chinese]HA[0]")
         out.append("C[Chinese area scoring with positional superko and no suicide.${if (moves.isEmpty()) " " + escape(feedback) else ""}]")
-        out.append("PB[${if (human == 1) "Human" else "Read19 KataGo"}]PW[${if (human == 2) "Human" else "Read19 KataGo"}]")
+        val opponent = if (provider == "kifubara") "Kifubara KataGo" else "Read19 KataGo"
+        out.append("PB[${if (human == 1) "Human" else opponent}]PW[${if (human == 2) "Human" else opponent}]")
         result?.let { out.append("RE[${escape(it)}]") }
         for (move in moves) {
             out.append(";${if (move.color == 1) "B" else "W"}[")
@@ -98,7 +101,7 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
     }
     fun json(): JSONObject = JSONObject().put("id", id).put("size", size).put("human", human).put("teaching", teaching)
         .put("komi", komi).put("moves", JSONArray(moves.map { listOf(it.color, it.point) }))
-        .put("result", result ?: JSONObject.NULL).put("threshold", threshold).put("feedback", feedback).put("sgf", sgf())
+        .put("provider", provider).put("playingVisits", playingVisits).put("result", result ?: JSONObject.NULL).put("threshold", threshold).put("feedback", feedback).put("sgf", sgf())
 
     companion object {
         fun restore(value: JSONObject): GoGame {
@@ -106,6 +109,8 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
             val id = value.getString("id")
             require(id.matches(Regex("[0-9a-f]{32}")))
             game.id = id
+            game.provider = value.optString("provider", "cloud")
+            game.playingVisits = value.optInt("playingVisits", 64).takeIf { it in listOf(16, 64) } ?: 64
             val moves = value.getJSONArray("moves")
             for (i in 0 until moves.length()) {
                 val m = moves.getJSONArray(i)

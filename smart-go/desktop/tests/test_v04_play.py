@@ -1,0 +1,91 @@
+import pytest
+
+from izis_katrain.control import ControlError
+from izis_katrain.physical import PhysicalBoard
+from izis_katrain.play import game_options, teaching_decision
+from test_control import request, session
+from test_physical_proposal import proposal
+from test_sync import system
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_teaching_attempt_is_provisional_and_requires_physical_confirmation(system, tmp_path, keep):
+    app, _, sync, session_ = session(system, tmp_path)
+    link = PhysicalBoard(19)
+    app.board_link = sync.link = link
+    app.engine.query_generation = 1
+    play = session_.play
+    play.reset(dict(program="katrain", strength="full", rank="", threshold=3.0))
+    sent = []
+    app.engine.request_analysis = lambda node, callback, **kwargs: sent.append((node, callback))
+    app.__class__ = type("InlineCallbacks", (app.__class__,), {
+        "__call__": lambda self, op, callback, *args: callback(*args),
+    })
+
+    def respond(score):
+        _, callback = sent.pop(0)
+        callback({"rootInfo": {"visits": 6, "scoreLead": score}, "moveInfos": []}, True)
+        assert play.job
+        callback({"rootInfo": {"visits": 64, "scoreLead": score}, "moveInfos": []}, False)
+
+    request(session_, "acquire")
+    first = proposal(session_)
+    link.observe(first["physical"], "test", 1)
+    link.changed -= 1
+    staged = session_.execute(first)
+    assert staged["depth"] == 0 and staged["teaching_evaluating"]
+    assert session_.execute(first) == staged
+    parent = app.game.current_node
+    assert not parent.children
+    for _ in range(3):
+        play.tick(False)
+    assert len(sent) == 1
+    respond(5)
+    play.tick(False)
+    assert len(sent) == 1
+    respond(0)
+    play.tick(False)
+    flagged = request(session_, "status")
+    assert flagged["depth"] == 0 and flagged["teaching_keep_ready"]
+    assert "D4" in flagged["teaching_message"] and "Try another move." in flagged["teaching_message"]
+    assert not parent.children
+    link.observe([0] * 361, "test", 2)
+    link.changed -= 1
+    with pytest.raises(ControlError, match="Restore"):
+        request(session_, "keep_move", controller_epoch=session_.epoch, physical=[0] * 361)
+    if keep:
+        link.observe(first["physical"], "test", 3)
+        link.changed -= 1
+        result = request(session_, "keep_move", controller_epoch=session_.epoch, physical=first["physical"])
+        assert result["stones"] == [[3, 3, "B"]]
+    else:
+        corrected = proposal(session_, point=(4, 4), id="corrected")
+        link.observe(corrected["physical"], "test", 3)
+        link.changed -= 1
+        session_.execute(corrected)
+        play.tick(False)
+        assert len(sent) == 1  # parent analysis reused
+        respond(2)  # still a loss of 3, but an improvement on the flagged move
+        play.tick(False)
+        result = request(session_, "status")
+        assert result["stones"] == [[4, 4, "B"]]
+        assert result["position_analysis"]["rootInfo"]["scoreLead"] == 2
+    assert result["depth"] == 1 and not result["teaching_message"]
+
+
+def test_strength_capability_and_loss_threshold(system):
+    app, _, _ = system
+    engine = app.game.engines["B"]
+    options = dict(program="katrain", strength="rank", rank="3d", threshold=4)
+    assert game_options(options, engine) == options
+    with pytest.raises(ControlError, match="Start the updated local companion"):
+        game_options(options | {"rank": "16k"}, engine)
+    engine.command = ["katago", "-human-model", "model.bin.gz"]
+    for rank in ("16k", "20k", "9d"):
+        assert game_options(options | {"rank": rank}, engine)["strength"] == "human"
+    assert game_options(options | {"program": "katago", "threshold": None}, engine)["strength"] == "human"
+    with pytest.raises(ControlError, match="requires KaTrain"):
+        game_options(options | {"program": "katago"}, engine)
+    assert teaching_decision(3, 3, None) == "keep"
+    assert teaching_decision(3, 3, 3) == "retry"
+    assert teaching_decision(None, 3, None) == "unavailable"

@@ -56,8 +56,8 @@ class PhysicalPosition {
             }
         }.joinToString("\n")
     }
-    fun proposal(color: Int, size: Int, now: Long): Int? {
-        if (!armed || !stable(now)) return null
+    fun proposal(color: Int, size: Int, now: Long, correction: Boolean = false): Int? {
+        if ((!armed && !correction) || !stable(now)) return null
         val physical = observed ?: return null
         // A displaced accepted stone is a correction, never a new placement or inferred capture.
         if (physical.indices.any { accepted[it] != 0 && physical[it] != accepted[it] }) return null

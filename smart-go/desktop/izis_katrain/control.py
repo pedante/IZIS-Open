@@ -74,6 +74,8 @@ class DesktopSession:
         self.save_error = False
         self.test_status = "Not requested"
         self.test_started = 0
+        from .play import TouchPlay
+        self.play = TouchPlay(app)
 
     @property
     def leased(self):
@@ -104,6 +106,9 @@ class DesktopSession:
                 "players": {c: {"player_type": p.player_type, "player_subtype": p.player_subtype}
                             for c, p in self.app.players_info.items()},
             }
+            if self.play.options:
+                record["smartgo"] = self.play.options
+                record["analysis_options"] = {"visits": self.play.visits, "after_each": self.play.after_each}
             try:
                 if not self.review:
                     atomic_json(self.directory / f"{self.game_id}.json", record)
@@ -124,7 +129,18 @@ class DesktopSession:
         alive = bool(engine and getattr(engine, "check_alive", lambda: False)())
         if self.test_status == "Analyzing" and time.monotonic() - self.test_started > 90:
             self.test_status = "Timed out; retry explicitly"
+        self.play.expire_job()
         state.update(
+            # The Android client uses this to enable position analysis, including for older saved games.
+            smartgo_active=not self.review,
+            analysis_visits=self.play.visits,
+            position_analysis=self.play.result(node) if self.play.options or self.play.manual is node else None,
+            teaching_message=self.play.message or ("Evaluating your move…" if self.play.attempt else ""),
+            teaching_evaluating=self.play.attempt is not None,
+            teaching_original=self.play.original.move.gtp() if self.play.original else None,
+            teaching_mistake=bool(self.play.original_loss is not None and not self.play.attempt),
+            teaching_keep_ready=bool(self.play.original is not None and not self.play.attempt and self.play.matches(self.play.original.move)),
+            analysis_issue=self.play.issue,
             protocol=1, controller_epoch=self.epoch, game_id=self.game_id, revision=self.revision, record=record,
             computer=True, katrain=True, engine=alive,
             analysis="ready" if alive and self.last_analysis is not None else "unverified",
@@ -138,7 +154,7 @@ class DesktopSession:
                 and time.monotonic() - self.app.board_link.changed >= 0.6
                 and time.monotonic() - self.app.board_link.received <= 30),
             controller="touchscreen" if self.leased else "desktop", review=self.review,
-            capabilities={"teaching": True, "sizes": [9, 13, 19],
+            capabilities={"smartgo_v04": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "sizes": [9, 13, 19],
                           "difficulty": ["ai:default", "ai:rank"], "thresholds": True},
             thresholds=self.app.config("trainer/eval_thresholds"),
         )
@@ -175,6 +191,8 @@ class DesktopSession:
                 raise ControlError("Controller changed; reconnect")
             try:
                 self.app.board_link.observe(request.get("physical"), request.get("stream"), request.get("sequence"))
+                if self.play.options and "analysis_options" in request:
+                    self.play.configure(request["analysis_options"])
             except ValueError as exc:
                 raise ControlError(str(exc)) from None
             self.app.izis.refresh()
@@ -191,6 +209,33 @@ class DesktopSession:
             self.app.disabled = False
         elif op == "connect_board":
             self.app.board_link.start()
+        elif op in ("analyze", "keep_move"):
+            node = self.app.game.current_node
+            if (self.review or self.app.game.end_result
+                    or request.get("game_id") != self.game_id or request.get("revision") != self.revision
+                    or request.get("controller_epoch") != self.epoch):
+                raise ControlError("Refresh the active game before retrying")
+            if op == "keep_move":
+                self.app.izis.refresh()
+                if not self.play.original or self.play.attempt:
+                    raise ControlError("No flagged move ready to keep")
+                grid = request.get("physical")
+                size = node.board_size[0]
+                offset = (19 - size) // 2
+                if (not isinstance(grid, list) or len(grid) != 361
+                        or any(type(v) is not int or v not in (0, 1, 2) for v in grid)):
+                    raise ControlError("A complete 361-position snapshot is required")
+                physical = {(i % 19 - offset, i // 19 - offset): "BW"[v - 1] for i, v in enumerate(grid) if v}
+                if self.app.izis.observed != physical:
+                    raise ControlError("Wait for desktop sensor synchronization")
+                self.play.commit(node, self.play.original)
+            else:
+                self.play.configure(request)
+                self.play.failed.clear()
+                self.play.ai_blocked = None
+                self.play.issue = ""
+                self.play.manual = node
+                self.play.request(node, self.play.visits)
         elif op == "suggest":
             if self.review or self.app.game.end_result or not self.app.izis.ready:
                 raise ControlError("Suggestions require a synchronized active game")
@@ -208,7 +253,7 @@ class DesktopSession:
             def rejected(_result):
                 self.test_status = "Analysis rejected by backend; inspect engine status"
             self.app.engine.request_analysis(self.app.game.current_node, callback=completed,
-                                             error_callback=rejected, visits=2)
+                                             error_callback=rejected, visits=2, **({"smartgo": True} if self.play.options else {}))
         else:
             if request.get("revision") != self.revision or request.get("game_id") != self.game_id:
                 raise ControlError("Game changed; refresh before retrying")
@@ -223,7 +268,13 @@ class DesktopSession:
                         raise ControlError("Clear the board to start a new game")
             elif op not in ("resign", "finish") and not self.app.izis.ready:
                 raise ControlError("Resolve physical-board correction before changing the game")
+            if self.play.attempt or self.play.original:
+                if op not in ("new", "resume", "review", "resign", "finish"):
+                    raise ControlError("Resolve the teaching move first")
             self.apply(op, request)
+            if op in ("resign", "finish"):
+                self.play.attempt = self.play.original = None
+                self.play.message = ""
         self.app.izis.refresh()
         result = self.state()
         self.cache[key] = (json.loads(json.dumps(request)), result)
@@ -274,6 +325,10 @@ class DesktopSession:
                         raise IllegalMoveException("Restore unrelated removed stones")
                 finally:
                     game._calculate_groups()
+            if self.play.options and self.play.options["threshold"] is not None:
+                if not self.play.propose(node, move):
+                    return rejected("Remove the flagged stone and try another move, or choose Keep my move")
+                return dict(self.state(), proposal={"id": request["id"], "accepted": False, "reason": ""})
             game.play(move, expected_node=node)
         except IllegalMoveException as exc:
             return rejected(str(exc))
@@ -295,7 +350,7 @@ class DesktopSession:
         config.update(dict(max_visits=64, fast_visits=32, max_time=1.0) if profile == "fast" else self.full_engine_limits)
 
     def apply(self, op, request):
-        from katrain.core.constants import AI_DEFAULT, PLAYER_AI, PLAYER_HUMAN, PLAYING_NORMAL, PLAYING_TEACHING
+        from katrain.core.constants import AI_DEFAULT, AI_RANK, PLAYER_AI, PLAYER_HUMAN, PLAYING_NORMAL, PLAYING_TEACHING
         from katrain.core.game import KaTrainSGF, Move
 
         app, game = self.app, self.app.game
@@ -318,11 +373,19 @@ class DesktopSession:
             color = request.get("color", "B")
             difficulty = request.get("difficulty", AI_DEFAULT)
             mode = request.get("mode", "normal")
-            if color not in ("B", "W", "random") or difficulty not in (AI_DEFAULT, "ai:rank") or mode not in ("normal", "teaching"):
+            if color not in ("B", "W", "random") or difficulty not in (AI_DEFAULT, "ai:rank", AI_RANK) or mode not in ("normal", "teaching"):
                 raise ControlError("Unsupported game options")
             if color == "random":
                 color = secrets.choice("BW")
+            from .play import game_options, analysis_options
+            options = game_options(record.get("smartgo") if record else request.get("smartgo"), app.engine)
+            analysis = (record or request).get("analysis_options", {"visits": 64, "after_each": False})
+            if options:
+                analysis_options(analysis)
             self.set_engine_profile(request.get("engine_profile", "full"))
+            self.play.reset(options)
+            if options:
+                self.play.configure(analysis)
             app.board_link.close()
             app.board_link.size = size
             app._config["game"].update(size=size, handicap=0)
@@ -343,7 +406,7 @@ class DesktopSession:
             else:
                 for c in "BW":
                     app.update_player(c, player_type=PLAYER_HUMAN if c == color else PLAYER_AI,
-                                      player_subtype=(PLAYING_TEACHING if mode == "teaching" else PLAYING_NORMAL) if c == color else difficulty)
+                                      player_subtype=(PLAYING_TEACHING if mode == "teaching" else PLAYING_NORMAL) if c == color else (AI_RANK if options and options["strength"] == "rank" else difficulty))
             # Direct assignment avoids an asynchronous mode toggle racing the next command.
             app.play_mode.mode = MODE_ANALYZE if self.review else MODE_PLAY
             app.board_link.start()

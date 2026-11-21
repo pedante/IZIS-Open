@@ -9,12 +9,23 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         const val RED = "r008g000b000"
         const val WHITE = "r008g008b008"
         const val OFF = "r000g000b000"
-        private val single = Regex("~SHP([0-9]{3}),(?:$GREEN|$WHITE|$OFF),1#")
+        private val single = Regex("~SHP([0-9]{3}),(r[0-9]{3}g[0-9]{3}b[0-9]{3}),1#")
+        private val palette = setOf(0x000800, 0x080000, 0x080808, 0x040400, 0x000500,
+            0x000300, 0x050505, 0x030303, 0x000008, 0x000005, 0x000003)
+            .flatMap { rgb -> listOf(3, 6, 8).map { color(rgb, it) } }.toSet()
+        fun color(rgb: Int, brightness: Int): String {
+            require(brightness in 1..8 && (0..2).all { (rgb shr (it * 8) and 255) <= 8 })
+            fun channel(shift: Int) = (rgb shr shift and 255).let { if (it == 0) 0 else ((it * brightness + 4) / 8).coerceAtLeast(1) }
+            return String.format(Locale.ROOT, "r%03dg%03db%03d", channel(16), channel(8), channel(0))
+        }
+        private val correctionColors = listOf(3, 6, 8).flatMap { listOf(color(0x000800, it), color(0x080808, it)) } + OFF
+        private fun redOnly(rgb: String) = rgb != OFF && rgb.endsWith("g000b000")
         private const val PAD = "001r000g000b000"
         private val slot = Regex("([A-D])([0-9]{3})(r[0-9]{3}g[0-9]{3}b[0-9]{3})")
         @JvmStatic fun allowed(command: String): Boolean {
             if (command == "~RGC#" || command == "~STA#") return true
-            single.matchEntire(command)?.let { return it.groupValues[1].toInt() in 1..361 }
+            single.matchEntire(command)?.let { return it.groupValues[1].toInt() in 1..361 &&
+                it.groupValues[2] in correctionColors }
             if (command.length != 71 || !command.startsWith("~HOT") || !command.endsWith("#")) return false
             val count = command[69].digitToIntOrNull() ?: return false
             if (count !in 1..4) return false
@@ -22,7 +33,7 @@ internal class LedController(private val send: (String) -> Unit, private val rep
             for (m in slot.findAll(command).take(count)) {
                 val point = m.groupValues[2].toInt()
                 val rgb = m.groupValues[3]
-                if (point !in 1..361 || rgb !in listOf(GREEN, WHITE, RED)) return false
+                if (point !in 1..361 || rgb !in palette) return false
                 points[point] = rgb
             }
             return points.size == count && batch(points) == command
@@ -36,7 +47,7 @@ internal class LedController(private val send: (String) -> Unit, private val rep
                     append("ABCD"[i])
                     val entry = entries.getOrNull(i)
                     if (entry == null) append(PAD) else {
-                        require(entry.key in 1..361 && entry.value in listOf(GREEN, RED, WHITE))
+                        require(entry.key in 1..361 && entry.value in palette)
                         append(String.format(Locale.ROOT, "%03d", entry.key)).append(entry.value)
                     }
                 }
@@ -78,7 +89,7 @@ internal class LedController(private val send: (String) -> Unit, private val rep
             "~HSM#" -> shown.putAll(sent)
             "~HCS#" -> {
                 val (point, rgb) = sent.entries.single()
-                if (rgb == OFF && shown[point] == RED) shown.remove(point)
+                if (rgb == OFF && shown[point]?.let(::redOnly) == true) shown.remove(point)
                 shownMove = if (rgb == OFF) null else point to rgb
             }
         }
@@ -94,13 +105,13 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         }
         val next: Map<Int, String>
         val command: String
-        if (unknown || shown.any { (point, rgb) -> rgb != RED && point !in wanted }) {
+        if (unknown || shown.any { (point, rgb) -> !redOnly(rgb) && point !in wanted }) {
             next = emptyMap()
             expected = "~ALC#"
             command = "~RGC#"
             if (clearAttempts > 0) clearAttempts--
         } else {
-            val removedSuggestion = shown.entries.firstOrNull { (point, rgb) -> rgb == RED && point !in wanted }
+            val removedSuggestion = shown.entries.firstOrNull { (point, rgb) -> redOnly(rgb) && point !in wanted }
             val additions = wanted.filter { (p, rgb) -> shown[p] != rgb }.entries.take(4).associate { it.toPair() }
             if (removedSuggestion == null && additions.isNotEmpty()) {
                 next = additions
