@@ -16,6 +16,8 @@ import time
 import uuid
 
 
+from .rules import passed_twice, score_position
+
 def atomic_json(path, value):
     path = Path(path)
     temporary = path.with_suffix(".tmp")
@@ -71,6 +73,7 @@ class DesktopSession:
         self.signature = None
         self.last_analysis = None
         self.review = False
+        self.final_score = None
         self.save_error = False
         self.test_status = "Not requested"
         self.test_started = 0
@@ -81,11 +84,22 @@ class DesktopSession:
     def leased(self):
         return self.owner is not None and time.monotonic() < self.expires
 
+    def saved_path(self, identifier):
+        if (not isinstance(identifier, str) or len(identifier) != 32
+                or any(c not in "0123456789abcdef" for c in identifier)):
+            raise ControlError("Invalid saved game")
+        return self.directory / f"{identifier}.json"
+
+    @staticmethod
+    def winrate_history(node):
+        return {n.depth: n.smartgo_winrate for n in node.nodes_from_root if hasattr(n, "smartgo_winrate")}
+
     def capture(self):
         game = self.app.game
         if game is not self.game:
             self.game, self.game_id = game, uuid.uuid4().hex
             self.signature = None
+            self.final_score = None
         node = game.current_node
         path = []
         cursor = node
@@ -103,9 +117,12 @@ class DesktopSession:
             record = {
                 "id": self.game_id, "sgf": game.root.sgf(), "path": path,
                 "result": game.end_result, "size": game.board_size[0], "updated": time.time(),
+                "winrate_history": self.winrate_history(node),
                 "players": {c: {"player_type": p.player_type, "player_subtype": p.player_subtype}
                             for c, p in self.app.players_info.items()},
             }
+            if self.final_score is not None:
+                record["score"] = self.final_score
             if self.play.options:
                 record["smartgo"] = self.play.options
                 record["analysis_options"] = {"visits": self.play.visits, "after_each": self.play.after_each}
@@ -130,16 +147,23 @@ class DesktopSession:
         if self.test_status == "Analyzing" and time.monotonic() - self.test_started > 90:
             self.test_status = "Timed out; retry explicitly"
         self.play.expire_job()
+        prisoners = getattr(self.app.game, "prisoner_count", {})
         state.update(
+            game_rules=str(node.ruleset), komi=node.komi, two_passes=passed_twice(node),
+            captures_black=prisoners.get("W", 0), captures_white=prisoners.get("B", 0),
+            last_captures=[s.coords for s in getattr(self.app.game, "last_capture", ())],
             # The Android client uses this to enable position analysis, including for older saved games.
-            smartgo_active=not self.review,
+            smartgo_active=True,
             analysis_visits=self.play.visits,
             position_analysis=self.play.result(node) if self.play.options or self.play.manual is node else None,
+            winrate_history=self.winrate_history(node),
             teaching_message=self.play.message or ("Evaluating your move…" if self.play.attempt else ""),
             teaching_evaluating=self.play.attempt is not None,
+            teaching_attempt=self.play.attempt.move.gtp() if self.play.attempt else None,
+            teaching_captures=sorted(getattr(self.play.attempt or self.play.original, "smartgo_captures", ())),
             teaching_original=self.play.original.move.gtp() if self.play.original else None,
             teaching_mistake=bool(self.play.original_loss is not None and not self.play.attempt),
-            teaching_keep_ready=bool(self.play.original is not None and not self.play.attempt and self.play.matches(self.play.original.move)),
+            teaching_keep_ready=bool(self.play.original is not None and not self.play.attempt and self.play.matches(self.play.original)),
             analysis_issue=self.play.issue,
             protocol=1, controller_epoch=self.epoch, game_id=self.game_id, revision=self.revision, record=record,
             computer=True, katrain=True, engine=alive,
@@ -154,7 +178,7 @@ class DesktopSession:
                 and time.monotonic() - self.app.board_link.changed >= 0.6
                 and time.monotonic() - self.app.board_link.received <= 30),
             controller="touchscreen" if self.leased else "desktop", review=self.review,
-            capabilities={"smartgo_v04": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "sizes": [9, 13, 19],
+            capabilities={"smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "sizes": [9, 13, 19],
                           "difficulty": ["ai:default", "ai:rank"], "thresholds": True},
             thresholds=self.app.config("trainer/eval_thresholds"),
         )
@@ -176,7 +200,7 @@ class DesktopSession:
                 raise ControlError("Another touchscreen controls this session")
             self.owner, self.expires = client, time.monotonic() + 20
             self.app.disabled = True
-        elif op not in ("status", "library"):
+        elif op not in ("status", "library", "delete_game"):
             if not self.leased or self.owner != client:
                 raise ControlError("Acquire control before changing this game")
             self.expires = time.monotonic() + 20
@@ -186,6 +210,18 @@ class DesktopSession:
             return self.state()
         if op == "library":
             return {"games": [json.loads(p.read_text()) for p in sorted(self.directory.glob("*.json"))]}
+        if op == "delete_game":
+            if self.leased and self.owner != client:
+                raise ControlError("Another touchscreen controls this session")
+            identifier = request.get("saved_id")
+            path = self.saved_path(identifier)
+            if identifier == self.game_id:
+                raise ControlError("Open a different game on the computer before deleting this one")
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                raise ControlError("Unable to delete the desktop game") from None
+            return {"deleted": True}
         if op == "observe":
             if request.get("controller_epoch") != self.epoch:
                 raise ControlError("Controller changed; reconnect")
@@ -211,7 +247,7 @@ class DesktopSession:
             self.app.board_link.start()
         elif op in ("analyze", "keep_move"):
             node = self.app.game.current_node
-            if (self.review or self.app.game.end_result
+            if ((self.review or self.app.game.end_result) and op == "keep_move"
                     or request.get("game_id") != self.game_id or request.get("revision") != self.revision
                     or request.get("controller_epoch") != self.epoch):
                 raise ControlError("Refresh the active game before retrying")
@@ -266,7 +302,7 @@ class DesktopSession:
                         raise ControlError("Wait for fresh board sensors before starting a new game")
                     if physical:
                         raise ControlError("Clear the board to start a new game")
-            elif op not in ("resign", "finish") and not self.app.izis.ready:
+            elif op not in ("resign", "finish", "resume", "review", "previous", "next") and not self.app.izis.ready:
                 raise ControlError("Resolve physical-board correction before changing the game")
             if self.play.attempt or self.play.original:
                 if op not in ("new", "resume", "review", "resign", "finish"):
@@ -294,7 +330,7 @@ class DesktopSession:
             return rejected("Stale controller or game; reconcile before proposing")
         game = self.app.game
         node = game.current_node
-        if self.review or game.end_result or game.insert_mode or not self.app.next_player_info.human:
+        if self.review or game.end_result or passed_twice(node) or game.insert_mode or not self.app.next_player_info.human:
             return rejected("No active human turn")
         point, color, grid = (request.get(k) for k in ("point", "color", "physical"))
         size = game.board_size[0]
@@ -321,12 +357,13 @@ class DesktopSession:
             with game._lock:
                 try:
                     game._validate_move_and_update_chains(move, False)
-                    if not removed <= {s.coords for s in game.last_capture}:
+                    captures = {s.coords for s in game.last_capture}
+                    if not removed <= captures:
                         raise IllegalMoveException("Restore unrelated removed stones")
                 finally:
                     game._calculate_groups()
             if self.play.options and self.play.options["threshold"] is not None:
-                if not self.play.propose(node, move):
+                if not self.play.propose(node, move, captures):
                     return rejected("Remove the flagged stone and try another move, or choose Keep my move")
                 return dict(self.state(), proposal={"id": request["id"], "accepted": False, "reason": ""})
             game.play(move, expected_node=node)
@@ -358,16 +395,17 @@ class DesktopSession:
             size = request.get("size", game.board_size[0])
             record = None
             if op != "new":
-                identifier = request.get("saved_id", "")
-                if not isinstance(identifier, str) or len(identifier) != 32 or any(c not in "0123456789abcdef" for c in identifier):
-                    raise ControlError("Invalid saved game")
-                path = self.directory / f"{identifier}.json"
+                path = self.saved_path(request.get("saved_id"))
                 if not path.is_file():
                     raise ControlError("Saved game not found")
                 record = json.loads(path.read_text())
                 size = record["size"]
                 if op == "resume" and record["result"]:
                     raise ControlError("Finished games can be reviewed, not resumed")
+            if not record and "rules" in request:
+                rules, komi = request.get("rules"), request.get("komi")
+                if rules not in ("japanese", "chinese") or type(komi) not in (int, float) or not -100 <= komi <= 100:
+                    raise ControlError("Choose Japanese or Chinese rules and a valid komi")
             if size not in (9, 13, 19):
                 raise ControlError("Unsupported board size")
             color = request.get("color", "B")
@@ -391,17 +429,31 @@ class DesktopSession:
             app._config["game"].update(size=size, handicap=0)
             from katrain.core.constants import MODE_ANALYZE, MODE_PLAY
             app.play_mode.mode = MODE_ANALYZE if record else MODE_PLAY
-            app._do_new_game(move_tree=KaTrainSGF.parse_sgf(record["sgf"]) if record else None)
+            game_config = app._config["game"]
+            old_rules, old_komi = game_config.get("rules"), game_config.get("komi")
+            if not record and "rules" in request:
+                game_config.update(rules=rules, komi=komi)
+            try:
+                app._do_new_game(move_tree=KaTrainSGF.parse_sgf(record["sgf"]) if record else None)
+            finally:
+                if not record and "rules" in request:
+                    game_config.update(rules=old_rules, komi=old_komi)
             self.review = op == "review"
             if record:
                 node = app.game.root
                 for index in record["path"]:
                     node = node.children[index]
+                history = record.get("winrate_history", {})
+                for ancestor in node.nodes_from_root:
+                    winrate = history.get(str(ancestor.depth))
+                    if type(winrate) in (int, float) and 0 <= winrate <= 1:
+                        ancestor.smartgo_winrate = winrate
                 app.game.set_current_node(node)
                 node.end_state = record["result"]
                 for c, settings in record["players"].items():
                     app.update_player(c, **settings)
                 self.game, self.game_id = app.game, record["id"]
+                self.final_score = record.get("score")
                 self.signature = None
             else:
                 for c in "BW":
@@ -411,11 +463,18 @@ class DesktopSession:
             app.play_mode.mode = MODE_ANALYZE if self.review else MODE_PLAY
             app.board_link.start()
         elif op == "pass":
-            if self.review or game.end_result or not app.next_player_info.human:
+            if self.review or game.end_result or passed_twice(game.current_node) or not app.next_player_info.human:
                 raise ControlError("Pass is only available on your turn in an unfinished game")
             game.play(Move(None, player=game.current_node.next_player))
         elif op == "undo" and not self.review and not game.end_result:
-            app._do_undo("smart")
+            if "to_depth" not in request:
+                app._do_undo("smart")
+            else:
+                target = request["to_depth"]
+                depth = game.current_node.depth
+                if type(target) is not int or not 0 <= target < depth:
+                    raise ControlError("Choose an earlier move")
+                game.undo(depth - target)
         elif op == "resign":
             humans = [c for c, p in app.players_info.items() if p.human]
             if len(humans) != 1 or self.review or game.end_result:
@@ -427,6 +486,13 @@ class DesktopSession:
             # An estimate is shown separately; never silently record it as an agreed result.
         elif op == "finish" and not self.review:
             result = request.get("result", "")
+            if "dead" in request:
+                if game.current_node.end_state or not passed_twice(game.current_node) or not app.izis.ready:
+                    raise ControlError("Both players must pass and the physical position must match")
+                try:
+                    self.final_score, result = score_position(game, request["dead"], request.get("neutral", []))
+                except ValueError as exc:
+                    raise ControlError(str(exc)) from None
             import re
             if not isinstance(result, str) or not re.fullmatch(r"(?:[BW]\+(?:R|[0-9]+(?:\.[0-9]+)?)|0|Void)", result):
                 raise ControlError("Enter an agreed SGF result, e.g. B+3.5, W+R or 0")

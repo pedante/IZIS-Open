@@ -55,6 +55,22 @@ def test_correction_blocks_commands_and_saves_undo_path(system, tmp_path):
     assert not sync.ready
 
 
+def test_return_to_move_leaves_physical_stones_for_reconciliation(system, tmp_path):
+    app, link, sync, control = session(system, tmp_path)
+    request(control, "acquire")
+    app.game.play(Move((3, 3), "B"))
+    app.game.play(Move((4, 4), "W"))
+    link.board = {(3, 3): "B", (4, 4): "W"}
+    sync.refresh()
+    request(control, "status")
+    with pytest.raises(ControlError, match="earlier move"):
+        request(control, "undo", to_depth=2)
+    response = request(control, "undo", to_depth=0)
+    assert response["depth"] == 0 and response["record"]["path"] == []
+    assert set(link.board) == {(3, 3), (4, 4)}
+    assert not sync.ready
+
+
 def test_screen_policy_does_not_change_led_hint(system, tmp_path):
     from test_training import analysis
     app, link, sync, control = session(system, tmp_path)
@@ -76,6 +92,22 @@ def test_resume_rejects_paths_and_bad_options(system, tmp_path):
         request(control, "new", size=12)
     with pytest.raises(ControlError, match="Thresholds"):
         request(control, "thresholds", values=[float("nan")] * 6)
+
+
+def test_delete_game_protects_active_record_and_confines_paths(system, tmp_path):
+    _, _, _, control = session(system, tmp_path)
+    request(control, "acquire")
+    with pytest.raises(ControlError, match="different game"):
+        request(control, "delete_game", saved_id=control.game_id)
+    with pytest.raises(ControlError, match="Invalid saved"):
+        request(control, "delete_game", saved_id="../pairing")
+    saved_id = uuid.uuid4().hex
+    atomic_json(control.saved_path(saved_id), {"id": saved_id})
+    with pytest.raises(ControlError, match="Another"):
+        request(control, "delete_game", client="other", saved_id=saved_id)
+    assert request(control, "delete_game", saved_id=saved_id) == {"deleted": True}
+    assert request(control, "delete_game", saved_id=saved_id) == {"deleted": True}
+    assert [game["id"] for game in request(control, "library")["games"]] == [control.game_id]
 
 
 def test_atomic_json_preserves_previous_on_serialization_failure(tmp_path):

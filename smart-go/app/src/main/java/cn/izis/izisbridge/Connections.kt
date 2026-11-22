@@ -8,7 +8,10 @@ import org.json.JSONArray
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -249,6 +252,8 @@ internal fun phoneDesktopPairing(fields: Map<String, String>, saved: JSONObject?
         .put("fingerprint", fingerprint).put("token", token)
 }
 
+internal class DesktopCommandRejected(message: String) : IllegalStateException(message)
+
 class DesktopConnection(host: String, port: Int, fingerprint: String, private val token: String) {
     val hostname = host.trim()
     private val pin = fingerprint.lowercase().replace(":", "")
@@ -282,26 +287,44 @@ class DesktopConnection(host: String, port: Int, fingerprint: String, private va
             val body = response.body?.string() ?: error("Empty desktop response")
             require(body.length < 8_000_000) { "Desktop response too large" }
             val result = JSONObject(body)
+            if (response.code == 409) throw DesktopCommandRejected(result.optString("error", "Desktop request rejected"))
             if (!response.isSuccessful) error(result.optString("error", "Desktop unavailable"))
             return result
         }
     }
     companion object {
-        fun discover(): List<String> {
+        fun discover(address: Inet4Address, prefix: Int): List<String> {
             val found = mutableSetOf<String>()
             val nonce = "IZIS_DISCOVER_1 " + UUID.randomUUID().toString()
-            DatagramSocket().use { socket ->
-                socket.broadcast = true; socket.soTimeout = 1500
+            DatagramSocket(InetSocketAddress(address, 0)).use { socket ->
+                socket.broadcast = true
                 val data = nonce.toByteArray()
-                socket.send(DatagramPacket(data, data.size, InetAddress.getByName("255.255.255.255"), 8767))
-                val deadline = System.currentTimeMillis() + 2500
-                while (System.currentTimeMillis() < deadline) {
+                socket.send(DatagramPacket(data, data.size, discoveryBroadcast(address, prefix), 8767))
+                val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500)
+                while (found.size < 8) {
+                    val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+                    if (remainingMs <= 0) break
+                    socket.soTimeout = remainingMs.toInt()
                     val packet = DatagramPacket(ByteArray(128), 128)
-                    try { socket.receive(packet) } catch (_: java.net.SocketTimeoutException) { break }
-                    if (String(packet.data, 0, packet.length) == "$nonce 8767") found.add(packet.address.hostAddress ?: continue)
+                    try { socket.receive(packet) } catch (_: SocketTimeoutException) { break }
+                    if (packet.port == 8767 && sameSubnet(address, packet.address, prefix) &&
+                        String(packet.data, 0, packet.length) == "$nonce 8767") {
+                        packet.address.hostAddress?.let { found.add(it) }
+                    }
                 }
             }
-            return found.toList()
+            return found.sorted()
         }
     }
+}
+
+internal fun discoveryBroadcast(address: Inet4Address, prefix: Int): InetAddress {
+    require(prefix in 1..32)
+    if (prefix >= 31) return InetAddress.getByName("255.255.255.255")
+    val broadcast = address.address
+    for (bit in prefix until 32) {
+        val octet = bit / 8
+        broadcast[octet] = (broadcast[octet].toInt() or (128 shr (bit % 8))).toByte()
+    }
+    return InetAddress.getByAddress(broadcast)
 }

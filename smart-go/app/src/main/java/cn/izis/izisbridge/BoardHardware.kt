@@ -39,13 +39,14 @@ class BoardHardware(private val context: Context, private val update: (String) -
     private var stopAt = 0L
     private var nextSnapshot = 0L
     private var lastSnapshot = 0L
+    private var frameSize = 19
     private val buttons = ClockButtons()
     private val tick = object : Runnable {
         override fun run() {
             val now = android.os.SystemClock.elapsedRealtime()
             if (client?.ready() == true) leds?.tick(now, observed)
             if (lastSnapshot != 0L && now - lastSnapshot > 30_000) {
-                lastSnapshot = 0; observed = null; leds?.display(emptyMap()); snapshot(null)
+                lastSnapshot = 0; invalidateSnapshot()
                 update("Sensor snapshot expired; reconcile before continuing")
             }
             if (stopping && (leds?.clean() == true || now >= stopAt)) {
@@ -63,7 +64,7 @@ class BoardHardware(private val context: Context, private val update: (String) -
         check(!active && client == null) { "Wait for client cleanup" }
         require(size in listOf(9, 13, 19))
         check(!forward) { "Serial forwarding is prohibited" }
-        active = true; stopping = false; nextSnapshot = 0; lastSnapshot = 0
+        active = true; stopping = false; nextSnapshot = 0; lastSnapshot = 0; frameSize = 19
         val uncertain = leds?.clean() == false
         leds = LedController({ command -> diagnostic("dispatch $command"); client?.send(command) }, { event ->
             diagnostic(event)
@@ -83,7 +84,7 @@ class BoardHardware(private val context: Context, private val update: (String) -
             override fun message(text: String) {
                 if (text.startsWith("TX failed:") || text.startsWith("RX error:") || text.contains("success=false")) {
                     diagnostic(text.take(200))
-                    if (active) { observed = null; snapshot(null) }
+                    if (active) invalidateSnapshot()
                     return
                 }
                 if (text.startsWith("TX IPC completed") && text.endsWith("~RGC#")) diagnostic(text)
@@ -99,19 +100,25 @@ class BoardHardware(private val context: Context, private val update: (String) -
                     lastSnapshot = android.os.SystemClock.elapsedRealtime()
                     snapshot(observed?.copyOf())
                 } catch (_: IllegalArgumentException) {
-                    observed = null; leds?.display(emptyMap())
-                    snapshot(null); update("Invalid complete sensor snapshot")
+                    invalidateSnapshot(); update("Invalid complete sensor snapshot")
                 }
             }
         }).also { it.connect() }
         main.post(tick)
     }
+    private fun invalidateSnapshot() {
+        observed = null
+        display(emptyMap(), frameSize)
+        snapshot(null)
+    }
+
     var brightness = 6
     fun display(points: Map<Int, Int>, size: Int, suggestions: IntArray = IntArray(0)) {
         if (!active || stopping) return
-        val board = observed ?: run { leds?.display(emptyMap()); return }
+        frameSize = size
         val pattern = linkedMapOf<Int, String>()
         BoardPosition.boundary(size).forEachIndexed { p, boundary -> if (boundary) pattern[361 - p] = LedController.color(0x000800, brightness) }
+        val board = observed ?: run { leds?.display(pattern); return }
         suggestions.forEachIndexed { p, rgb -> if (rgb != 0 && board[p] == 0) pattern[361 - p] = LedController.color(rgb, brightness) }
         // Guide one missing stone at a time. The screen lists all outstanding corrections.
         val indicator = (points.entries.firstOrNull { board[BoardPosition.fullPoint(it.key, size)] == 0 } ?: points.entries.firstOrNull())?.let {

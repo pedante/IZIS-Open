@@ -25,10 +25,13 @@ internal class PhoneSetupServer(
     private val localFields: Map<String, String>,
     private val save: (String, Map<String, String>) -> Boolean,
     private val lifetimeMs: Long = 300_000,
+    private val discover: (() -> List<String>)? = null,
 ) : Closeable {
     private val listener = (tls.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
         try {
             enabledProtocols = arrayOf("TLSv1.2")
+            // The ephemeral AndroidKeyStore RSA key can sign but cannot decrypt.
+            enabledCipherSuites = enabledCipherSuites.filter { it.startsWith("TLS_ECDHE_RSA_WITH_") }.toTypedArray()
             bind(InetSocketAddress(address, 0), 4)
             soTimeout = 250
         } catch (e: Exception) {
@@ -41,6 +44,8 @@ internal class PhoneSetupServer(
     val url = "https://$authority$path"
     val port = listener.localPort
     private var active: SSLSocket? = null
+    private var desktops = emptyList<String>()
+    private var selectedDesktop: String? = null
 
     fun serve(): Boolean {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(lifetimeMs)
@@ -84,8 +89,12 @@ internal class PhoneSetupServer(
 
     private fun respond(socket: SSLSocket, deadline: Long): Boolean {
         val input = BufferedInputStream(socket.inputStream)
+        fun page(message: String = "") = setupPage(
+            selectedDesktop?.let { localFields + mapOf("host" to it, "port" to "8767") } ?: localFields,
+            message, discover != null, desktops
+        )
         fun fail(code: String, message: String): Boolean {
-            reply(socket, code, setupPage(localFields, message))
+            reply(socket, code, page(message))
             return false
         }
         try {
@@ -105,7 +114,7 @@ internal class PhoneSetupServer(
                 return false
             }
             when (request[0]) {
-                "GET" -> reply(socket, "200 OK", setupPage(localFields))
+                "GET" -> reply(socket, "200 OK", page())
                 "POST" -> {
                     require(headers["origin"] == null || headers["origin"] == "https://$authority")
                     require(headers["transfer-encoding"] == null)
@@ -117,9 +126,35 @@ internal class PhoneSetupServer(
                         input.read().also { require(it >= 0) }.toByte()
                     }
                     val fields = parseSetupForm(payload.toString(Charsets.UTF_8))
+                    checkDeadline(deadline)
+                    val action = fields["action"]
+                    if (action != null) {
+                        require(discover != null)
+                        val message = when (action) {
+                            "discover" -> {
+                                require(fields.keys == setOf("action"))
+                                desktops = runCatching(discover).getOrDefault(emptyList()).distinct().take(8)
+                                if (desktops.size == 1) selectedDesktop = desktops.single()
+                                when (desktops.size) {
+                                    0 -> "No computer found. Start the Smart Go desktop companion on the same network and allow UDP port 8767, or enter its address below."
+                                    1 -> "Computer found. Check the fingerprint and pairing key from the desktop."
+                                    else -> "Choose the computer you want to pair."
+                                }
+                            }
+                            "select_host" -> {
+                                val host = fields["host"]
+                                require(fields.keys == setOf("action", "host") && host in desktops)
+                                selectedDesktop = host
+                                "Check the fingerprint and pairing key from the desktop."
+                            }
+                            else -> return fail("400 Bad Request", "Invalid setup request.")
+                        }
+                        checkDeadline(deadline)
+                        reply(socket, "200 OK", page(message))
+                        return false
+                    }
                     val provider = fields["provider"]
                     require(provider in setOf("desktop", "cloud", "kifubara"))
-                    checkDeadline(deadline)
                     if (!save(provider!!, fields)) return fail("400 Bad Request", "Could not save. Check the fields and try again.")
                     // A browser disconnect after a successful save must still close the session.
                     runCatching { reply(socket, "200 OK", "<main><h1>Configuration saved</h1><p>Return to Smart Go on the board to test the connection.</p></main>") }
@@ -137,10 +172,14 @@ internal class PhoneSetupServer(
         val html = ("""<!doctype html><html lang="en"><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Smart Go setup</title>
-            <style>body{font:1rem system-ui,sans-serif;margin:1rem auto;padding:0 1rem;max-width:36rem}
-            form{margin:1.5rem 0;padding:0 1rem 1rem;border:1px solid #777;border-radius:.5rem}
+            <style>:root{color-scheme:light dark;--jade:#176451;--paper:#f1f5f0;--card:#fcfdf9;--ink:#1d2e29;--border:#809a8d}
+            @media(prefers-color-scheme:dark){:root{--jade:#9ad9cd;--paper:#111920;--card:#1a252e;--ink:#edf3f4;--border:#638078}}
+            body{font:1rem system-ui,sans-serif;margin:1.2rem auto;padding:0 1rem;max-width:36rem;background:var(--paper);color:var(--ink)}
+            section{margin:1rem 0;padding:0 1rem 1rem;border:1px solid var(--border);border-radius:.7rem;background:var(--card)}
+            a{color:var(--jade)}
             label{display:block;margin:.75rem 0}input{box-sizing:border-box;width:100%}
-            input,button{font:inherit;padding:.6rem}button{cursor:pointer}</style>
+            input,button{font:inherit;padding:.6rem;min-height:44px}button{cursor:pointer;font-weight:600}
+            .hosts{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}</style>
             $body</html>""").toByteArray(Charsets.UTF_8)
         socket.outputStream.apply {
             write(("HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${html.size}\r\n" +
@@ -189,7 +228,7 @@ internal fun parseSetupForm(body: String): Map<String, String> = buildMap {
         val pieces = pair.split('=', limit = 2)
         require(pieces.size == 2)
         val key = URLDecoder.decode(pieces[0], "UTF-8")
-        require(key in setOf("provider", "host", "port", "fingerprint", "token", "credential") && key !in this)
+        require(key in setOf("provider", "host", "port", "fingerprint", "token", "credential", "action") && key !in this)
         put(key, URLDecoder.decode(pieces[1], "UTF-8").trim())
     }
 }
@@ -197,27 +236,37 @@ internal fun parseSetupForm(body: String): Map<String, String> = buildMap {
 private fun html(value: String) = value.replace("&", "&amp;").replace("<", "&lt;")
     .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
-private fun setupPage(fields: Map<String, String>, message: String = "") = """
+private fun setupPage(fields: Map<String, String>, message: String, canDiscover: Boolean, desktops: List<String>) = """
     <main><h1>Configure Smart Go</h1>
-    <p>Save one connection per session. Test it in Settings on the IZIS board.</p>
+    <p>Save one connection per session. Use Test connection on the IZIS board after saving.</p>
     ${if (message.isEmpty()) "" else "<p role=\"alert\">${html(message)}</p>"}
-    <form method="post" autocomplete="off">
+    <section>
     <h2>Local computer</h2>
-    <p>Open Android pairing in the desktop companion for the IP, port, certificate fingerprint and pairing key.</p>
+    <p>Open Android pairing in the desktop companion for the certificate fingerprint and pairing key.</p>
+    ${if (canDiscover) """<form method="post">
+    <button type="submit" name="action" value="discover">Find local computer</button>
+    </form>""" else ""}
+    ${if (desktops.size > 1) """<form method="post" class="hosts">
+    <input type="hidden" name="action" value="select_host">
+    ${desktops.joinToString("") { "<button name=\"host\" value=\"${html(it)}\">${html(it)}</button>" }}
+    </form>""" else ""}
+    <form method="post" autocomplete="off">
     <input type="hidden" name="provider" value="desktop">
     <label>Server IP / hostname<input name="host" required value="${html(fields["host"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
     <label>Port<input name="port" type="number" min="1024" max="65535" required value="${html(fields["port"] ?: "8767")}"></label>
     <label>Certificate fingerprint<input name="fingerprint" required value="${html(fields["fingerprint"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
     <label>Pairing key<input name="token" type="password" autocomplete="new-password"></label>
     <p>Leave the key blank to keep it for the same certificate.</p>
-    <button>Save local computer</button></form>
+    <button>Save local computer</button></form></section>
+    <section>
     <form method="post" autocomplete="off">
     <h2>Read19</h2>
     <p>Create an analysis key in your Read19 account. Paste the kg_live_ key or your authenticated KaTrain WSS URL.
     <a href="https://read19.com/en/developers" rel="noreferrer">Read19 developer instructions</a></p>
     <input type="hidden" name="provider" value="cloud">
     <label>Analysis key or WSS URL<input name="credential" type="password" required autocomplete="new-password"></label>
-    <button>Save Read19</button></form>
+    <button>Save Read19</button></form></section>
+    <section>
     <form method="post" autocomplete="off">
     <h2>Kifubara</h2>
     <p><strong>Experimental — Not tested</strong></p>
@@ -225,5 +274,5 @@ private fun setupPage(fields: Map<String, String>, message: String = "") = """
     <a href="https://kifubara.app/katrain" rel="noreferrer">Kifubara setup instructions</a></p>
     <input type="hidden" name="provider" value="kifubara">
     <label>Personal WSS URL<input name="credential" type="password" required autocomplete="new-password"></label>
-    <button>Save Kifubara</button></form></main>
+    <button>Save Kifubara</button></form></section></main>
 """.trimIndent()

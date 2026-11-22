@@ -483,7 +483,10 @@
         if (logPos >= 0 && logPos < limit) {
             const physPos = logicalToPhysical(logPos);
             const led = document.getElementById(`led-${physPos}`);
-            if (led) {
+            if (led && ![r, g, b].some(channel => Number(channel))) {
+                led.classList.remove('led-glow', 'shp-lit');
+                led.style.removeProperty('--led-color');
+            } else if (led) {
                 if (!isHOT) led.classList.add('shp-lit'); 
                 led.classList.add('led-glow');
                 led.style.setProperty('--led-color', `rgb(${parseInt(r,10)},${parseInt(g,10)},${parseInt(b,10)})`);

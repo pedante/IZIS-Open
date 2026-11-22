@@ -12,7 +12,7 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         private val single = Regex("~SHP([0-9]{3}),(r[0-9]{3}g[0-9]{3}b[0-9]{3}),1#")
         private val palette = setOf(0x000800, 0x080000, 0x080808, 0x040400, 0x000500,
             0x000300, 0x050505, 0x030303, 0x000008, 0x000005, 0x000003)
-            .flatMap { rgb -> listOf(3, 6, 8).map { color(rgb, it) } }.toSet()
+            .flatMap { rgb -> listOf(3, 6, 8).map { color(rgb, it) } }.toSet() + OFF
         fun color(rgb: Int, brightness: Int): String {
             require(brightness in 1..8 && (0..2).all { (rgb shr (it * 8) and 255) <= 8 })
             fun channel(shift: Int) = (rgb shr shift and 255).let { if (it == 0) 0 else ((it * brightness + 4) / 8).coerceAtLeast(1) }
@@ -86,7 +86,9 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         if (frame != expected) return
         when (frame) {
             "~ALC#" -> { shown.clear(); shownMove = null; unknown = false; clearAttempts = 0 }
-            "~HSM#" -> shown.putAll(sent)
+            "~HSM#" -> sent.forEach { (point, rgb) ->
+                if (rgb == OFF) shown.remove(point) else shown[point] = rgb
+            }
             "~HCS#" -> {
                 val (point, rgb) = sent.entries.single()
                 if (rgb == OFF && shown[point]?.let(::redOnly) == true) shown.remove(point)
@@ -105,16 +107,17 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         }
         val next: Map<Int, String>
         val command: String
-        if (unknown || shown.any { (point, rgb) -> !redOnly(rgb) && point !in wanted }) {
+        if (unknown) {
             next = emptyMap()
             expected = "~ALC#"
             command = "~RGC#"
             if (clearAttempts > 0) clearAttempts--
         } else {
             val removedSuggestion = shown.entries.firstOrNull { (point, rgb) -> redOnly(rgb) && point !in wanted }
-            val additions = wanted.filter { (p, rgb) -> shown[p] != rgb }.entries.take(4).associate { it.toPair() }
-            if (removedSuggestion == null && additions.isNotEmpty()) {
-                next = additions
+            val updates = shown.filter { (point, rgb) -> !redOnly(rgb) && point !in wanted }.mapValues { OFF } +
+                wanted.filter { (point, rgb) -> shown[point] != rgb }
+            if (removedSuggestion == null && updates.isNotEmpty()) {
+                next = updates.entries.take(4).associate { it.toPair() }
                 expected = "~HSM#"
                 command = batch(next)
             } else {

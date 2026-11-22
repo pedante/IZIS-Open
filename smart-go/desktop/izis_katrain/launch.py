@@ -66,6 +66,11 @@ def configure(runtime, katago, size, visits, backend="local", remote_url=None, h
 def create_app(host, port, size, runtime, human_only=False, control_port=0):
     import katrain.__main__ as main
     from .remote import make_engine
+    if control_port:
+        from katrain.core.engine import KataGoEngine
+        from .rules import SmartGame
+        main.Game = SmartGame
+        KataGoEngine.RULESETS["chinese"] = "chinese-ogs"
     def observed_engine(katrain, config):
         import time
         engine = make_engine(katrain, config)
@@ -141,6 +146,9 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
             self.connect_button = Button(text="Connect Izis", size_hint=(1, None), height=40)
             self.connect_button.bind(on_release=lambda *_: self("izis_connection"))
             self.board_controls.parent.add_widget(self.connect_button)
+            from kivy.uix.label import Label
+            self.izis_status = Label(text="", size_hint=(1, None), height=34)
+            self.board_controls.parent.add_widget(self.izis_status)
             if not human_only:
                 self.update_player("W", player_type=PLAYER_AI, player_subtype=AI_DEFAULT)
             self.izis_clock = Clock.schedule_interval(lambda dt: self("izis_tick"), 0.1)
@@ -181,6 +189,9 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
         def _do_izis_tick(self):
             if self.touch:
                 self.disabled = self.touch.leased
+                label = f"IZIS {'connected' if self.board_link.active and self.board_link.board is not None else 'disconnected'}"
+                engine = 'ready' if self.engine and self.engine.check_alive() else 'unavailable'
+                self.izis_status.text = f"{label}  ·  KataGo {engine}"
                 if self.touch.save_error:
                     try:
                         self.touch.capture()
@@ -194,8 +205,12 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
                 self.board_link.display({})
                 return
             self.izis.refresh(accept_move=False)
-            if self.touch and self.touch.leased and self.touch.play.options and not self.touch.review:
-                self.touch.play.tick(self.izis.ready)
+            if self.touch and self.touch.leased and (self.touch.play.options or self.touch.play.manual is not None):
+                if self.touch.review or not self.touch.play.options or self.game.end_result:
+                    if self.touch.play.manual is self.game.current_node:
+                        self.touch.play.request(self.game.current_node, self.touch.play.visits)
+                else:
+                    self.touch.play.tick(self.izis.ready)
                 self.izis.refresh()
             for event in self.board_link.buttons():
                 self.izis.button(*event)

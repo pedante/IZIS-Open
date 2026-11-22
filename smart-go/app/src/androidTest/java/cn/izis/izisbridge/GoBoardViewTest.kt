@@ -4,11 +4,28 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class GoBoardViewTest {
+    @Test fun extraStoneIsFadedButStillMarkedForRemoval() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val view = GoBoardView(instrumentation.targetContext).apply {
+                size = 9; expected = IntArray(81)
+                physical = IntArray(81).apply { this[40] = 1 }
+                layout(0, 0, 200, 200)
+            }
+            val bitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            view.draw(canvas)
+            assertTrue(Color.red(bitmap.getPixel(104, 104)) in 95..190)
+            val ring = bitmap.getPixel(110, 100)
+            assertTrue(Color.red(ring) > Color.green(ring) + 50)
+        }
+    }
+
     @Test fun missingSnapshotKeepsAcceptedStonesSolid() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
@@ -20,11 +37,12 @@ class GoBoardViewTest {
             val canvas = Canvas(bitmap)
 
             view.draw(canvas)
-            assertEquals(Color.BLACK, bitmap.getPixel(104, 104))
+            val solid = bitmap.getPixel(104, 104)
+            assertTrue(Color.red(solid) < 75)
 
             view.physical = IntArray(81)
             view.draw(canvas)
-            assertNotEquals(Color.BLACK, bitmap.getPixel(104, 104))
+            assertNotEquals(solid, bitmap.getPixel(104, 104))
         }
     }
 }

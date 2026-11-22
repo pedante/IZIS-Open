@@ -1,6 +1,7 @@
 """Bounded analysis and provisional teaching moves for touchscreen games."""
 
 from collections import OrderedDict
+from copy import deepcopy
 import copy
 import math
 import random
@@ -102,10 +103,15 @@ class TouchPlay:
                 return apply_error(result)
             for candidate in result.get("moveInfos", []):
                 candidate.pop("ownership", None)
+            winrate = result["rootInfo"].get("winrate")
+            if profile is None and isinstance(winrate, (int, float)) and 0 <= winrate <= 1:
+                node.smartgo_winrate = winrate
             self.cache[key] = result
             while len(self.cache) > 32:
                 self.cache.popitem(last=False)
             self.job = None
+            if profile is None and visits == self.visits and node is self.app.game.current_node:
+                self.publish_analysis(node, result)
 
         def apply_error(_result):
             if self.job and self.job[0] is marker:
@@ -120,6 +126,12 @@ class TouchPlay:
                                              extra_settings={"humanSLProfile": profile} if profile else {})
         except Exception:
             apply_error(None)
+
+    def publish_analysis(self, node, result):
+        node.set_analysis(deepcopy(result))
+        redraw = getattr(self.app, "update_state", None)
+        if redraw:
+            redraw()
 
     def expire_job(self):
         if self.job and (self.job[1][1] != self.app.engine.query_generation or time.monotonic() - self.job[2] > 90):
@@ -196,21 +208,23 @@ class TouchPlay:
                     continue
             raise ValueError("No legal candidate")
 
-    def propose(self, node, move):
+    def propose(self, node, move, captures=()):
         from katrain.core.game_node import GameNode
 
         if self.attempt or self.original and move == self.original.move:
             return False
         child = GameNode(parent=node, move=move)
         node.children.remove(child)
+        child.smartgo_captures = frozenset(captures)
         self.attempt = child
         if self.original is None:
             self.teaching_visits = self.visits
         self.message = ""
         return True
 
-    def matches(self, move):
-        """The candidate stone must still be the only addition to the accepted board."""
+    def matches(self, candidate, *, stable=True):
+        """Accept the placement with any subset of its authorized prisoners removed."""
+        move = candidate.move
         observed = self.app.izis.observed
         if observed is None or not self.app.board_link.active:
             return False
@@ -218,9 +232,10 @@ class TouchPlay:
             return False
         target = self.app.izis.target
         additions = {point: c for point, c in observed.items() if target.get(point) != c}
-        if additions != {move.coords: move.player} or not target.keys() <= observed.keys():
+        removed = target.keys() - observed.keys()
+        if additions != {move.coords: move.player} or not removed <= candidate.smartgo_captures:
             return False
-        return time.monotonic() - self.app.board_link.changed >= 0.6
+        return not stable or time.monotonic() - self.app.board_link.changed >= 0.6
 
     def evaluate(self, node):
         candidate = self.attempt
@@ -247,8 +262,10 @@ class TouchPlay:
             candidate.analysis["root"] = result["rootInfo"]
             loss = candidate.points_lost
         decision = teaching_decision(loss, self.options["threshold"], self.original_loss)
+        if decision == "keep" and self.matches(candidate, stable=False) and not self.matches(candidate):
+            return  # Capture removals can still be settling.
         self.attempt = None
-        if decision == "keep" and self.matches(candidate.move):
+        if decision == "keep" and self.matches(candidate):
             self.commit(node, candidate)
         elif decision == "flag":
             self.original, self.original_loss = candidate, loss
@@ -263,8 +280,11 @@ class TouchPlay:
             self.message = "Board changed during evaluation. Restore the accepted board and place your move again."
 
     def commit(self, node, candidate):
-        if candidate.parent is not node or not self.matches(candidate.move):
+        if candidate.parent is not node or not self.matches(candidate):
             raise ControlError("Restore the original placement before keeping it")
-        self.app.game.play(candidate.move, analyze=False, expected_node=node)
+        played = self.app.game.play(candidate.move, analyze=False, expected_node=node)
+        result = self.result(candidate, self.teaching_visits)
+        if played is not None and result is not None:
+            self.publish_analysis(played, result)
         self.attempt = self.original = self.original_loss = None
         self.message = self.issue = ""

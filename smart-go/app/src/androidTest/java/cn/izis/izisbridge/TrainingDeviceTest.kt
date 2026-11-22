@@ -9,6 +9,8 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.matcher.ViewMatchers.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -55,17 +57,21 @@ class TrainingDeviceTest {
             ui.edit().putString("profile", oldProfile).putString("successfulProfile", oldSuccess).commit()
         }
     }
-    @Test fun matchNavigationAndSettings() {
+    @Test fun homeAndProviderDependentSetup() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            onView(withText("New Game")).perform(scrollTo()).check(matches(isDisplayed()))
             onView(withText("New Game")).perform(scrollTo(), click())
-            onView(withText("Opponent")).check(matches(isDisplayed()))
-            onView(withText("Engine provider")).check(matches(isDisplayed()))
-            onView(withText("Cancel")).perform(click())
-            onView(withText("Settings")).perform(click())
+            onView(withText("Local Computer")).perform(scrollTo(), click())
+            onView(withText("KaTrain")).perform(scrollTo(), click())
+            onView(withText("Opponent rank")).check(matches(isDisplayed()))
+            onView(withText("Teaching")).perform(scrollTo(), click())
+            onView(withText(containsString("Mistake threshold"))).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText("Read19")).perform(scrollTo(), click())
+            onView(withText("Opponent rank")).check(doesNotExist())
+            onView(withText("Teaching")).check(doesNotExist())
+            onView(withText("Reduced search")).check(matches(isDisplayed()))
+            pressBack()
+            onView(withText(containsString("Settings"))).perform(scrollTo(), click())
             onView(withText("Submit stable human moves automatically")).perform(scrollTo()).check(matches(isDisplayed()))
-            onView(withText("Match")).perform(click())
-            onView(withText("Undo")).perform(scrollTo()).check(matches(isDisplayed()))
         }
     }
     @Test fun keystoreRoundtripReplacementAndAutosaveRecovery() {
@@ -91,27 +97,26 @@ class TrainingDeviceTest {
         android.util.AtomicFile(path).delete()
         context.getSharedPreferences("credentials", Context.MODE_PRIVATE).edit().remove("instrumentation").commit()
     }
-    @Test fun touchscreenTabsAndPersistentHelp() {
+    @Test fun appearanceAndConnectionsAreAccessibleFromHome() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            onView(withText("Settings")).perform(click())
-            onView(withText("Configure / Replace Read19 credential")).perform(scrollTo()).check(matches(isDisplayed()))
-            onView(withText("Configure / Replace desktop pairing")).perform(scrollTo()).check(matches(isDisplayed()))
-            onView(withText("Physical board help")).perform(scrollTo(), click())
-            onView(withText("Physical board help")).check(matches(isDisplayed()))
-            onView(withText("OK")).perform(click())
-            onView(withText("Analysis")).perform(click())
-            onView(withText("? Help — buttons and LED colors")).check(matches(isDisplayed()))
-            // Only this credential-free test screen permits a verification screenshot.
-            scenario.onActivity { it.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            Thread.sleep(500)
-            val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-            assertNotNull(screenshot)
-            java.io.File(context.filesDir, "api25-analysis.png").outputStream().use { output ->
-                screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+        val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+        val old = prefs.getBoolean("lightMode", false)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                onView(withText(containsString("Settings"))).perform(scrollTo(), click())
+                onView(withText("Light")).perform(scrollTo(), click())
+                assertTrue(prefs.getBoolean("lightMode", false))
+                onView(withText("Connections")).perform(scrollTo(), click())
+                onView(withText("Test connection")).check(matches(isDisplayed()))
+                onView(withText("Configure connections")).perform(click())
+                onView(withText("Configure via phone")).check(matches(isDisplayed()))
+                onView(withText("Read19")).perform(scrollTo()).check(matches(isDisplayed()))
+                onView(withText("Kifubara · Experimental")).perform(scrollTo()).check(matches(isDisplayed()))
+                onView(withText("Local Computer")).perform(scrollTo(), click())
+                onView(withText("Find local computer")).perform(scrollTo()).check(matches(isDisplayed()))
             }
-            scenario.onActivity { it.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        } finally {
+            prefs.edit().putBoolean("lightMode", old).commit()
         }
         context.stopService(Intent(context, TrainingService::class.java))
     }

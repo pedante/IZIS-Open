@@ -6,14 +6,18 @@ import java.util.UUID
 
 data class GoMove(val color: Int, val point: Int?)
 
-/** Chinese area rules, no suicide, positional superko. Point 0 is the lower left. */
-class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, val komi: Double = 7.5) {
+/** Point 0 is the lower left. */
+class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, val komi: Double = 7.5,
+    val rules: GameRules = GameRules.CHINESE) {
     var id = UUID.randomUUID().toString().replace("-", "")
     val moves = mutableListOf<GoMove>()
     private val positions = mutableListOf(IntArray(size * size))
+    private val prisoners = mutableListOf(0)
     val board: IntArray get() = positions.last().copyOf()
     val next: Int get() = if (moves.isEmpty()) 1 else 3 - moves.last().color
     var result: String? = null
+    var finalScore: GameScore? = null
+        private set
     var threshold = 3.0
     var feedback = ""
     var provider = "cloud"
@@ -21,17 +25,15 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
     val twoPasses: Boolean get() = moves.size >= 2 && moves.takeLast(2).all { it.point == null }
     init { require(size in listOf(9, 13, 19) && human in 1..2 && komi.isFinite()) }
 
-    fun neighbors(point: Int): List<Int> = listOfNotNull(
-        (point - 1).takeIf { point % size > 0 }, (point + 1).takeIf { point % size < size - 1 },
-        (point - size).takeIf { point >= size }, (point + size).takeIf { point < size * (size - 1) })
+    fun neighbors(point: Int) = neighbors(size, point)
+    fun group(position: IntArray, start: Int) = stoneGroup(size, position, start)
+    fun lastCaptured(): Set<Int> {
+        val before = positions.getOrNull(positions.lastIndex - 1) ?: return emptySet()
+        return before.indices.filterTo(mutableSetOf()) { before[it] != 0 && positions.last()[it] == 0 }
+    }
 
-    fun group(position: IntArray, start: Int): Set<Int> {
-        val found = mutableSetOf(start)
-        val queue = java.util.ArrayDeque<Int>().apply { add(start) }
-        while (queue.isNotEmpty()) for (p in neighbors(queue.removeFirst())) {
-            if (position[p] == position[start] && found.add(p)) queue.add(p)
-        }
-        return found
+    fun captures(): IntArray = IntArray(3).also { totals ->
+        moves.forEachIndexed { i, move -> totals[move.color] += prisoners[i + 1] }
     }
     fun after(point: Int?, color: Int = next): IntArray {
         require(color == next) { "Wrong turn" }
@@ -44,32 +46,42 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
             if (group.none { s -> neighbors(s).any { position[it] == 0 } }) group.forEach { position[it] = 0 }
         }
         require(group(position, point).any { s -> neighbors(s).any { position[it] == 0 } }) { "Suicide is not allowed" }
-        require(positions.none { it.contentEquals(position) }) { "Superko: this position has already occurred" }
+        if (rules == GameRules.CHINESE) {
+            require(positions.none { it.contentEquals(position) }) { "Superko: this position has already occurred" }
+        } else {
+            require(positions.getOrNull(positions.lastIndex - 1)?.contentEquals(position) != true) { "Ko" }
+        }
         return position
     }
     fun play(point: Int?, color: Int = next) {
         check(result == null && !twoPasses) { "Game ended; undo or score" }
         val position = after(point, color)
+        prisoners.add(positions.last().count { it == 3 - color } - position.count { it == 3 - color })
         moves.add(GoMove(color, point)); positions.add(position)
     }
     fun undo(count: Int = 1) {
-        repeat(count.coerceAtMost(moves.size)) { moves.removeAt(moves.lastIndex); positions.removeAt(positions.lastIndex) }
-        result = null
-    }
-    fun score(dead: Set<Int> = emptySet()): Double {
-        val position = board
-        dead.forEach { require(it in position.indices); position[it] = 0 }
-        var black = position.count { it == 1 }
-        var white = position.count { it == 2 }
-        val visited = mutableSetOf<Int>()
-        for (p in position.indices) if (position[p] == 0 && p !in visited) {
-            val empty = group(position, p); visited.addAll(empty)
-            val borders = empty.flatMap { neighbors(it) }.map { position[it] }.filter { it != 0 }.toSet()
-            if (borders == setOf(1)) black += empty.size
-            if (borders == setOf(2)) white += empty.size
+        repeat(count.coerceAtMost(moves.size)) {
+            moves.removeAt(moves.lastIndex)
+            positions.removeAt(positions.lastIndex)
+            prisoners.removeAt(prisoners.lastIndex)
         }
-        return black - white - komi
+        winrates.keys.removeAll { it > moves.size }
+        result = null
+        finalScore = null
     }
+
+    fun breakdown(dead: Set<Int> = emptySet(), neutral: Set<Int> = emptySet()) =
+        scorePosition(size, board, rules, komi, captures(), dead, neutral)
+
+    fun score(dead: Set<Int> = emptySet()) = breakdown(dead).lead.toDouble()
+
+    fun finish(dead: Set<Int>, neutral: Set<Int>) {
+        check(twoPasses && result == null) { "Both players must pass before scoring" }
+        val score = breakdown(dead, neutral)
+        finalScore = score
+        result = score.result
+    }
+
     fun gtp(point: Int?): String = if (point == null) "pass" else "${"ABCDEFGHJKLMNOPQRST"[point % size]}${point / size + 1}"
     fun point(gtp: String): Int? {
         if (gtp.equals("pass", true)) return null
@@ -80,14 +92,14 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
         return y * size + x
     }
     fun query(visits: Int = 40): JSONObject = JSONObject().put("boardXSize", size).put("boardYSize", size)
-        .put("rules", "chinese-ogs").put("komi", komi).put("maxVisits", visits).put("includePolicy", true)
+        .put("rules", rules.engine).put("komi", komi).put("maxVisits", visits).put("includePolicy", true)
         .put("includeOwnership", true).put("initialStones", JSONArray())
         .put("moves", JSONArray(moves.map { listOf(if (it.color == 1) "B" else "W", gtp(it.point)) }))
 
     fun sgf(): String {
         fun escape(s: String) = s.replace("\\", "\\\\").replace("]", "\\]").replace("\r", "")
-        val out = StringBuilder("(;GM[1]FF[4]CA[UTF-8]AP[Izis:2]SZ[$size]KM[$komi]RU[Chinese]HA[0]")
-        out.append("C[Chinese area scoring with positional superko and no suicide.${if (moves.isEmpty()) " " + escape(feedback) else ""}]")
+        val out = StringBuilder("(;GM[1]FF[4]CA[UTF-8]AP[Izis:2]SZ[$size]KM[$komi]RU[${rules.sgf}]HA[0]")
+        out.append("C[${rules.sgf} scoring.${if (moves.isEmpty()) " " + escape(feedback) else ""}]")
         val opponent = if (provider == "kifubara") "Kifubara KataGo" else "Read19 KataGo"
         out.append("PB[${if (human == 1) "Human" else opponent}]PW[${if (human == 2) "Human" else opponent}]")
         result?.let { out.append("RE[${escape(it)}]") }
@@ -99,13 +111,18 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
         if (feedback.isNotEmpty() && moves.isNotEmpty()) out.append("C[${escape(feedback)}]")
         return out.append(")").toString()
     }
+    internal val winrates = mutableMapOf<Int, Double>()
+
     fun json(): JSONObject = JSONObject().put("id", id).put("size", size).put("human", human).put("teaching", teaching)
-        .put("komi", komi).put("moves", JSONArray(moves.map { listOf(it.color, it.point) }))
+        .put("komi", komi).put("rules", rules.sgf).put("score", finalScore?.json() ?: JSONObject.NULL)
+        .put("winrate_history", JSONObject(winrates.mapKeys { it.key.toString() }))
+        .put("moves", JSONArray(moves.map { listOf(it.color, it.point) }))
         .put("provider", provider).put("playingVisits", playingVisits).put("result", result ?: JSONObject.NULL).put("threshold", threshold).put("feedback", feedback).put("sgf", sgf())
 
     companion object {
         fun restore(value: JSONObject): GoGame {
-            val game = GoGame(value.getInt("size"), value.getInt("human"), value.getBoolean("teaching"), value.getDouble("komi"))
+            val game = GoGame(value.getInt("size"), value.getInt("human"), value.getBoolean("teaching"), value.getDouble("komi"),
+                GameRules.read(value.optString("rules", "Chinese")))
             val id = value.getString("id")
             require(id.matches(Regex("[0-9a-f]{32}")))
             game.id = id
@@ -116,7 +133,10 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
                 val m = moves.getJSONArray(i)
                 game.play(if (m.isNull(1)) null else m.getInt(1), m.getInt(0))
             }
+            game.winrates.putAll(readWinrateHistory(value.optJSONObject("winrate_history"))
+                .filterKeys { it <= game.moves.size })
             game.result = if (value.isNull("result")) null else value.getString("result")
+            game.finalScore = value.optJSONObject("score")?.let(GameScore::restore)
             game.threshold = value.optDouble("threshold", 3.0).also { require(it.isFinite() && it in 0.0..100.0) }
             game.feedback = value.optString("feedback")
             return game

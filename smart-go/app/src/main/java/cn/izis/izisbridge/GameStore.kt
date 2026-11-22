@@ -7,14 +7,35 @@ import java.io.File
 
 class GameStore(context: Context) {
     private val directory = File(context.filesDir, "games").apply { mkdirs() }
-    @Synchronized fun save(record: JSONObject, profile: String) {
-        val id = record.getString("id")
+    private val labels = context.getSharedPreferences("game_labels", Context.MODE_PRIVATE)
+
+    private fun key(id: String, profile: String): String {
         require(id.matches(Regex("[0-9a-f]{32}")) && profile in listOf("cloud", "desktop"))
+        return "$profile-$id"
+    }
+
+    @Synchronized fun save(record: JSONObject, profile: String) {
         val value = JSONObject(record.toString()).put("profile", profile).put("saved_at", System.currentTimeMillis())
-        val file = AtomicFile(File(directory, "$profile-$id.json"))
+        val file = AtomicFile(File(directory, "${key(record.getString("id"), profile)}.json"))
         val stream = file.startWrite()
         try { stream.write(value.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
         catch (e: Exception) { file.failWrite(stream); throw e }
+    }
+    private fun key(record: JSONObject) = key(record.getString("id"), record.getString("profile"))
+    fun title(record: JSONObject) = labels.getString("${key(record)}.title", "").orEmpty()
+    fun favorite(record: JSONObject) = labels.getBoolean("${key(record)}.favorite", false)
+    fun rename(record: JSONObject, title: String) {
+        check(labels.edit().putString("${key(record)}.title", title.trim().take(80)).commit()) { "Unable to save game name" }
+    }
+    fun favorite(record: JSONObject, enabled: Boolean) {
+        check(labels.edit().putBoolean("${key(record)}.favorite", enabled).commit()) { "Unable to save favorite" }
+    }
+    @Synchronized fun delete(record: JSONObject) {
+        val name = key(record)
+        val path = File(directory, "$name.json")
+        AtomicFile(path).delete()
+        check(!path.exists() && !File(directory, "$name.json.bak").exists()) { "Unable to delete the saved game" }
+        labels.edit().remove("$name.title").remove("$name.favorite").apply()
     }
     @Synchronized fun all(): List<JSONObject> = (directory.listFiles() ?: emptyArray()).filter { it.name.endsWith(".json") || it.name.endsWith(".json.bak") }
         .map { it.name.removeSuffix(".bak") }.distinct().mapNotNull { name ->

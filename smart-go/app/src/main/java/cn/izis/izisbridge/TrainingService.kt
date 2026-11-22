@@ -64,11 +64,28 @@ class TrainingService : Service() {
     private var requestKey: String? = null
     private var completedPosition = false
     private var generalFailed = false
+    private var analysisScreen = false
+    private var analysisRequested = false
     private var markedMistake = ""
     val teachingMessage get() = if (profile == "desktop") desktop?.optString("teaching_message").orEmpty() else ""
     val canKeepTeachingMove get() = profile == "desktop" && desktop?.optBoolean("teaching_keep_ready") == true
     val displayAnalysis: JSONObject? get() = if (remoteGame) analysis else
         desktop?.optJSONObject("position_analysis")?.takeIf { desktop?.optInt("analysis_visits") == visits }
+    internal val winrateHistory get() = if (remoteGame) game?.winrates.orEmpty() else
+        readWinrateHistory(desktop?.optJSONObject("winrate_history"))
+    val analysisProblem: String? get() = when {
+        remoteGame && !remote.connected -> "Connect $providerName to analyze."
+        !remoteGame && !desktopConnected -> "Connect Local Computer to analyze."
+        generalFailed -> "Analysis unavailable. Tap Retry analysis."
+        !remoteGame -> desktop?.optString("analysis_issue")?.takeIf { it.isNotBlank() }
+        else -> null
+    }
+    val waitingForAnalysis get() = (analysisRequested || visualization != null || showWinrate) && displayAnalysis == null
+    fun analysisScreen(visible: Boolean) {
+        if (visible && !analysisScreen) analysisRequested = true
+        if (!visible) analysisRequested = false
+        analysisScreen = visible
+    }
     val nextColor get() = if (remoteGame) (if (game?.next == 1) "B" else "W") else desktop?.optString("next_player").orEmpty()
     fun setAnalysisOptions(depthIndex: Int, automatic: Boolean) {
         if (depth == depthIndex && afterEach == automatic) return
@@ -82,7 +99,80 @@ class TrainingService : Service() {
         getSharedPreferences("ui", MODE_PRIVATE).edit().putInt("brightness", index).apply()
         updateLights()
     }
-    private fun analysisOptions() = JSONObject().put("visits", visits).put("after_each", afterEach)
+    private fun analysisOptions(depthIndex: Int = depth) = JSONObject()
+        .put("visits", listOf(64, 160, 400)[depthIndex]).put("after_each", afterEach)
+    val gameInProgress get() = !review && !finishedGame && if (remoteGame) game != null else
+        desktop?.optBoolean("review") != true && desktop?.optString("game_id") == getSharedPreferences("ui", MODE_PRIVATE).getString("currentGame", "__none")
+    val twoPasses get() = if (remoteGame) game?.twoPasses == true else desktop?.optBoolean("two_passes") == true
+
+    fun latestUnfinished(): JSONObject? {
+        val current = getSharedPreferences("ui", MODE_PRIVATE).getString("currentGame", null)
+        val games = store.all().filter { it.isNull("result") }
+        return games.firstOrNull { it.optString("id") == current } ?: games.firstOrNull {
+            it.optString("profile") != "desktop" || it.has("smartgo") || (it.optJSONArray("path")?.length() ?: 0) > 0
+        }
+    }
+
+    private fun rememberGame(id: String?) {
+        if (!id.isNullOrEmpty()) getSharedPreferences("ui", MODE_PRIVATE).edit().putString("currentGame", id).apply()
+    }
+
+    private var resumePending = false
+
+    fun resumeSaved(record: JSONObject, reviewing: Boolean = false, completed: (Boolean) -> Unit = {}) {
+        val id = record.getString("id")
+        if (!reviewing && gameInProgress && id == (if (remoteGame) game?.id else desktop?.optString("game_id"))) {
+            completed(true)
+            return
+        }
+        check(!resumePending && !starting && !newGamePending) { "Wait for the current game request" }
+        resumePending = true
+        val destination = if (record.optString("profile") == "desktop") "desktop" else record.optString("provider", "cloud")
+        fun done(ok: Boolean) {
+            resumePending = false
+            if (ok) {
+                record.optJSONObject("analysis_options")?.let { options ->
+                    val index = listOf(64, 160, 400).indexOf(options.optInt("visits"))
+                    if (index >= 0) setAnalysisOptions(index, options.optBoolean("after_each", afterEach))
+                }
+                if (!reviewing) rememberGame(id)
+            }
+            completed(ok)
+        }
+        fun open() {
+            try {
+                if (profile != destination) selectProfile(destination)
+                wantProvider = true
+                if (destination != "desktop") {
+                    openSaved(record, reviewing)
+                    maintainOwnership()
+                    done(true)
+                    return
+                }
+                val deadline = SystemClock.elapsedRealtime() + 20_000
+                val generation = desktopGeneration
+                maintainOwnership()
+                handler.post(object : Runnable {
+                    override fun run() {
+                        if (!foreground || desktopGeneration != generation || SystemClock.elapsedRealtime() >= deadline) {
+                            notice = "Connect the computer to open this game."; changed?.invoke(); done(false); return
+                        }
+                        if (!desktopConnected || desktopBusy) { handler.postDelayed(this, 100); return }
+                        desktopCommand(if (reviewing) "review" else "resume", JSONObject().put("saved_id", id)) { ok ->
+                            if (ok) { stream = UUID.randomUUID().toString(); sensorSequence = 0 }
+                            done(ok)
+                        }
+                    }
+                })
+            } catch (e: Exception) {
+                notice = e.message ?: "Unable to open this game"
+                changed?.invoke()
+                done(false)
+            }
+        }
+        if (profile == destination) open() else disconnect { open() }
+    }
+
     val finishedGame: Boolean get() = if (remoteGame) game?.result != null else desktop?.optString("result").let { it != null && it.isNotEmpty() && it != "null" }
     private fun clearSuggestions() { suggestions = null; visualization = null; showWinrate = false; suggestSent = false }
     var automaticMoves = true
@@ -312,7 +402,7 @@ class TrainingService : Service() {
 
     }
     fun disconnect(done: () -> Unit = {}) {
-        releasing = true; wantProvider = false; hardware.stop(); position.reset(); sync.reset()
+        releasing = true; wantProvider = false; checkingPhysicalMove = false; hardware.stop(); position.reset(); sync.reset()
         clearSuggestions(); starting = false
         runningGame = false; cloud.disconnect(); kifubara.disconnect(); queryId = null
         desktopGeneration++
@@ -330,10 +420,36 @@ class TrainingService : Service() {
             }
         }
     }
+    fun closeGame(done: () -> Unit) {
+        check(!storageError && !newGamePending && !starting && !endingGame && !resumePending &&
+            !desktopBusy && !checkingPhysicalMove) { "Wait for the move or save to finish before closing" }
+        if (remoteGame && !review && game != null) {
+            saveGame()
+            check(!storageError) { notice }
+        }
+        disconnect {
+            game = null; desktop = null; review = false; reviewSource = null; analysis = null
+            analysisRequested = false
+            done()
+        }
+    }
+
+    fun isOpen(record: JSONObject): Boolean = record.optString("id") ==
+        (if (remoteGame) game?.id else desktop?.optString("game_id"))
+
+    fun deleteSaved(record: JSONObject, completed: (Boolean) -> Unit) {
+        check(!isOpen(record)) { "Close this game before deleting it" }
+        if (record.optString("profile") == "desktop") {
+            desktopCommand("delete_game", JSONObject().put("saved_id", record.getString("id"))) { ok ->
+                val deleted = ok && runCatching { store.delete(record) }.onFailure { notice = it.message.orEmpty() }.isSuccess
+                completed(deleted)
+            }
+        } else { store.delete(record); completed(true) }
+    }
     private fun envelope(op: String): JSONObject = JSONObject().put("op", op).put("id", UUID.randomUUID().toString()).put("client", clientId)
     fun desktopCommand(op: String, extra: JSONObject = JSONObject(), completed: ((Boolean) -> Unit)? = null) {
         if (releasing || !foreground) { completed?.invoke(false); return }
-        if (op !in listOf("status", "acquire", "library") && (!desktopConnected || desktop?.has("controller_epoch") != true)) {
+        if (op !in listOf("status", "acquire", "library", "delete_game") && (!desktopConnected || desktop?.has("controller_epoch") != true)) {
             notice = "Connect the SmartGo desktop controller first"; changed?.invoke(); completed?.invoke(false); return
         }
         val connection = desktopClient ?: run { notice = "Configure desktop pairing first"; changed?.invoke(); completed?.invoke(false); return }
@@ -351,7 +467,9 @@ class TrainingService : Service() {
                 handler.post {
                     if (version != desktopGeneration) { notice = "Request interrupted; reconnect to reconcile its outcome"; completed?.invoke(false); return@post }
                     try {
-                        if (op == "library") {
+                        if (op == "delete_game") {
+                            check(result.optBoolean("deleted"))
+                        } else if (op == "library") {
                             val games = result.getJSONArray("games")
                             for (i in 0 until games.length()) store.save(games.getJSONObject(i), "desktop")
                         } else {
@@ -363,7 +481,8 @@ class TrainingService : Service() {
                                 savedDesktopRecord = encoded
                             }
                             check(result.has("controller_epoch")) { "Use the SmartGo desktop controller" }
-                            if (desktop?.optInt("revision") != result.optInt("revision") || result.optBoolean("review")) clearSuggestions()
+                            if (desktop?.optInt("revision") != result.optInt("revision") ||
+                                desktop?.optBoolean("review") != result.optBoolean("review")) analysisPositionChanged()
                             if (op == "acquire") {
                                 position.reset(); stream = UUID.randomUUID().toString(); sensorSequence = 0
                             }
@@ -371,6 +490,7 @@ class TrainingService : Service() {
                                 desktopConnected = false; position.reset()
                                 notice = "Computer control lost. Reconnecting to reconcile the game."
                             }
+                            val previous = desktop
                             desktop = result
                             val mistake = result.optString("teaching_message").takeIf { result.optBoolean("teaching_mistake") }.orEmpty()
                             if (mistake.isNotEmpty() && mistake != markedMistake) {
@@ -390,7 +510,15 @@ class TrainingService : Service() {
                                 val stone = stones.getJSONArray(i)
                                 full[BoardPosition.fullPoint(stone.getInt(1) * size + stone.getInt(0), size)] = if (stone.getString(2) == "B") 1 else 2
                             }
-                            position.accept(full, result.getString("controller_epoch") + result.getString("game_id") + ":" + result.getInt("revision"))
+                            val opponentPoint = if (op == "observe" && previous != null &&
+                                previous.optString("controller_epoch") == result.optString("controller_epoch") &&
+                                previous.optString("game_id") == result.optString("game_id") &&
+                                previous.optInt("depth") + 1 == result.optInt("depth") &&
+                                previous.optJSONObject("record")?.optJSONObject("players")
+                                    ?.optJSONObject(previous.optString("next_player"))?.optString("player_type") == "player:ai") {
+                                movePoint(result.optString("move"), size)?.let { BoardPosition.fullPoint(it, size) }
+                            } else null
+                            position.accept(full, result.getString("controller_epoch") + result.getString("game_id") + ":" + result.getInt("revision"), opponentPoint)
                             if (op != "acquire") position.observe(hardware.observed, SystemClock.elapsedRealtime())
                             updateLights()
                             desktopStatus.apply {
@@ -421,6 +549,11 @@ class TrainingService : Service() {
                 handler.post {
                     if (version != desktopGeneration) { notice = "Request interrupted; reconnect to reconcile its outcome"; completed?.invoke(false); return@post }
                     desktopBusy = false
+                    if (op in listOf("analyze", "delete_game", "library") && e is DesktopCommandRejected) {
+                        if (op == "analyze") generalFailed = true
+                        notice = e.message.orEmpty()
+                        changed?.invoke(); completed?.invoke(false); return@post
+                    }
                     position.reset(); clearSuggestions(); reconnectAt = SystemClock.elapsedRealtime() + 2500
                     desktopConnected = false // Reacquire authoritative state before any further mutation.
                     val message = e.message.orEmpty()
@@ -440,19 +573,21 @@ class TrainingService : Service() {
             }
         }
     }
-    fun startAgainst(opponent: String, size: Int, color: String, teaching: Boolean, difficulty: String, options: JSONObject = JSONObject(), completed: (Boolean) -> Unit) {
+    fun startAgainst(opponent: String, size: Int, color: String, teaching: Boolean, difficulty: String,
+        options: JSONObject = JSONObject(), analysisDepth: Int = depth, completed: (Boolean) -> Unit) {
         fun start() {
             if (!foreground) { completed(false); return }
             if (profile != opponent) selectProfile(opponent)
-            startGame(size, color, teaching, difficulty, options, completed)
+            startGame(size, color, teaching, difficulty, options, analysisDepth, completed)
         }
         if (profile != opponent) disconnect { start() } else start()
     }
-    fun startGame(size: Int, color: String, teaching: Boolean, difficulty: String, options: JSONObject = JSONObject(), completed: (Boolean) -> Unit) {
-        check(!starting && !newGamePending && !endingGame) { "Wait for the current game request to finish" }
+    fun startGame(size: Int, color: String, teaching: Boolean, difficulty: String,
+        options: JSONObject = JSONObject(), analysisDepth: Int = depth, completed: (Boolean) -> Unit) {
+        check(!starting && !newGamePending && !endingGame && !resumePending) { "Wait for the current game request to finish" }
         check(!storageError) { "Restore storage first" }
         if (profile == "desktop" && desktopClient == null || remoteGame && remote.status.configuration != "Configured" && !remote.connected) {
-            notice = if (profile == "desktop") "Set up Local Computer pairing in Settings" else "Set up $providerName credentials in Settings"
+            notice = if (profile == "desktop") "Set up Local Computer pairing in Connections." else "Set up $providerName credentials in Connections."
             completed(false); return
         }
         wantProvider = true; starting = true
@@ -465,9 +600,17 @@ class TrainingService : Service() {
         handler.post(object : Runnable {
             override fun run() {
                 if (!starting || generation != desktopGeneration || SystemClock.elapsedRealtime() > deadline) {
-                    fail("Startup stopped; check engine connection and fresh board sensors in Settings"); return
+                    fail(if (profile == "desktop" && !desktopConnected)
+                        "Local Computer unreachable. Start the companion and try again."
+                    else "Start timed out. Check the connection and clear the physical board."); return
                 }
                 val connected = if (profile == "desktop") desktopConnected else remote.connected
+                if (profile == "desktop" && !connected && !desktopBusy && desktopStatus.state != ConnectionState.CONNECTING) {
+                    fail(if (desktopStatus.state == ConnectionState.DISCONNECTED)
+                        "Local Computer unreachable. Start the companion and try again."
+                    else notice.ifBlank { "Check Local Computer pairing in Connections." })
+                    return
+                }
                 if (!connected || desktopBusy) { handler.postDelayed(this, 100); return }
                 try {
                     if (!hardware.active) {
@@ -486,7 +629,7 @@ class TrainingService : Service() {
                         handler.postDelayed(this, 100); return
                     }
                     starting = false
-                    newGame(size, color, teaching, difficulty, options = options) { ok ->
+                    newGame(size, color, teaching, difficulty, options = options, analysisDepth = analysisDepth) { ok ->
                         if (ok) { stream = UUID.randomUUID().toString(); sensorSequence = 0 }
                         completed(ok)
                     }
@@ -504,7 +647,8 @@ class TrainingService : Service() {
 
     fun selectVisualization(mode: BoardAnalysis) {
         if (visualization == mode) { clearSuggestions(); updateLights(); changed?.invoke(); return }
-        if (finishedGame || review || !hardware.active || position.differs() || hardware.observed == null) return
+        val reviewing = review || desktop?.optBoolean("review") == true
+        if (!reviewing && (!analysisScreen && (finishedGame || !hardware.active || position.differs() || hardware.observed == null))) return
         visualization = mode
         showWinrate = false
         suggestions = null
@@ -519,7 +663,9 @@ class TrainingService : Service() {
 
     fun toggleWinrate() {
         if (showWinrate) { showWinrate = false; changed?.invoke(); return }
-        check(!finishedGame && !review && !position.differs()) { "Winrate requires a synchronized active position" }
+        check(analysisScreen || review || desktop?.optBoolean("review") == true || !finishedGame && !position.differs()) {
+            "Match the physical board before requesting analysis"
+        }
         clearSuggestions(); showWinrate = true; generalFailed = false
         publishSuggestions(); updateLights(); changed?.invoke()
     }
@@ -531,18 +677,20 @@ class TrainingService : Service() {
     }
 
     private fun publishSuggestions() {
-        if (visualization == null && !showWinrate) return
+        if (visualization == null && !showWinrate && !analysisRequested) return
         val result = displayAnalysis
         if (result == null) {
             if (remoteGame) {
-                advanceCloud()
-            } else if (desktopConnected && !desktopBusy && !suggestSent) {
+                if ((review || finishedGame) && remote.connected && !generalFailed) {
+                    try { requestGameAnalysis(false) } catch (_: Exception) { generalFailed = true }
+                } else advanceCloud()
+            } else if (desktopConnected && !desktopBusy && !suggestSent && !generalFailed) {
                 val modern = desktop?.optBoolean("smartgo_active") == true
                 if (!modern && visualization != BoardAnalysis.BEST) return
                 if (modern || desktop?.optBoolean("current_analysis_complete") != true) {
                     suggestSent = true
                     desktopCommand(if (modern) "analyze" else "suggest", if (modern) analysisOptions() else JSONObject()) {
-                        if (!it) clearSuggestions()
+                        if (!it) generalFailed = true
                     }
                 }
             }
@@ -579,11 +727,16 @@ class TrainingService : Service() {
         }
         return pattern
     }
-    fun newGame(size: Int, color: String, teaching: Boolean, difficulty: String, options: JSONObject = JSONObject(), completed: (Boolean) -> Unit = {}) {
+    fun newGame(size: Int, color: String, teaching: Boolean, difficulty: String,
+        options: JSONObject = JSONObject(), analysisDepth: Int = depth, completed: (Boolean) -> Unit = {}) {
         check(!starting && !newGamePending) { "New game already pending" }
         fun finished(ok: Boolean) {
             newGamePending = false
-            if (ok) notice = ""
+            if (ok) {
+                notice = ""
+                rememberGame(if (remoteGame) game?.id else desktop?.optString("game_id"))
+                setAnalysisOptions(analysisDepth, afterEach)
+            }
             if (ok) getSharedPreferences("ui", MODE_PRIVATE).edit().putInt("$profile.size", size).putString("$profile.color", color).putBoolean("$profile.teaching", teaching).putString("$profile.difficulty", difficulty).apply()
             completed(ok)
         }
@@ -592,6 +745,9 @@ class TrainingService : Service() {
             check(desktopConnected) { "Connect the computer first" }
             check(options.length() == 0 || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v04") == true) {
                 "Update the local desktop companion to Smart Go 0.4"
+            }
+            check(!options.has("rules") || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v05") == true) {
+                "Update the local desktop companion to Smart Go 0.5"
             }
             newGamePending = true
             val generation = desktopGeneration
@@ -605,8 +761,10 @@ class TrainingService : Service() {
                     val legacyFast = options.length() == 0 && getSharedPreferences("ui", MODE_PRIVATE).getBoolean("fastTesting", false)
                     desktopCommand("new", JSONObject().put("size", size).put("color", color)
                         .put("mode", if (teaching) "teaching" else "normal").put("difficulty", difficulty)
-                        .put("smartgo", options).put("analysis_options", analysisOptions())
-                        .put("engine_profile", if (legacyFast) "fast" else "full"), ::finished)
+                        .put("smartgo", options).put("analysis_options", analysisOptions(analysisDepth))
+                        .put("engine_profile", if (legacyFast) "fast" else "full").apply {
+                            if (options.has("rules")) put("rules", options.getString("rules")).put("komi", options.getDouble("komi"))
+                        }, ::finished)
                 }
             }
             handler.post(send)
@@ -617,7 +775,11 @@ class TrainingService : Service() {
         check(difficulty == "ai:default" && (!teaching || options.length() == 0) && options.optString("strength", "full") in listOf("full", "limited")) { "This provider supports full-strength KataGo games" }
         val human = when (color) { "B" -> 1; "W" -> 2; "random" -> if (java.security.SecureRandom().nextBoolean()) 1 else 2; else -> error("Invalid color") }
         position.reset()
-        game = GoGame(size, human, teaching).apply { provider = profile; playingVisits = if (options.optString("strength") == "limited") 16 else 64 }; review = false; reviewSource = null
+        val rules = GameRules.read(options.optString("rules", "chinese"))
+        val komi = options.optDouble("komi", rules.defaultKomi)
+        require(komi in -100.0..100.0) { "Choose a valid komi" }
+        setAnalysisOptions(analysisDepth, afterEach)
+        game = GoGame(size, human, teaching, komi, rules).apply { provider = profile; playingVisits = if (options.optString("strength") == "limited") 16 else 64 }; review = false; reviewSource = null
         runningGame = true; positionChanged(completedMove = false)
         sync.reset()
         cloud.refreshUsage(); finished(!storageError)
@@ -636,7 +798,8 @@ class TrainingService : Service() {
         priorAnalysis = null
         reviewIndex = restored.moves.size; runningGame = !reviewing; positionChanged(save = false)
         sync.reset()
-        if (hardware.active) hardware.stop()
+        if (reviewing && hardware.active) { hardware.stop(); boardAttempted = true }
+        if (!reviewing) boardAttempted = hardware.active
         cloud.refreshUsage()
     }
     fun reviewStep(delta: Int) {
@@ -649,36 +812,62 @@ class TrainingService : Service() {
         game = restored; positionChanged(false); sync.reset()
     }
     fun analyzePosition() {
+        generalFailed = false
+        analysisRequested = true
         if (profile == "desktop") {
-            val modern = desktop?.optBoolean("smartgo_active") == true
-            desktopCommand(if (modern) "analyze" else "suggest", analysisOptions())
+            suggestSent = false
+            publishSuggestions()
         } else { failedRevision = -1; generalFailed = false; requestGameAnalysis(false) }
     }
-    private fun positionChanged(save: Boolean = true, completedMove: Boolean = false) {
-        clearSuggestions()
+    private fun analysisPositionChanged() {
+        if (analysisScreen) { suggestions = null; suggestSent = false }
+        else clearSuggestions()
+        analysisRequested = false
+        generalFailed = false
+    }
+    private fun positionChanged(save: Boolean = true, completedMove: Boolean = false, opponentMove: Int? = null) {
+        analysisPositionChanged()
         revision++; analysis = null; playAnalysis = null; suggestSent = false; failedRevision = -1; generalFailed = false
         completedPosition = completedMove
         sync.reset()
         if (save) saveGame()
-        acceptGamePosition(); updateLights()
+        acceptGamePosition(opponentMove); updateLights()
         changed?.invoke()
     }
     private fun saveGame() {
         val current = game ?: return
-        try { store.save(current.json(), "cloud"); storageError = false }
+        try { store.save(current.json().put("analysis_options", analysisOptions()), "cloud"); storageError = false }
         catch (_: Exception) { storageError = true; runningGame = false; notice = "Autosave failed. Free storage; game remains in memory. Tap Retry save before continuing." }
     }
     fun retrySave() {
         check(remoteGame && !review && game != null) { "Open the active standalone game to retry saving" }
         saveGame(); if (!storageError) runningGame = true; changed?.invoke()
     }
-    fun action(op: String, result: String? = null, completed: ((Boolean) -> Unit)? = null) {
+    fun finishScore(dead: Set<Int>, neutral: Set<Int>, completed: (Boolean) -> Unit) {
+        check(twoPasses && position.ready(SystemClock.elapsedRealtime())) { "Match the physical board after both players pass" }
+        if (remoteGame) {
+            check(!review && !storageError)
+            game!!.finish(dead, neutral)
+            positionChanged()
+            completed(!storageError)
+        } else {
+            val size = desktop!!.getJSONArray("board_size").getInt(0)
+            fun coordinates(points: Set<Int>) = JSONArray(points.map { listOf(it % size, it / size) })
+            action("finish", score = JSONObject().put("dead", coordinates(dead)).put("neutral", coordinates(neutral)), completed = completed)
+        }
+    }
+
+    fun action(op: String, result: String? = null, score: JSONObject? = null, toMove: Int? = null,
+        completed: ((Boolean) -> Unit)? = null) {
         check(!finishedGame) { "Finished game — start a new game or review the saved record" }
         val ending = op == "resign" || op == "finish"
         check(!endingGame) { "Waiting for the game result to be saved" }
         if (profile == "desktop") {
             check(!storageError) { "Storage unavailable" }
-            val extra = JSONObject().apply { if (result != null) put("result", result) }
+            val extra = score ?: JSONObject().apply {
+                if (result != null) put("result", result)
+                if (op == "undo" && toMove != null) put("to_depth", toMove)
+            }
             if (!ending) { desktopCommand(op, extra, completed); return }
             endingGame = true
             val generation = desktopGeneration
@@ -701,7 +890,11 @@ class TrainingService : Service() {
         check(ending || sync.fresh(SystemClock.elapsedRealtime())) { "Resolve physical correction before changing the game" }
         when (op) {
             "pass" -> { check(current.next == current.human) { "Wait for the engine turn" }; priorAnalysis = analysis; current.play(null) }
-            "undo" -> current.undo(if (current.moves.lastOrNull()?.color != current.human && current.moves.size > 1) 2 else 1)
+            "undo" -> {
+                if (toMove != null) require(toMove in 0 until current.moves.size) { "Choose an earlier move" }
+                current.undo(if (toMove != null) current.moves.size - toMove
+                    else if (current.moves.lastOrNull()?.color != current.human && current.moves.size > 1) 2 else 1)
+            }
             "resign" -> current.result = "${if (current.human == 1) "W" else "B"}+R"
             "finish" -> {
                 require(result != null && result.matches(Regex("(?:[BW]\\+(?:R|[0-9]+(?:\\.[0-9]+)?)|0|Void)"))) { "Enter a valid agreed result" }
@@ -718,11 +911,11 @@ class TrainingService : Service() {
         val current = game ?: error("Start a teaching game")
         current.threshold = value; saveGame(); changed?.invoke()
     }
-    private fun acceptGamePosition() {
+    private fun acceptGamePosition(opponentMove: Int? = null) {
         val current = game ?: return
         val full = IntArray(361)
         current.board.forEachIndexed { p, c -> full[BoardPosition.fullPoint(p, current.size)] = c }
-        position.accept(full, current.id + ":" + revision)
+        position.accept(full, current.id + ":" + revision, opponentMove?.let { BoardPosition.fullPoint(it, current.size) })
     }
     private fun physical(board: IntArray?) {
         val now = SystemClock.elapsedRealtime()
@@ -744,7 +937,7 @@ class TrainingService : Service() {
         changed?.invoke()
     }
     private fun autoSubmit() {
-        if (!foreground || starting || endingGame || releasing || !automaticMoves || storageError || !hardware.active || newGamePending) return
+        if (!foreground || starting || endingGame || releasing || !automaticMoves || storageError || !hardware.active || newGamePending || resumePending) return
         if (profile == "desktop" && (!desktopConnected || desktopBusy)) return
         if (remoteGame && !remote.connected) return
         try { confirmPhysicalMove() } catch (_: IllegalStateException) { /* Not a stable human proposal yet. */ }
@@ -752,19 +945,22 @@ class TrainingService : Service() {
             position.submitted(); notice = "Illegal move; restore the accepted position"; changed?.invoke()
         }
     }
+    var checkingPhysicalMove = false
+        private set
+
     fun confirmPhysicalMove() {
-        check(!storageError && hardware.active) { "Connect the board and restore storage first" }
+        check(!resumePending && !storageError && hardware.active) { "Wait for a connected board and active game" }
         val now = SystemClock.elapsedRealtime()
         if (profile == "desktop") {
             check(desktopConnected && !newGamePending) { "Reconnect and reconcile first" }
             val state = desktop ?: error("Connect KaTrain first")
-            check(!state.optBoolean("review") && state.optString("result").let { it.isEmpty() || it == "null" }) { "No active game" }
+            check(!state.optBoolean("review") && !state.optBoolean("two_passes") && state.optString("result").let { it.isEmpty() || it == "null" }) { "No active game" }
             check(state.getJSONObject("record").getJSONObject("players").getJSONObject(state.getString("next_player")).getString("player_type") == "player:human") { "Wait for your turn" }
             val size = state.getJSONArray("board_size").getInt(0)
             val color = state.getString("next_player")
             check(!state.optBoolean("teaching_evaluating")) { "Wait for move evaluation" }
             val flagged = movePoint(state.optString("teaching_original"), size)
-            val point = position.proposal(if (color == "B") 1 else 2, size, now, correction = flagged != null)
+            val point = position.proposal(if (color == "B") 1 else 2, size, now, correction = flagged != null, allowRemoved = true)
                 ?.takeUnless { it == flagged } ?: error("Wait for one stable valid placement")
             check(!desktopBusy && state.optBoolean("observation_stable")) { "Wait for desktop sensor synchronization" }
             val remotePhysical = IntArray(361)
@@ -778,13 +974,24 @@ class TrainingService : Service() {
             }
             check(remotePhysical.contentEquals(position.observed)) { "Wait for the desktop to receive this placement" }
             position.submitted()
+            checkingPhysicalMove = true
             desktopCommand("physical_proposal", JSONObject().put("point", JSONArray(listOf(point % size, point / size)))
-                .put("color", color).put("physical", JSONArray(position.observed!!.toList())))
+                .put("color", color).put("physical", JSONArray(position.observed!!.toList()))) {
+                checkingPhysicalMove = false
+                changed?.invoke()
+            }
         } else {
             val current = game ?: error("Start a game")
             check(remote.connected && runningGame && !review && current.result == null && !current.twoPasses && current.next == current.human) { "Wait for your turn" }
-            val point = position.proposal(current.human, current.size, now) ?: error("Wait for one stable valid placement")
+            val point = position.proposal(current.human, current.size, now, allowRemoved = true) ?: error("Wait for one stable valid placement")
             val observed = position.observed!!
+            val predicted = current.after(point)
+            val before = current.board
+            val captures = before.indices.filter { before[it] != 0 && predicted[it] == 0 }
+                .map { BoardPosition.fullPoint(it, current.size) }.toSet()
+            val accepted = position.accepted
+            require(accepted.indices.all { accepted[it] == 0 || observed[it] == accepted[it] ||
+                (it in captures && observed[it] == 0) }) { "Restore unrelated stones" }
             priorAnalysis = analysis; current.play(point); position.submitted(); positionChanged(completedMove = true)
             physical(observed)
         }
@@ -802,6 +1009,7 @@ class TrainingService : Service() {
         val key = "$profile:$query"
         cache[key]?.let {
             if (forPlay) playAnalysis = it else analysis = it
+            rememberWinrate(it)
             return
         }
         if (queryId != null) return
@@ -810,13 +1018,19 @@ class TrainingService : Service() {
         queryId = remote.analyze(query)
     }
 
+    private fun rememberWinrate(result: JSONObject) {
+        val current = game ?: return
+        val black = result.optJSONObject("rootInfo")?.optDouble("winrate") ?: return
+        if (black in 0.0..1.0) current.winrates[current.moves.size] = black
+    }
+
     private fun advanceCloud() {
         val current = game ?: return
         if (!runningGame || review || storageError || current.result != null || !remote.connected) return
         val forPlay = current.next != current.human && !current.twoPasses
         val synchronized = sync.fresh(SystemClock.elapsedRealtime())
         if (analysis == null && !generalFailed &&
-            (visualization != null || showWinrate || afterEach && completedPosition && synchronized || current.teaching)) {
+            (visualization != null || showWinrate || analysisRequested || afterEach && completedPosition && synchronized || current.teaching)) {
             try { requestGameAnalysis(false) } catch (_: Exception) { generalFailed = true }
         }
         if (!forPlay || !synchronized || failedRevision == revision || queryId != null) return
@@ -827,7 +1041,7 @@ class TrainingService : Service() {
             for (i in 0 until candidates.length()) {
                 try {
                     val move = current.point(candidates.getJSONObject(i).getString("move"))
-                    priorAnalysis = analysis; current.play(move); positionChanged(completedMove = true); return
+                    priorAnalysis = analysis; current.play(move); positionChanged(completedMove = true, opponentMove = move); return
                 } catch (_: IllegalArgumentException) {}
             }
             failedRevision = revision
@@ -852,6 +1066,7 @@ class TrainingService : Service() {
             if (matchesPlay) failedRevision = revision
             notice = "Analysis unavailable. Check the provider status and retry."
         } else {
+            if (matchesGeneral || matchesPlay) rememberWinrate(value)
             if (matchesGeneral) analysis = value
             if (matchesPlay) playAnalysis = value
             val current = game ?: return
@@ -868,12 +1083,57 @@ class TrainingService : Service() {
         }
         publishSuggestions(); updateLights(); advanceCloud(); changed?.invoke()
     }
+    fun capturePoints(size: Int): Set<Int> = if (remoteGame) game?.lastCaptured().orEmpty()
+        else pointsFromDesktop("last_captures", size)
+
+    fun pendingPrisoners(size: Int): Set<Int> {
+        if (!remoteGame) {
+            val state = desktop ?: return emptySet()
+            val placed = movePoint(state.optString("teaching_attempt"), size)
+                ?: movePoint(state.optString("teaching_original"), size)
+            if (placed != null && position.observed?.get(BoardPosition.fullPoint(placed, size)) == (if (nextColor == "B") 1 else 2)) {
+                return pointsFromDesktop("teaching_captures", size)
+            }
+        }
+        val color = if (nextColor == "B") 1 else 2
+        val point = position.provisionalPoint(color, size) ?: return emptySet()
+        if (remoteGame) {
+            val current = game ?: return emptySet()
+            if (current.next != current.human || current.twoPasses || current.result != null) return emptySet()
+            val legal = runCatching { current.after(point) }.getOrNull() ?: return emptySet()
+            val before = current.board
+            return before.indices.filterTo(mutableSetOf()) { before[it] != 0 && legal[it] == 0 }
+        }
+        val players = desktop?.optJSONObject("record")?.optJSONObject("players") ?: return emptySet()
+        if (players.optJSONObject(nextColor)?.optString("player_type") != "player:human") return emptySet()
+        val observed = position.observed ?: return emptySet()
+        // Give the desktop rules a chance to check plausible removals before showing correction lights.
+        return (0 until size * size).filterTo(mutableSetOf()) {
+            val full = BoardPosition.fullPoint(it, size)
+            position.accepted[full] == 3 - color && observed[full] == 0
+        }
+    }
+
+    private fun pointsFromDesktop(key: String, size: Int): Set<Int> {
+        if (remoteGame) return emptySet()
+        val list = desktop?.optJSONArray(key) ?: return emptySet()
+        return (0 until list.length()).mapNotNull { i ->
+            val p = list.optJSONArray(i) ?: return@mapNotNull null
+            val x = p.optInt(0, -1); val y = p.optInt(1, -1)
+            if (x in 0 until size && y in 0 until size) y * size + x else null
+        }.toSet()
+    }
+
     private fun updateLights() {
         if (!hardware.active) return
         val size = if (remoteGame) game?.size else desktop?.optJSONArray("board_size")?.optInt(0)
         val connected = if (remoteGame) remote.connected else desktopConnected
-        if (!foreground || starting || !connected || size == null || finishedGame || review || (profile == "desktop" && desktop?.optBoolean("review") == true)) {
+        if (!foreground || starting || size == null || finishedGame || review || (profile == "desktop" && desktop?.optBoolean("review") == true)) {
             hardware.display(emptyMap(), 19)
+            return
+        }
+        if (!connected) {
+            hardware.display(emptyMap(), size)
             return
         }
         val pattern = suggestionPreview()
@@ -887,7 +1147,7 @@ class TrainingService : Service() {
             else marks.sortedByDescending { it.weight }.take(12)
             selected.forEach { pattern[BoardPosition.fullPoint(it.point, size)] = it.rgb }
         }
-        hardware.display(position.corrections(size), size, pattern)
+        hardware.display(position.corrections(size, pendingPrisoners(size)), size, pattern)
     }
     override fun onTaskRemoved(rootIntent: Intent?) { requestExit() }
     override fun onDestroy() {

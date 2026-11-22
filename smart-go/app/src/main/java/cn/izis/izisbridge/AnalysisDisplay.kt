@@ -1,5 +1,6 @@
 package cn.izis.izisbridge
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
@@ -26,34 +27,28 @@ data class AnalysisMark(val point: Int, val rgb: Int, val weight: Double)
 internal fun analysisMarks(mode: BoardAnalysis, result: JSONObject, size: Int, next: String, board: IntArray): List<AnalysisMark>? {
     if (mode == BoardAnalysis.QUALITY) {
         val candidates = result.optJSONArray("moveInfos") ?: return null
-        val searched = (0 until candidates.length()).mapNotNull { i ->
-            val candidate = candidates.optJSONObject(i) ?: return@mapNotNull null
-            val point = movePoint(candidate.optString("move"), size) ?: return@mapNotNull null
-            val score = candidate.optDouble("scoreLead") * if (next == "W") -1 else 1
-            if (candidate.optInt("visits") >= 2 && score.isFinite() && board[point] == 0) point to score else null
-        }
-        val best = searched.maxOfOrNull { it.second } ?: return emptyList()
-        return searched.map { (point, score) ->
-            val loss = best - score
-            AnalysisMark(point, if (loss < 1) 0x000800 else if (loss < 3) 0x040400 else 0x080000, 1 / (1 + loss))
+        return searchedMoves(candidates, size, next, board)
+            .filter { it.independent && it.visits >= 2 }
+            .mapNotNull { move ->
+                val point = move.point ?: return@mapNotNull null
+                val loss = move.loss ?: return@mapNotNull null
+                AnalysisMark(point, if (loss < 1) 0x000800 else if (loss < 3) 0x040400 else 0x080000, 1 / (1 + loss))
+            }
+    }
+    if (mode == BoardAnalysis.POLICY) {
+        return policyCandidates(result, size, board)?.filter { it.point != null }?.mapIndexed { rank, candidate ->
+            AnalysisMark(candidate.point!!, if (rank == 0) 0x000008 else if (rank < 3) 0x000005 else 0x000003,
+                candidate.probability)
         }
     }
-    val ownership = mode == BoardAnalysis.OWNERSHIP
-    val values = result.optJSONArray(if (ownership) "ownership" else "policy") ?: return null
-    if (values.length() != size * size + if (ownership) 0 else 1) return null
-    val marks = board.indices.mapNotNull { p ->
-        val value = values.optDouble((size - 1 - p / size) * size + p % size)
-        if (board[p] != 0 || !value.isFinite() || if (ownership) abs(value) < 0.35 else value <= 0) null
-        else AnalysisMark(p, if (ownership) { if (value > 0) 0x000800 else 0x080808 } else 0x000008, abs(value))
-    }
-    val peak = if (ownership) 1.0 else marks.maxOfOrNull { it.weight } ?: 1.0
-    return marks.map { mark ->
-        val intensity = if (mark.weight / peak >= .67) 8 else if (mark.weight / peak >= .33) 5 else 3
-        mark.copy(rgb = when (mark.rgb) {
-            0x000800 -> intensity shl 8
-            0x080808 -> intensity * 0x010101
-            else -> intensity
-        })
+    val values = result.optJSONArray("ownership") ?: return null
+    if (values.length() != size * size) return null
+    return board.indices.mapNotNull { point ->
+        val value = values.optDouble((size - 1 - point / size) * size + point % size)
+        val weight = abs(value)
+        if (board[point] != 0 || !value.isFinite() || weight !in .35..1.0) return@mapNotNull null
+        val light = if (weight >= .67) 8 else if (weight >= .50) 5 else 3
+        AnalysisMark(point, if (value > 0) light shl 8 else light * 0x010101, weight)
     }
 }
 
@@ -66,3 +61,55 @@ internal fun winrateText(result: JSONObject): String {
         if (score == 0.0) "Even" else "%s +%.1f".format(if (score > 0) "Black" else "White", abs(score))
         else "\nEstimated score lead unavailable"
 }
+
+internal data class PolicyCandidate(val point: Int?, val probability: Double)
+
+internal fun policyCandidates(result: JSONObject, size: Int, board: IntArray): List<PolicyCandidate>? {
+    val values = result.optJSONArray("policy") ?: return null
+    if (values.length() != size * size + 1) return null
+    val placements = board.indices.mapNotNull { point ->
+        val probability = values.optDouble((size - 1 - point / size) * size + point % size)
+        if (board[point] == 0 && probability.isFinite() && probability in 0.0..1.0 && probability > 0)
+            PolicyCandidate(point, probability) else null
+    }.sortedByDescending { it.probability }.take(4)
+    val pass = values.optDouble(size * size)
+    return if (pass.isFinite() && pass in 0.0..1.0) placements + PolicyCandidate(null, pass) else placements
+}
+
+internal data class SearchedMove(val gtp: String, val point: Int?, val score: Double?, val winrate: Double?,
+    val visits: Int, val independent: Boolean, val loss: Double? = null)
+
+internal fun readWinrateHistory(value: JSONObject?): Map<Int, Double> {
+    if (value == null) return emptyMap()
+    return value.keys().asSequence().mapNotNull { key ->
+        val move = key.toIntOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
+        value.optDouble(key).takeIf { it in 0.0..1.0 }?.let { move to it }
+    }.toMap()
+}
+
+internal fun searchedMoves(result: JSONArray?, size: Int, next: String, board: IntArray): List<SearchedMove> {
+    if (result == null) return emptyList()
+    val moves = (0 until result.length()).mapNotNull { index ->
+        val entry = result.optJSONObject(index) ?: return@mapNotNull null
+        val name = entry.optString("move")
+        val point = movePoint(name, size)
+        if (point == null && !name.equals("pass", true) || point != null && board[point] != 0) return@mapNotNull null
+        val visits = entry.optInt("visits")
+        val independent = entry.isNull("isSymmetryOf")
+        val score = entry.optDouble("scoreLead").takeIf { it.isFinite() && (visits > 0 || !independent) }
+        val winrate = entry.optDouble("winrate").takeIf { it in 0.0..1.0 && (visits > 0 || !independent) }
+        SearchedMove(name, point, score, winrate, visits, independent)
+    }
+    val sign = if (next == "W") -1 else 1
+    val searched = moves.filter { it.independent && it.score != null }
+    val reference = searched.filter { it.visits >= 2 }.ifEmpty { searched }
+    val best = reference.mapNotNull { it.score?.times(sign) }.maxOrNull()
+    return moves.map { move ->
+        move.copy(loss = move.score?.let { score -> best?.let { (it - score * sign).coerceAtLeast(0.0) } })
+    }
+}
+
+internal fun formatPoints(value: Double) = java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+
+internal fun scoreLeadText(value: Double): String = if (value == 0.0) "Even"
+    else "${if (value > 0) "Black" else "White"} +${"%.1f".format(Locale.ROOT, abs(value))}"

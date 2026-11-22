@@ -40,11 +40,12 @@ def exercise():
         def passed(label):
             checks.append(label); print('PASS:', label, flush=True)
         call('acquire'); assert not state['active']
-        call('new', size=9, color='B', mode='normal', difficulty='ai:default',
+        call('new', size=9, color='B', mode='normal', difficulty='ai:default', rules='chinese', komi=6.5,
              smartgo=dict(program='katrain', strength='rank', rank='10k', threshold=None),
              analysis_options=dict(visits=64, after_each=False))
         observe([]); assert state['ready']
         assert state['smartgo_active'] and state['position_analysis'] is None
+        assert state['game_rules'] == 'chinese' and state['komi'] == 6.5
         call('analyze', visits=64, after_each=False)
         deadline = time.monotonic() + 40
         while not state['position_analysis'] and time.monotonic() < deadline:
@@ -52,9 +53,11 @@ def exercise():
             call('status')
         analysis = state['position_analysis']
         assert analysis and len(analysis['policy']) == 82 and len(analysis['ownership']) == 81
+        assert any(move['visits'] and 'scoreLead' in move for move in analysis['moveInfos'])
+        assert state['winrate_history']['0'] == analysis['rootInfo']['winrate']
         call('analyze', visits=64, after_each=False)
-        assert state['position_analysis'] == analysis
-        passed('Authenticated 9x9 game, on-demand real KataGo fields and shared cache')
+        assert state['position_analysis'] == analysis and state['current_analysis_complete']
+        passed('Chinese rules and custom komi, authenticated local KataGo analysis, and shared KaTrain cache')
         stones = [[0, 1, 'B']]; observe(stones)
         result = call('physical_proposal', point=[0, 1], color='B', physical=grid(stones))
         assert result['proposal']['accepted'] and result['depth'] == 1

@@ -68,4 +68,30 @@ class LedControllerTest {
         leds.receive("~ALC#")
         assertTrue(leds.clean())
     }
+
+    @Test fun switchingColoredOverlaysLeavesSmallBoardFramesAlone() {
+        for (size in listOf(9, 13)) {
+            val commands = mutableListOf<String>()
+            val frame = BoardPosition.boundary(size).withIndex().filter { it.value }
+                .associate { 361 - it.index to LedController.GREEN }
+            val led = LedController({ assertTrue(LedController.allowed(it)); commands.add(it) }, {})
+            fun render(pattern: Map<Int, String>): List<String> {
+                commands.clear()
+                led.display(frame + pattern)
+                repeat(100) {
+                    val before = commands.size
+                    led.tick(it.toLong())
+                    if (commands.size == before) return commands.toList()
+                    led.receive("~HSM#")
+                }
+                error("LED updates did not settle")
+            }
+            val blue = LedController.color(0x000008, 8)
+            val amber = LedController.color(0x040400, 8)
+            render(mapOf(181 to blue))
+            assertEquals(listOf(LedController.batch(mapOf(181 to LedController.OFF, 182 to amber))),
+                render(mapOf(182 to amber)))
+            assertEquals(listOf(LedController.batch(mapOf(182 to LedController.OFF))), render(emptyMap()))
+        }
+    }
 }

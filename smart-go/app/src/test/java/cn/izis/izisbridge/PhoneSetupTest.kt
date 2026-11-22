@@ -74,6 +74,46 @@ class PhoneSetupTest {
         assertThrows(IllegalArgumentException::class.java) { phoneDesktopPairing(fields + ("fingerprint" to "bc".repeat(32)), saved) }
     }
 
+    @Test fun phoneDiscoverySelectsOnlyFoundHostsAndKeepsPairingSeparate() {
+        val (serverTls, clientTls) = tls()
+        var hosts = emptyList<String>()
+        var saves = 0
+        PhoneSetupServer(serverTls, loopback, 8, mapOf("host" to "saved.local", "port" to "9000"),
+            { _, _ -> saves++; true }, discover = { hosts }).use { server ->
+            val worker = thread(isDaemon = true) { server.serve() }
+            try {
+                val url = URI(server.url)
+                fun post(body: String) = request(clientTls, server.port, "POST", url.rawPath, url.rawAuthority, body)
+                assertTrue(post("action=discover").contains("No computer found"))
+                hosts = listOf("192.168.0.46")
+                val found = post("action=discover")
+                assertTrue(found.contains("name=\"host\" required value=\"192.168.0.46\""))
+                assertTrue(found.contains("required value=\"8767\""))
+                hosts = listOf("192.168.0.46", "192.168.0.54")
+                val choices = post("action=discover")
+                assertTrue(choices.contains("Choose the computer"))
+                assertTrue(post("action=select_host&host=192.168.0.99").contains("400 Bad Request"))
+                assertTrue(post("action=select_host&host=192.168.0.54").contains("name=\"host\" required value=\"192.168.0.54\""))
+                assertTrue(post("action=discover&provider=desktop").contains("400 Bad Request"))
+                assertEquals(0, saves)
+                assertTrue(post("provider=desktop&host=192.168.0.54&port=8767").contains("Configuration saved"))
+                worker.join(1500)
+                assertEquals(1, saves)
+                assertFalse(worker.isAlive)
+            } finally {
+                server.close()
+                worker.join(1500)
+            }
+        }
+    }
+
+    @Test fun discoveryUsesTheSelectedInterfaceSubnet() {
+        val address = InetAddress.getByName("192.168.1.41") as Inet4Address
+        assertEquals("192.168.1.63", discoveryBroadcast(address, 27).hostAddress)
+        assertEquals("192.168.1.255", discoveryBroadcast(address, 24).hostAddress)
+        assertEquals("255.255.255.255", discoveryBroadcast(address, 31).hostAddress)
+    }
+
     private fun request(tls: SSLContext, port: Int, method: String, path: String, host: String, body: String = ""): String =
         (tls.socketFactory.createSocket(loopback, port) as SSLSocket).use { socket ->
             socket.soTimeout = 2500

@@ -47,4 +47,20 @@ class V04AnalysisTest {
         assertEquals("r000g008b000", LedController.color(0x000800, 8))
         assertFalse(LedController.allowed("~SHP001,r000g009b000,1#"))
     }
+
+    @Test fun sparseQualityUsesSearchedScoresAndWinrateFollowsTheSavedPosition() {
+        val values = JSONArray("""[{"move":"B1","visits":0,"scoreLead":100},{"move":"C1","visits":1,"scoreLead":2},
+            {"move":"D1","visits":1,"scoreLead":-1}]""")
+        val moves = searchedMoves(values, 9, "B", IntArray(81))
+        assertNull(moves[0].loss)
+        assertEquals(0.0, moves[1].loss!!, 0.0)
+        assertEquals(3.0, moves[2].loss!!, 0.0)
+        val game = GoGame(9)
+        game.play(40)
+        game.winrates.putAll(mapOf(0 to .53, 1 to .62))
+        val restored = GoGame.restore(game.json())
+        assertEquals(game.winrates, restored.winrates)
+        restored.undo()
+        assertEquals(mapOf(0 to .53), restored.winrates)
+    }
 }

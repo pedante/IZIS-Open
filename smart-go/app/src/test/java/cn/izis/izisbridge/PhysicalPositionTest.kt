@@ -20,6 +20,34 @@ class PhysicalPositionTest {
         state.reset(); state.observe(placed, 2000)
         assertNull(state.proposal(1, 9, 2600))
     }
+    @Test fun quickReplyAfterPlayingTheOpponentStone() {
+        val state = PhysicalPosition()
+        val e6 = BoardPosition.fullPoint(5 * 9 + 4, 9)
+        val g4 = BoardPosition.fullPoint(3 * 9 + 6, 9)
+        val f4 = BoardPosition.fullPoint(3 * 9 + 5, 9)
+        val f5 = 4 * 9 + 5
+        val before = IntArray(361).apply { this[e6] = 1; this[g4] = 2 }
+        state.accept(before, "game:2")
+        state.observe(before, 0)
+        state.observe(before, 700)
+        val after = before.copyOf().apply { this[f4] = 1 }
+        state.accept(after, "game:3", opponentPoint = f4)
+
+        // The next sensor frame already contains the AI stone and the human reply.
+        val reply = after.copyOf().apply { this[BoardPosition.fullPoint(f5, 9)] = 2 }
+        state.observe(reply, 800)
+        assertNull(state.proposal(2, 9, 1399, allowRemoved = true))
+        assertEquals(f5, state.proposal(2, 9, 1400, allowRemoved = true))
+        assertEquals("Checking your move…", state.guidance(9, replyColor = 2))
+
+        state.observe(reply.copyOf().apply { this[f4] = 0 }, 1500)
+        assertNull(state.proposal(2, 9, 2100, allowRemoved = true))
+        state.reset()
+        state.observe(reply, 2200)
+        assertNull(state.proposal(2, 9, 2800, allowRemoved = true))
+        assertTrue(state.guidance(9, replyColor = 2).contains("Lift the stone at F5"))
+    }
+
     @Test fun outsideStoneAndMultipleChangesCannotPropose() {
         val state = PhysicalPosition(); val empty = IntArray(361)
         state.accept(empty, "1"); state.observe(empty, 0); state.observe(empty, 600)

@@ -1,95 +1,170 @@
 package cn.izis.izisbridge
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
+import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
-import org.json.JSONArray
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.random.Random
+
+internal data class BoardDot(val point: Int, val color: Int, val rank: Int? = null, val hollow: Boolean = false)
 
 class GoBoardView(context: Context) : View(context) {
     var size = 19
     var expected = IntArray(361)
     var physical: IntArray? = null
-    var policy: JSONArray? = null
-    var candidates: JSONArray? = null
-    var heatmap = false
     var analysisMarks: List<AnalysisMark> = emptyList()
+    internal var dots: List<BoardDot> = emptyList()
     var marked: Set<Int> = emptySet()
+    var neutral: Set<Int> = emptySet()
+    var captures: Set<Int> = emptySet()
+    var lastMove: Int? = null
     var onPoint: ((Int) -> Unit)? = null
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private fun spacing() = (min(width, height).toFloat() - 40f) / (size - 1)
-    private fun offsetX() = (width - min(width, height)) / 2f
-    private fun offsetY() = (height - min(width, height)) / 2f
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val stoneColors = arrayOf(
+        intArrayOf(0xff474d52.toInt(), 0xff252b31.toInt(), 0xff11171b.toInt()),
+        intArrayOf(Color.WHITE, 0xfff3f3ec.toInt(), 0xffc4c7bf.toInt()))
+    private val stones by lazy {
+        Array(2) { color ->
+            Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).also { bitmap ->
+                val canvas = Canvas(bitmap)
+                val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+                brush.color = 0xff9e774e.toInt()
+                canvas.drawCircle(32.5f, 33.5f, 30f, brush)
+                brush.shader = RadialGradient(22f, 18f, 45f, stoneColors[color],
+                    floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawCircle(32f, 31f, 30f, brush)
+            }
+        }
+    }
+    private val grain = Random(5).let { random -> FloatArray(54 * 2) { random.nextFloat() } }
+    private var wood: Shader? = null
+    private val side get() = min(width, height).toFloat()
+    private val edge get() = side * (if (size == 9) .075f else .045f)
+    private val step get() = (side - 2 * edge) / (size - 1)
+    private val left get() = (width - side) / 2f
+    private val top get() = (height - side) / 2f
+    private fun x(point: Int) = edge + point % size * step
+    private fun y(point: Int) = edge + (size - 1 - point / size) * step
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val side = min(w, h).toFloat()
+        wood = if (side > 0) LinearGradient(0f, 0f, side, side,
+            intArrayOf(0xffe6bf8e.toInt(), 0xffe1b27d.toInt(), 0xffd2a16e.toInt()),
+            floatArrayOf(0f, .47f, 1f), Shader.TileMode.CLAMP) else null
+    }
+
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas); canvas.drawColor(Color.rgb(218, 181, 124))
-        canvas.save(); canvas.translate(offsetX(), offsetY())
-        val step = spacing(); val edge = 20f; val end = edge + step * (size - 1)
-        paint.color = Color.DKGRAY; paint.strokeWidth = 1f; paint.style = Paint.Style.STROKE
+        super.onDraw(canvas)
+        if (side <= 0) return
+        canvas.save()
+        canvas.translate(left, top)
+        paint.style = Paint.Style.FILL
+        paint.shader = wood
+        paint.color = Color.WHITE
+        canvas.drawRoundRect(0f, 0f, side, side, 13f, 13f, paint)
+        paint.shader = null
+        paint.strokeWidth = 1f
+        for (i in 1 until grain.size step 2) {
+            val yy = grain[i - 1] * (side - 20f) + 10f
+            paint.color = Color.argb((5 + grain[i] * 27).toInt(), 255, 239, 192)
+            canvas.drawLine(6f, yy, side - 6f, yy + 1f, paint)
+        }
+        val end = side - edge
+        paint.color = 0xff66513c.toInt()
         for (i in 0 until size) {
-            canvas.drawLine(edge, edge + step * i, end, edge + step * i, paint)
-            canvas.drawLine(edge + step * i, edge, edge + step * i, end, paint)
+            val at = edge + step * i
+            canvas.drawLine(edge, at, end, at, paint)
+            canvas.drawLine(at, edge, at, end, paint)
         }
-        val data = policy
-        val peak = if (data != null && data.length() == size * size + 1) (0 until size * size).maxOf { data.optDouble(it, 0.0) }.coerceAtLeast(0.0001) else 1.0
-        for (mark in analysisMarks) {
-            val x = edge + mark.point % size * step
-            val y = edge + (size - 1 - mark.point / size) * step
-            val color = mark.rgb
-            val intensity = maxOf(color shr 16 and 255, color shr 8 and 255, color and 255)
-            paint.style = Paint.Style.FILL
-            paint.color = Color.argb(70 + intensity * 20,
-                if (color shr 16 and 255 != 0) 245 else 25,
-                if (color shr 8 and 255 != 0) 235 else 25,
-                if (color and 255 != 0) 250 else 25)
-            canvas.drawRect(x - step * .42f, y - step * .42f, x + step * .42f, y + step * .42f, paint)
-        }
-        for (p in 0 until size * size) {
-            val x = edge + p % size * step; val y = edge + (size - 1 - p / size) * step
-            if (heatmap && data != null) {
-                val value = data.optDouble((size - 1 - p / size) * size + p % size, 0.0)
-                if (value.isFinite() && peak.isFinite() && value > 0) {
-                    paint.style = Paint.Style.FILL; paint.color = Color.argb((180 * value / peak).toInt().coerceIn(0, 180), 230, 45, 25)
-                    canvas.drawRect(x - step / 2, y - step / 2, x + step / 2, y + step / 2, paint)
+        val star = if (size == 9) 2 else 3
+        for (row in listOf(star, size / 2, size - 1 - star)) {
+            for (col in listOf(star, size / 2, size - 1 - star)) {
+                if (size == 19 || (row == size / 2) == (col == size / 2)) {
+                    canvas.drawCircle(x(row * size + col), y(row * size + col), 2.4f, paint)
                 }
             }
+        }
+        for (mark in analysisMarks) {
+            val a = (24 + mark.weight.coerceIn(0.0, 1.0) * 150).toInt()
+            paint.color = if (mark.rgb shr 16 and 255 == 0) Color.argb(a, 48, 68, 73)
+                else Color.argb(a, 255, 248, 221)
+            val x = x(mark.point); val y = y(mark.point); val r = step * .48f
+            canvas.drawRect(x - r, y - r, x + r, y + r, paint)
+        }
+        val r = step * .46f
+        val bounds = RectF()
+        for (p in 0 until size * size) {
+            val x = x(p); val y = y(p)
             val wanted = expected.getOrElse(p) { 0 }
             val actual = physical?.getOrNull(p) ?: wanted
-            if (actual != 0 || wanted != 0) {
-                paint.color = if ((if (actual != 0) actual else wanted) == 1) Color.BLACK else Color.WHITE
-                paint.style = if (actual != 0) Paint.Style.FILL else Paint.Style.STROKE; paint.strokeWidth = 3f
-                canvas.drawCircle(x, y, step * 0.43f, paint)
-                if (actual != wanted && physical != null) {
-                    paint.color = Color.rgb(180, 0, 0); paint.style = Paint.Style.STROKE; canvas.drawCircle(x, y, step * 0.48f, paint)
-                }
+            if (actual in 1..2) {
+                paint.color = Color.WHITE
+                if (wanted == 0) paint.alpha = 105
+                paint.style = Paint.Style.FILL
+                bounds.set(x - r, y - r, x + r, y + r)
+                canvas.drawBitmap(stones[actual - 1], null, bounds, paint)
             }
-            if (p in marked) { paint.color = Color.RED; paint.strokeWidth = 3f; canvas.drawLine(x - step / 3, y - step / 3, x + step / 3, y + step / 3, paint) }
+            if (actual == 0 && wanted != 0) ring(canvas, x, y, r, if (wanted == 1) 0xff252b31.toInt() else Color.WHITE, 2f)
+            if (actual != wanted && actual != 0) ring(canvas, x, y, r, 0xffa34836.toInt(), 2f)
+            if ((p in captures && actual != 0 && wanted == 0) || p in marked) {
+                paint.color = 0xffa34836.toInt()
+                paint.strokeWidth = 2f
+                val cross = step * .16f
+                canvas.drawLine(x - cross, y - cross, x + cross, y + cross, paint)
+                canvas.drawLine(x - cross, y + cross, x + cross, y - cross, paint)
+            }
+            if (p in neutral) {
+                paint.color = 0xff536e73.toInt()
+                paint.strokeWidth = 2f
+                canvas.drawLine(x - step * .2f, y, x + step * .2f, y, paint)
+            }
+            if (p == lastMove && actual == wanted && actual != 0) {
+                ring(canvas, x, y, step * .15f, if (actual == 1) Color.WHITE else Color.DKGRAY, 1.5f)
+            }
         }
-        candidates?.let { moves ->
-            for (i in 0 until min(5, moves.length())) {
-                val move = moves.optJSONObject(i)?.optString("move") ?: continue
-                val x = "ABCDEFGHJKLMNOPQRST".indexOf(move.firstOrNull() ?: ' '); val y = (move.drop(1).toIntOrNull() ?: 0) - 1
-                if (x !in 0 until size || y !in 0 until size) continue
-                if (expected.getOrElse(y * size + x) { 0 } != 0 || (physical?.getOrNull(y * size + x) ?: 0) != 0) continue
-                val cx = edge + x * step; val cy = edge + (size - 1 - y) * step
-                paint.style = Paint.Style.FILL; paint.color = Color.rgb(0, 95, 160); canvas.drawCircle(cx, cy, step * 0.35f, paint)
-                paint.color = Color.WHITE; paint.textSize = step * 0.5f; paint.textAlign = Paint.Align.CENTER
-                canvas.drawText("${i + 1}", cx, cy + step * 0.17f, paint)
+        for (dot in dots) {
+            val x = x(dot.point); val y = y(dot.point)
+            if (dot.hollow) ring(canvas, x, y, r, dot.color, 2f)
+            else {
+                paint.style = Paint.Style.FILL
+                paint.color = dot.color
+                canvas.drawCircle(x, y, r, paint)
+                ring(canvas, x, y, r, Color.WHITE, 1f)
+                dot.rank?.let {
+                    paint.color = Color.WHITE
+                    paint.textSize = min(step * .53f, 21f)
+                    paint.textAlign = Paint.Align.CENTER
+                    paint.typeface = Typeface.DEFAULT_BOLD
+                    canvas.drawText(it.toString(), x, y - (paint.ascent() + paint.descent()) / 2, paint)
+                }
             }
         }
         canvas.restore()
     }
+
+    private fun ring(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, width: Float) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = width
+        paint.color = color
+        canvas.drawCircle(x, y, r, paint)
+        paint.style = Paint.Style.FILL
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (onPoint == null) return super.onTouchEvent(event)
-        if (event.action == MotionEvent.ACTION_UP) {
-            val x = ((event.x - offsetX() - 20) / spacing()).roundToInt(); val y = size - 1 - ((event.y - offsetY() - 20) / spacing()).roundToInt()
-            if (x in 0 until size && y in 0 until size) onPoint?.invoke(y * size + x)
-            performClick()
+        val action = onPoint ?: return super.onTouchEvent(event)
+        if (event.action == MotionEvent.ACTION_UP && step > 0f) {
+            val x = ((event.x - left - edge) / step).roundToInt()
+            val y = size - 1 - ((event.y - top - edge) / step).roundToInt()
+            if (x in 0 until size && y in 0 until size) {
+                action(y * size + x)
+                performClick()
+            }
         }
         return true
     }
+
     override fun performClick(): Boolean { super.performClick(); return true }
 }
