@@ -109,7 +109,7 @@ internal class StudyUi(private val activity: MainActivity) {
     }
     private fun notify(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
     private fun failure(problem: Throwable) = notify(problem.message?.take(220) ?: "Request failed")
-    private fun <T> background(work: () -> T, finish: (Result<T>) -> Unit) {
+    internal fun <T> background(work: () -> T, finish: (Result<T>) -> Unit) {
         io.execute {
             val result = runCatching(work)
             handler.post { if (!activity.isDestroyed) finish(result) }
@@ -145,7 +145,8 @@ internal class StudyUi(private val activity: MainActivity) {
         }
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         activity.body.addView(list)
-        val records = s.library.all()
+        var readErrors = 0
+        val records = s.library.all { readErrors++ }
         fun results() {
             val token = ++listRequest
             val page = indexedPage
@@ -173,6 +174,7 @@ internal class StudyUi(private val activity: MainActivity) {
             fun show(indexed: List<LibraryGame>) {
                 if (token != listRequest || activity.page != "Library" || list.parent !== activity.body) return
                 list.removeAllViews()
+                if (readErrors > 0) activity.text("Some game records could not be read. Their saved data was kept.", list)
                 val games = local + indexed.take(LIBRARY_PAGE)
                 val sorted = when (sort) {
                     "Oldest first" -> games.sortedBy { it.date }
@@ -215,9 +217,12 @@ internal class StudyUi(private val activity: MainActivity) {
             if (sourceFilter?.historical == false) show(emptyList())
             else {
                 show(emptyList())
-                background({ s.library.indexed(criteria, page * LIBRARY_PAGE) }) { result ->
+                background({
+                    var indexedErrors = 0
+                    s.library.indexed(criteria, page * LIBRARY_PAGE) { indexedErrors++ } to indexedErrors
+                }) { result ->
                     if (token == listRequest && activity.page == "Library" && list.parent === activity.body)
-                        result.onSuccess(::show).onFailure(::failure)
+                        result.onSuccess { (games, errors) -> readErrors += errors; show(games) }.onFailure(::failure)
                 }
             }
         }

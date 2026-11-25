@@ -97,31 +97,54 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         return game
     }
 
-    fun all(): List<LibraryGame> {
-        val local = old.all().map { record ->
-            val id = "izis-${record.getString("profile")}-${record.getString("id")}"
-            val properties = read(file(id))
-            val game = parse(id, properties.optString("sgf", record.optString("sgf")))
-            if (!properties.has("title")) properties.put("title", old.title(record))
-            if (!properties.has("favorite")) properties.put("favorite", old.favorite(record))
-            LibraryGame(id, LibrarySource.IZIS, record, game, record, properties)
+    fun all(onUnreadable: () -> Unit = {}): List<LibraryGame> {
+        val local = old.all().mapNotNull { record ->
+            recordOrSkip(onUnreadable) {
+                val id = "izis-${record.getString("profile")}-${record.getString("id")}"
+                val properties = overlay(id, onUnreadable)
+                val base = record.optString("sgf")
+                val edited = properties.optString("sgf")
+                val game = if (base.isNotEmpty() && edited.isNotEmpty() && base != edited) {
+                    val merged = reconcileGame(base, edited, savedPath(properties))
+                    if (merged != null) {
+                        properties.put("position", JSONArray(merged.second))
+                        merged.first
+                    } else {
+                        onUnreadable()
+                        parse(id, edited)
+                    }
+                } else parse(id, edited.ifEmpty { base })
+                if (!properties.has("title")) properties.put("title", old.title(record))
+                if (!properties.has("favorite")) properties.put("favorite", old.favorite(record))
+                LibraryGame(id, LibrarySource.IZIS, record, game, record, properties)
+            }
         }
-        val online = read(ogs).optJSONArray("rows") ?: JSONArray()
-        val remote = (0 until online.length()).associate { i ->
-            val row = online.getJSONObject(i)
-            "ogs-${row.getLong("id")}" to row
-        }
+        val online = recordOrSkip(onUnreadable) { read(ogs) }?.optJSONArray("rows") ?: JSONArray()
+        val remote = (0 until online.length()).mapNotNull { i ->
+            recordOrSkip(onUnreadable) {
+                val row = online.getJSONObject(i)
+                "ogs-${row.getLong("id")}" to row
+            }
+        }.toMap()
         val saved = directory.list().orEmpty().map { it.removeSuffix(".bak") }
             .filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }
             .filter { it.startsWith("sgf-") || it.startsWith("ogs-") }.toSet()
         return local + (saved + remote.keys).mapNotNull { id ->
-            val overlay = read(file(id))
-            val metadata = remote[id] ?: overlay.optJSONObject("metadata") ?: return@mapNotNull null
-            val game = parse(id, overlay.optString("sgf"))
-            val source = if (id.startsWith("ogs-")) LibrarySource.OGS else LibrarySource.valueOf(overlay.getString("source"))
-            LibraryGame(id, source, metadata, game, overlay = overlay)
+            recordOrSkip(onUnreadable) {
+                val overlay = read(file(id))
+                val metadata = remote[id] ?: overlay.optJSONObject("metadata") ?: return@recordOrSkip null
+                val game = parse(id, overlay.optString("sgf"))
+                val source = if (id.startsWith("ogs-")) LibrarySource.OGS else LibrarySource.valueOf(overlay.getString("source"))
+                LibraryGame(id, source, metadata, game, overlay = overlay)
+            }
         }
     }
+
+    private fun <T> recordOrSkip(onUnreadable: () -> Unit, record: () -> T): T? =
+        try { record() } catch (_: Exception) { onUnreadable(); null }
+
+    private fun overlay(id: String, onUnreadable: () -> Unit) =
+        recordOrSkip(onUnreadable) { read(file(id)) } ?: JSONObject()
 
     fun import(bytes: ByteArray, source: LibrarySource, mine: Boolean, attribution: String = ""): Int {
         val trees = readSgf(bytes).map(::StudyGame)
@@ -141,8 +164,8 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         return trees.size
     }
 
-    fun indexed(filter: HistoricalFilter, offset: Int) = historical.query(filter, offset).map {
-        it.copy(overlay = read(file(it.id)))
+    fun indexed(filter: HistoricalFilter, offset: Int, onUnreadable: () -> Unit = {}) = historical.query(filter, offset).map {
+        it.copy(overlay = overlay(it.id, onUnreadable))
     }
 
     fun materialized(entry: LibraryGame): LibraryGame? {
@@ -206,6 +229,49 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
     }
 }
 
-internal fun savedPath(entry: LibraryGame): List<Int> = entry.overlay.optJSONArray("position")?.let { path ->
+internal fun savedPath(entry: LibraryGame) = savedPath(entry.overlay)
+
+private fun savedPath(overlay: JSONObject): List<Int> = overlay.optJSONArray("position")?.let { path ->
     (0 until path.length()).map { path.getInt(it) }
 }.orEmpty()
+
+
+internal fun reconcileGame(source: String, personal: String, cursor: List<Int>): Pair<StudyGame, List<Int>>? {
+    val current = StudyGame(readSgf(source).single())
+    val previous = StudyGame(readSgf(personal).single())
+    val positionProperties = listOf("B", "W", "AB", "AW", "AE", "PL")
+    fun key(node: StudyNode) = positionProperties.map { node.values(it).sorted() }
+    if (current.size != previous.size || current.komi != previous.komi || current.rules != previous.rules ||
+        current.root["HA"] != previous.root["HA"] || key(current.root) != key(previous.root)) return null
+
+    val sourceResult = current.root.properties["RE"]
+    val saved = previous.node(cursor)
+    var destination = current.root
+    val pending = java.util.ArrayDeque<Triple<StudyNode, StudyNode, Boolean>>()
+    pending.push(Triple(previous.root, current.root, false))
+    while (pending.isNotEmpty()) {
+        val (old, fresh, copy) = pending.pop()
+        if (old === saved) destination = fresh
+        for ((property, values) in old.properties) {
+            when {
+                copy -> fresh.properties[property] = values
+                property == EVALUATION -> fresh.properties[property] =
+                    (fresh.properties[property].orEmpty() + values).distinct()
+                property == NOTE || property !in fresh.properties -> fresh.properties[property] = values
+            }
+        }
+        val candidates = fresh.children.groupBy(::key)
+        val oldCounts = old.children.groupingBy(::key).eachCount()
+        for (child in old.children) {
+            val signature = key(child)
+            val same = candidates[signature]?.singleOrNull()?.takeIf {
+                oldCounts[signature] == 1 && child[PERSONAL].isEmpty()
+            }
+            val target = same ?: fresh.add()
+            if (same == null && !copy) target[PERSONAL] = "1"
+            pending.push(Triple(child, target, same == null))
+        }
+    }
+    if (sourceResult == null) current.root.properties.remove("RE")
+    return current to destination.path()
+}

@@ -62,7 +62,8 @@ class MainActivity : AppCompatActivity() {
     private var teachingAlert: TextView? = null
     private var keepMove: Button? = null
     private var boardView: GoBoardView? = null
-    private var exportSgf: String? = null
+    private var exportId: String? = null
+    private var stagingExport = false
     private val studyUi by lazy { StudyUi(this) }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -82,7 +83,7 @@ class MainActivity : AppCompatActivity() {
         })
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         page = savedInstanceState?.getString("page")?.takeUnless { it in setOf("Game details", "Review") } ?: "Home"
-        exportSgf = savedInstanceState?.getString("export")
+        exportId = savedInstanceState?.getString("exportId")?.takeIf { it.matches(Regex("[0-9a-f-]{36}")) }
         studyUi.restoreImport(savedInstanceState)
         val intent = Intent(this, TrainingService::class.java)
         ContextCompat.startForegroundService(this, intent)
@@ -90,7 +91,7 @@ class MainActivity : AppCompatActivity() {
         build()
     }
     override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState); outState.putString("page", page); outState.putString("export", exportSgf)
+        super.onSaveInstanceState(outState); outState.putString("page", page); outState.putString("exportId", exportId)
         studyUi.saveImport(outState)
     }
     internal fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
@@ -1072,20 +1073,69 @@ class MainActivity : AppCompatActivity() {
             rowButton(it, "New game") { newGame(s) }
         }
     }
+    private fun exportFile(id: String) = java.io.File(filesDir, "export-$id.sgf")
+
     internal fun export(sgf: String) {
-        exportSgf = sgf
-        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/x-go-sgf").putExtra(Intent.EXTRA_TITLE, "izis-game.sgf"), 10)
+        check(exportId == null && !stagingExport) { "An export is already in progress" }
+        stagingExport = true
+        val id = java.util.UUID.randomUUID().toString()
+        val file = exportFile(id)
+        studyUi.background({
+            try {
+                file.writeText(sgf)
+            } catch (error: Exception) {
+                file.delete()
+                throw error
+            }
+            if (isDestroyed) file.delete()
+        }) { result ->
+            stagingExport = false
+            safe {
+                result.getOrThrow()
+                exportId = id
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/x-go-sgf").putExtra(Intent.EXTRA_TITLE, "izis-game.sgf"), 10)
+                } catch (error: Exception) {
+                    exportId = null
+                    file.delete()
+                    throw error
+                }
+            }
+        }
     }
     @Deprecated("Platform document picker supports API 25")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 60 && resultCode == RESULT_OK) data?.data?.let(studyUi::importDocument)
-        if (requestCode == 10 && resultCode == RESULT_OK) safe {
-            val uri = data?.data ?: error("No destination"); val sgf = exportSgf ?: error("Export content unavailable")
-            contentResolver.openOutputStream(uri, "wt")?.use { it.write(sgf.toByteArray(Charsets.UTF_8)) } ?: error("Cannot write destination")
-            exportSgf = null; Toast.makeText(this, "SGF exported", Toast.LENGTH_SHORT).show()
+        if (requestCode != 10) return
+        val id = exportId
+        exportId = null
+        if (id == null) {
+            if (resultCode == RESULT_OK) safe { error("Export content unavailable") }
+            return
         }
+        val file = exportFile(id)
+        if (resultCode != RESULT_OK) {
+            file.delete()
+            return
+        }
+        val uri = data?.data
+        val resolver = contentResolver
+        val app = applicationContext
+        Thread {
+            val result = runCatching {
+                requireNotNull(uri) { "No destination" }
+                file.inputStream().use { input ->
+                    requireNotNull(resolver.openOutputStream(uri, "wt")) { "Cannot write destination" }
+                        .use { input.copyTo(it) }
+                }
+            }
+            file.delete()
+            runOnUiThread {
+                Toast.makeText(app, result.fold({ "SGF exported" }, { "Export failed. Try again." }), Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
     private fun timestamp(ms: Long) = if (ms <= 0) "Never" else DateFormat.getDateTimeInstance().format(Date(ms))
     private fun refresh() {
