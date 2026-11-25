@@ -1,4 +1,4 @@
-# Smart Go 0.6.0
+# Smart Go 0.7.0
 
 Smart Go runs on the IZIS touchscreen. For **Local Computer** games it sends board observations over paired TLS to the desktop companion. The companion keeps game history and runs a local KataGo process. Read19 and Kifubara can connect directly for KataGo games and study. The Android app talks to the installed IZIS launcher for sensors, buttons and LEDs.
 
@@ -14,7 +14,7 @@ adb -s "$SERIAL" install --no-streaming -r app/build/outputs/apk/debug/app-debug
 adb -s "$SERIAL" shell am start -n cn.izis.local.smartgo.dev/cn.izis.izisbridge.MainActivity
 ```
 
-The APK supports API 25, version code 11 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go 0.6.0**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
+The APK supports API 25, version code 12 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go 0.7.0**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
 
 ## Run the desktop companion
 
@@ -71,7 +71,7 @@ The Android SGF tree retains all stored property values, including provider exte
 
 ### Historical sources
 
-Open **Library → Historical → Sources**. CWI player and tournament browsing indexes the public listing you select. Search covers those indexed listings and imported games. **Filters** can narrow the results by player, tournament, date prefix, board size, availability, comments, or recorded AI. **Online** games download when opened. **Save offline**, a favorite, or a personal edit keeps an offline copy. Source versions with the same verified move sequence remain selectable with their own annotations. [CWI collections](https://homepages.cwi.nl/~aeb/go/games/games/index.html)
+Open **Library → Historical → Sources**. CWI player and tournament browsing indexes the public listing you select. Online-only search covers indexed catalog details. For saved games it also searches source comments and personal annotations. **Filters** can narrow the results by player, tournament, date prefix, board size, availability, comments, or recorded AI. **Online** games download when opened. **Save offline**, a favorite, or a personal edit keeps an offline copy. Source versions with the same verified move sequence remain selectable with their own annotations. [CWI collections](https://homepages.cwi.nl/~aeb/go/games/games/index.html)
 
 - **ELF OpenGo** downloads one annotated game by GoGoD ID. Review identifies the recorded ELF evaluations separately from new engine analysis. [SmartGo single-game download](https://smartgo.com/gogod.html)
 - **Kifubara** opens the catalog in a browser. Import an individually downloaded SGF to keep it in the Library. Hosted review and configured Kifubara engine analysis are available from Review. [Kifubara catalog](https://kifubara.app/games) · [Documented import API](https://kifubara.app/docs/import)
