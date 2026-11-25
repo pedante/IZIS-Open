@@ -8,11 +8,15 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.RemoteException;
+import java.util.regex.Pattern;
 
 /** Emulator fixture only: independently encodes the inspected wire contract. */
 public final class MockSerialService extends Service {
     static final String SERVICE = "com.example.lxf.laucher2.ISerialService";
     static final String LISTENER = "com.example.lxf.laucher2.ISerialServiceListener";
+    private static final String RGB = "r00[0-8]g00[0-8]b00[0-8]";
+    private static final Pattern SINGLE = Pattern.compile("~SHP[0-9]{3}," + RGB + ",1#");
+    private static final Pattern BATCH = Pattern.compile("~HOT(?:[A-D][0-9]{3}" + RGB + "){4}N[1-4]#");
     private IBinder listener;
     private int registrations, removals, forbidden, writes;
     private boolean acknowledge = true;
@@ -53,7 +57,10 @@ public final class MockSerialService extends Service {
                 listener = null; removals++;
             } else if (code == 3) {
                 String command = data.readString();
-                if (!(command.matches("~SHP[0-9]{3},r(?:000|008)g(?:000|008)b(?:000|008),1#") || command.equals("~STA#") || command.equals("~RGC#") || command.matches("~HOT(?:[A-D][0-9]{3}r(?:000|008)g(?:000|008)b(?:000|008)){4}N[1-4]#"))) throw new SecurityException("Unapproved command");
+                if (!allowed(command)) {
+                    forbidden++;
+                    throw new SecurityException("Unapproved command: " + command);
+                }
                 writes++; lastCommand = command;
                 history.add(android.os.SystemClock.elapsedRealtime() + "\t" + command);
                 new Handler(Looper.getMainLooper()).post(() -> {
@@ -68,6 +75,25 @@ public final class MockSerialService extends Service {
             return true;
         }
     };
+
+    static boolean allowed(String command) {
+        if ("~STA#".equals(command) || "~RGC#".equals(command)) return true;
+        if (command == null) return false;
+        if (SINGLE.matcher(command).matches()) return validPoint(command, 4);
+        if (!BATCH.matcher(command).matches()) return false;
+        int count = command.charAt(command.length() - 2) - '0';
+        for (int i = 0; i < 4; i++) {
+            int slot = 4 + 16 * i;
+            if (command.charAt(slot) != "ABCD".charAt(i) || !validPoint(command, slot + 1)) return false;
+            if (i >= count && !command.regionMatches(slot + 1, "001r000g000b000", 0, 15)) return false;
+        }
+        return true;
+    }
+
+    private static boolean validPoint(String command, int start) {
+        int point = Integer.parseInt(command.substring(start, start + 3));
+        return point >= 1 && point <= 361;
+    }
 
     private void frame(String frame) throws RemoteException {
         if (listener == null) return;

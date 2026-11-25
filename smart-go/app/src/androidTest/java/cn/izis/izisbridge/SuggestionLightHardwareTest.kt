@@ -6,11 +6,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.Test
+import org.junit.Assume.assumeTrue
 
 class SuggestionLightHardwareTest {
     @Test fun targetedOffAfterBatch() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        check(InstrumentationRegistry.getArguments().getString("physicalLights") == "true")
+        assumeTrue("Requires explicit physicalLights opt-in", InstrumentationRegistry.getArguments().getString("physicalLights") == "true")
         check(Build.MODEL == "Uniwin M339")
         val replies = LinkedBlockingQueue<String>()
         lateinit var client: BoardServiceClient

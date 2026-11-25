@@ -2,11 +2,22 @@ package cn.izis.izisbridge
 
 import android.content.*
 import android.os.*
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 
 class ServiceLifecycleTest {
+    @Test fun mockValidatesScaledLightsAndRejectsInvalidCommands() {
+        for (intensity in listOf("003", "006", "008")) {
+            assertTrue(MockSerialService.allowed("~SHP301,r000g${intensity}b000,1#"))
+        }
+        assertFalse(MockSerialService.allowed("~SHP301,r000g009b000,1#"))
+        assertFalse(MockSerialService.allowed("~SHP362,r000g006b000,1#"))
+        assertFalse(MockSerialService.allowed("~FLL#"))
+    }
+
     @Test fun fullSnapshotsReviewedLightCleanupAndReconnect() {
         check(Build.HARDWARE in listOf("ranchu", "goldfish"))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -21,9 +32,13 @@ class ServiceLifecycleTest {
             override fun getApplicationContext(): Context = this
             override fun bindService(intent: Intent, connection: ServiceConnection, flags: Int) = base.bindService(endpoint, connection, flags)
         }
+        val messages = java.util.concurrent.CopyOnWriteArrayList<String>()
         fun waitFor(check: () -> Boolean) {
             val end = SystemClock.elapsedRealtime() + 10000
-            while (!check() && SystemClock.elapsedRealtime() < end) Thread.sleep(50)
+            while (!check() && SystemClock.elapsedRealtime() < end) {
+                assertFalse(messages.toString(), messages.any { "SecurityException" in it })
+                Thread.sleep(50)
+            }
             assertTrue(check())
         }
         fun stats(): List<Int> {
@@ -56,32 +71,31 @@ class ServiceLifecycleTest {
             try { data.writeInt(value); binder!!.transact(code, data, reply, 0); reply.readException() }
             finally { data.recycle(); reply.recycle() }
         }
-        val messages = java.util.concurrent.CopyOnWriteArrayList<String>()
-        var board: IntArray? = null
-        var occupiedAt = 0L
+        val board = AtomicReference<IntArray?>()
+        val occupiedAt = AtomicLong()
         lateinit var hardware: BoardHardware
         instrumentation.runOnMainSync { hardware = BoardHardware(context, { messages.add(it) }, {
-            board = it
-            if (it?.get(60) != 0 && occupiedAt == 0L) occupiedAt = SystemClock.elapsedRealtime()
+            board.set(it)
+            if (it != null && it[60] != 0) occupiedAt.compareAndSet(0, SystemClock.elapsedRealtime())
         }) }
         assertTrue(base.bindService(endpoint, monitor, Context.BIND_AUTO_CREATE))
         try {
             waitFor { binder != null }
             assertEquals(0, stats()[0])
             instrumentation.runOnMainSync { hardware.start(19) }
-            waitFor { board?.size == 361 }
+            waitFor { board.get()?.size == 361 }
             instrumentation.runOnMainSync { hardware.display(mapOf(60 to 1), 19) }
-            waitFor { lights().lastOrNull()?.second == "~SHP301,${LedController.GREEN},1#" }
-            occupiedAt = 0
+            waitFor { lights().lastOrNull()?.second == "~SHP301,r000g006b000,1#" }
+            occupiedAt.set(0)
             send(IntArray(361).apply { this[60] = 1 })
             waitFor { lights().lastOrNull()?.second == "~SHP301,${LedController.OFF},1#" }
-            assertTrue("Targeted off must precede 600-ms move stabilization", lights().last().first - occupiedAt in 0..599)
+            assertTrue("Targeted off must precede 600-ms move stabilization", lights().last().first - occupiedAt.get() in 0..599)
             val count = lights().size
             instrumentation.runOnMainSync { hardware.display(mapOf(60 to 2), 19) }
             Thread.sleep(1300)
             assertEquals("Wrong-colored occupied point stays dark", count, lights().size)
             send(IntArray(361))
-            waitFor { lights().lastOrNull()?.second == "~SHP301,${LedController.WHITE},1#" }
+            waitFor { lights().lastOrNull()?.second == "~SHP301,r006g006b006,1#" }
             instrumentation.runOnMainSync { hardware.stop() }
             waitFor { stats()[1] == 1 }
             val traceFile = java.io.File(base.filesDir, "lighting-diagnostics.txt")
@@ -92,10 +106,10 @@ class ServiceLifecycleTest {
             assertEquals("~RGC#", last())
             assertEquals(0, stats()[2])
             instrumentation.runOnMainSync { hardware.start(19) }
-            waitFor { board?.size == 361 && stats()[0] == 2 }
+            waitFor { board.get()?.size == 361 && stats()[0] == 2 }
             command(105, 0)
             instrumentation.runOnMainSync { hardware.display(mapOf(60 to 2), 19) }
-            waitFor { lights().lastOrNull()?.second == "~SHP301,${LedController.WHITE},1#" }
+            waitFor { lights().lastOrNull()?.second == "~SHP301,r006g006b006,1#" }
             instrumentation.runOnMainSync { hardware.stop() }
             waitFor { stats()[1] == 2 }
             assertTrue(messages.any { it.contains("cleanup unconfirmed") })
@@ -105,12 +119,12 @@ class ServiceLifecycleTest {
             assertEquals(0, stats()[2])
             command(105, 1)
             instrumentation.runOnMainSync { hardware.start(19) }
-            waitFor { board?.size == 361 && stats()[0] == 3 }
+            waitFor { board.get()?.size == 361 && stats()[0] == 3 }
             waitFor { lights().lastOrNull()?.second == "~RGC#" }
             command(101, 6)
-            waitFor { !hardware.active && board == null && stats()[1] == 3 }
+            waitFor { !hardware.active && board.get() == null && stats()[1] == 3 }
             instrumentation.runOnMainSync { hardware.start(19) }
-            waitFor { board?.size == 361 && stats()[0] == 4 }
+            waitFor { board.get()?.size == 361 && stats()[0] == 4 }
             instrumentation.runOnMainSync { hardware.stop() }
             waitFor { stats()[1] == 4 }
             assertEquals(0, stats()[2])

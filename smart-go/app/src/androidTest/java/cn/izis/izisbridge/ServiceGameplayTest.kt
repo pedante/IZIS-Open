@@ -37,9 +37,13 @@ class ServiceGameplayTest {
             override fun onServiceConnected(n: ComponentName, b: IBinder) { mock = b }
             override fun onServiceDisconnected(n: ComponentName) { mock = null }
         }
+        val boardErrors = java.util.concurrent.CopyOnWriteArrayList<String>()
         fun waitFor(check: () -> Boolean) {
             val end = SystemClock.elapsedRealtime() + 90000
-            while (!check() && SystemClock.elapsedRealtime() < end) Thread.sleep(100)
+            while (!check() && SystemClock.elapsedRealtime() < end) {
+                assertTrue(boardErrors.toString(), boardErrors.isEmpty())
+                Thread.sleep(100)
+            }
             assertTrue(check())
         }
         val endpoint = Intent().setComponent(ComponentName(i.context.packageName, MockSerialService::class.java.name))
@@ -55,7 +59,7 @@ class ServiceGameplayTest {
                 }
                 val physical = TrainingService::class.java.getDeclaredMethod("physical", IntArray::class.java).apply { isAccessible = true }
                 i.runOnMainSync {
-                    val hardware = BoardHardware(wrapper, {}, { board -> physical.invoke(s, board) }, { s.requestSuggestions() })
+                    val hardware = BoardHardware(wrapper, { if ("SecurityException" in it) boardErrors.add(it) }, { board -> physical.invoke(s, board) }, { s.requestSuggestions() })
                     TrainingService::class.java.getDeclaredField("hardware").apply { isAccessible = true }.set(s, hardware)
                     s.setAutomaticMoves(automatic)
                     s.selectProfile(if (standalone) "cloud" else "desktop")
@@ -133,7 +137,7 @@ class ServiceGameplayTest {
                 if (standalone && !automatic) {
                     send(IntArray(361).apply { this[0] = 1 })
                     waitFor { s.position.observed?.get(0) == 1 }
-                    onView(withText(org.hamcrest.Matchers.containsString("Remove stones outside the playing region: A1")))
+                    onView(withText(org.hamcrest.Matchers.containsString("Remove stones outside the playing area")))
                         .perform(scrollTo()).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
                     assertNull(s.position.proposal(1, 9, SystemClock.elapsedRealtime()))
                     send(IntArray(361))
@@ -165,7 +169,9 @@ class ServiceGameplayTest {
                     assertNull(s.position.proposal(color, 9, SystemClock.elapsedRealtime()))
                     assertTrue(s.position.corrections(9).containsValue(color))
                     i.runOnMainSync {
-                        try { s.confirmPhysicalMove(); fail("Displacement must never commit") } catch (_: IllegalStateException) {}
+                        val rejected = runCatching { s.confirmPhysicalMove() }.exceptionOrNull()
+                        assertTrue("Displacement must be rejected: $rejected",
+                            rejected is IllegalStateException || rejected is IllegalArgumentException)
                     }
                     assertEquals(acceptedDepth, if (standalone) s.game!!.moves.size else s.desktop!!.getInt("depth"))
                     send(resulting)
