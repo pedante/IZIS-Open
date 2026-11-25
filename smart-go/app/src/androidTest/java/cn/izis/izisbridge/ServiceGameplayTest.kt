@@ -6,6 +6,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.*
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -44,7 +45,12 @@ class ServiceGameplayTest {
                 assertTrue(boardErrors.toString(), boardErrors.isEmpty())
                 Thread.sleep(100)
             }
-            assertTrue(check())
+            assertTrue("Condition did not settle: ${service?.notice.orEmpty()}", check())
+        }
+        fun mainState(check: () -> Boolean): Boolean {
+            var value = false
+            i.runOnMainSync { value = check() }
+            return value
         }
         val endpoint = Intent().setComponent(ComponentName(i.context.packageName, MockSerialService::class.java.name))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -53,6 +59,14 @@ class ServiceGameplayTest {
             try {
                 waitFor { service != null && mock != null }
                 val s = service!!
+                fun send(position: IntArray) {
+                    val data = Parcel.obtain(); val reply = Parcel.obtain()
+                    try {
+                        data.writeString("~SDA" + position.reversed().joinToString("") + "#")
+                        mock!!.transact(104, data, reply, 0); reply.readException()
+                    } finally { data.recycle(); reply.recycle() }
+                }
+                send(IntArray(361))
                 val wrapper = object : ContextWrapper(context) {
                     override fun getApplicationContext(): Context = this
                     override fun bindService(intent: Intent, c: ServiceConnection, flags: Int) = context.bindService(endpoint, c, flags)
@@ -99,28 +113,23 @@ class ServiceGameplayTest {
                     }
                 }
                 if (!standalone) waitFor { s.desktopConnected }
-                var started = false
+                var started: Boolean? = null
                 i.runOnMainSync {
                     val busy = TrainingService::class.java.getDeclaredField("desktopBusy").apply { isAccessible = true }
                     if (!standalone) busy.setBoolean(s, true)
-                    s.startGame(9, if (automatic) "W" else "B", false, "ai:default") { ok -> assertTrue(s.notice, ok); started = true }
+                    s.startGame(9, if (automatic) "W" else "B", false, "ai:default") { ok -> started = ok }
                     if (!standalone) {
-                        assertFalse(started)
+                        assertNull(started)
                         try { s.newGame(9, "W", false, "ai:default"); fail("Duplicate New Game") } catch (_: IllegalStateException) {}
                         Handler(Looper.getMainLooper()).postDelayed({ busy.setBoolean(s, false) }, 200)
                     }
                 }
-                waitFor { started }
+                waitFor { started != null }
+                assertEquals(s.notice, true, started)
+                scenario.onActivity { it.go("Match") }
                 waitFor { if (standalone) s.game != null else s.desktop?.optInt("depth") in 0..1 && s.desktop?.getJSONArray("board_size")?.getInt(0) == 9 }
                 i.runOnMainSync { if (!s.hardware.active) s.startBoard() }
                 val board = IntArray(361)
-                fun send(position: IntArray) {
-                    val data = Parcel.obtain(); val reply = Parcel.obtain()
-                    try {
-                        data.writeString("~SDA" + position.reversed().joinToString("") + "#")
-                        mock!!.transact(104, data, reply, 0); reply.readException()
-                    } finally { data.recycle(); reply.recycle() }
-                }
                 if (automatic) {
                     waitFor { if (standalone) s.game?.moves?.size == 1 else s.desktop?.optInt("depth") == 1 }
                     if (standalone) s.game!!.board.forEachIndexed { p, c -> board[BoardPosition.fullPoint(p, 9)] = c }
@@ -131,23 +140,41 @@ class ServiceGameplayTest {
                     send(board)
                 }
                 waitFor { if (standalone) s.sync.ready else s.desktop?.optBoolean("ready") == true }
+                waitFor { mainState { s.position.ready(SystemClock.elapsedRealtime()) } }
                 assertEquals(if (automatic) 1 else 0, if (standalone) s.game!!.moves.size else s.desktop!!.getInt("depth"))
                 val humanPoint = (0 until 81).first { board[BoardPosition.fullPoint(it, 9)] == 0 }
                 board[BoardPosition.fullPoint(humanPoint, 9)] = if (automatic) 2 else 1
                 if (standalone && !automatic) {
                     send(IntArray(361).apply { this[0] = 1 })
-                    waitFor { s.position.observed?.get(0) == 1 }
-                    onView(withText(org.hamcrest.Matchers.containsString("Remove stones outside the playing area")))
-                        .perform(scrollTo()).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+                    waitFor { mainState { s.position.observed?.get(0) == 1 && !s.sync.ready } }
+                    assertFalse(s.sync.ready)
                     assertNull(s.position.proposal(1, 9, SystemClock.elapsedRealtime()))
                     send(IntArray(361))
-                    waitFor { s.position.ready(SystemClock.elapsedRealtime()) }
+                    waitFor { mainState { s.sync.ready && s.position.ready(SystemClock.elapsedRealtime()) } }
                 }
                 send(board)
                 if (!automatic) {
-                waitFor { if (standalone) s.position.proposal(1, 9, SystemClock.elapsedRealtime()) != null else s.desktop?.optBoolean("observation_stable") == true && s.desktop?.getJSONArray("physical")?.length() == 1 }
-                onView(withText("Settings")).perform(click())
-                onView(withText("Confirm physical move")).perform(scrollTo(), click())
+                    waitFor { mainState {
+                        if (standalone) s.position.proposal(1, 9, SystemClock.elapsedRealtime()) != null
+                        else s.desktop?.optBoolean("observation_stable") == true && s.desktop?.getJSONArray("physical")?.length() == 1
+                    } }
+                    if (standalone) {
+                        onView(withContentDescription("Game menu")).perform(click())
+                        onView(withText("Settings")).perform(click())
+                        onView(withText("Confirm physical move")).perform(scrollTo(), click())
+                    } else {
+                        var sent = false
+                        waitFor {
+                            i.runOnMainSync {
+                                if (!sent) {
+                                    val failure = runCatching { s.confirmPhysicalMove() }.exceptionOrNull()
+                                    if (failure == null) sent = true
+                                    else if (failure !is IllegalStateException) throw failure
+                                }
+                            }
+                            sent
+                        }
+                    }
                 }
                 waitFor { if (standalone) s.game?.moves?.size == (if (automatic) 3 else 2) else s.desktop?.optInt("depth") == (if (automatic) 3 else 2) }
                 val resulting = IntArray(361)

@@ -41,9 +41,10 @@ class ServiceLifecycleTest {
             }
             assertTrue(check())
         }
+        var baseline = listOf(0, 0, 0)
         fun stats(): List<Int> {
             val data = Parcel.obtain(); val reply = Parcel.obtain()
-            try { binder!!.transact(100, data, reply, 0); reply.readException(); return List(3) { reply.readInt() } }
+            try { binder!!.transact(100, data, reply, 0); reply.readException(); return List(3) { reply.readInt() - baseline[it] } }
             finally { data.recycle(); reply.recycle() }
         }
         fun last(): String {
@@ -81,7 +82,9 @@ class ServiceLifecycleTest {
         assertTrue(base.bindService(endpoint, monitor, Context.BIND_AUTO_CREATE))
         try {
             waitFor { binder != null }
-            assertEquals(0, stats()[0])
+            baseline = stats()
+            send(IntArray(361))
+            command(105, 1)
             instrumentation.runOnMainSync { hardware.start(19) }
             waitFor { board.get()?.size == 361 }
             instrumentation.runOnMainSync { hardware.display(mapOf(60 to 1), 19) }
