@@ -1,0 +1,34 @@
+M  README.md
+ M smart-go/README.md
+ M smart-go/app/build.gradle.kts
+ M smart-go/app/src/androidTest/java/cn/izis/izisbridge/GoBoardViewTest.kt
+ M smart-go/app/src/main/java/cn/izis/izisbridge/AnalysisDisplay.kt
+ M smart-go/app/src/main/java/cn/izis/izisbridge/BoardHardware.kt
+ M smart-go/app/src/main/java/cn/izis/izisbridge/BoardPosition.java
+ M smart-go/app/src/main/java/cn/izis/izisbridge/Connections.kt
+ M smart-go/app/src/main/java/cn/izis/izisbridge/GoBoardView.kt
+ M smart-go/app/src/main/java/cn/izis/izisbridge/GoGame.kt
+ M smart-go/app/src/main/java/cn/izis/izisbridge/LedController.kt
+ M smart-go/app/src/main/java/cn/izis/izisbridge/MainActivity.kt
+ M smart-go/app/src/main/java/cn/izis/izisbridge/TrainingService.kt
+ M smart-go/app/src/main/res/values/strings.xml
+ M smart-go/app/src/test/java/cn/izis/izisbridge/LedControllerTest.kt
+ M smart-go/app/src/test/java/cn/izis/izisbridge/LiveRead19Test.kt
+ M smart-go/desktop/izis_katrain/control.py
+ M smart-go/desktop/tests/service_virtual_proof.py
+ M smart-go/desktop/tests/test_control.py
+?? smart-go/PHYSICAL-ACCEPTANCE-0.6.md
+?? smart-go/VALIDATION-0.6.md
+?? smart-go/app/src/androidTest/java/cn/izis/izisbridge/StudyDeviceTest.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/CwiCatalog.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/HistoricalArchive.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/HistoricalIndex.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/StudyAnalysis.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/StudyGame.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/StudyLibrary.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/StudyReview.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/StudySources.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/StudyUi.kt
+?? smart-go/app/src/main/java/cn/izis/izisbridge/StudyVariationTree.kt
+?? smart-go/app/src/test/java/cn/izis/izisbridge/StudyGameTest.kt
+?? smart-go/app/src/test/java/cn/izis/izisbridge/StudyLibraryTest.kt

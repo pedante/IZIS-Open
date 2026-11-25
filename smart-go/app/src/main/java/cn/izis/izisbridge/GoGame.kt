@@ -37,15 +37,8 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
     }
     fun after(point: Int?, color: Int = next): IntArray {
         require(color == next) { "Wrong turn" }
-        val position = board
-        if (point == null) return position
-        require(point in position.indices && position[point] == 0) { "Occupied or invalid point" }
-        position[point] = color
-        for (p in neighbors(point)) if (position[p] == 3 - color) {
-            val group = group(position, p)
-            if (group.none { s -> neighbors(s).any { position[it] == 0 } }) group.forEach { position[it] = 0 }
-        }
-        require(group(position, point).any { s -> neighbors(s).any { position[it] == 0 } }) { "Suicide is not allowed" }
+        if (point == null) return board
+        val position = boardAfterMove(size, board, point, color)
         if (rules == GameRules.CHINESE) {
             require(positions.none { it.contentEquals(position) }) { "Superko: this position has already occurred" }
         } else {
@@ -186,4 +179,21 @@ class PhysicalSync {
         if (now - received > 1500) { ready = false; armed = false; status = "Board unavailable: stale snapshot" }
         return ready
     }
+}
+
+internal fun boardAfterMove(size: Int, board: IntArray, point: Int, color: Int, allowSuicide: Boolean = false): IntArray {
+    require(point in board.indices && board[point] == 0) { "Occupied or invalid point" }
+    val position = board.copyOf()
+    position[point] = color
+    fun reachesLiberty(group: Set<Int>) = group.any { stone -> neighbors(size, stone).any { position[it] == 0 } }
+    for (neighbor in neighbors(size, point)) if (position[neighbor] == 3 - color) {
+        val group = stoneGroup(size, position, neighbor)
+        if (!reachesLiberty(group)) group.forEach { position[it] = 0 }
+    }
+    val own = stoneGroup(size, position, point)
+    if (!reachesLiberty(own)) {
+        require(allowSuicide) { "Suicide is not allowed" }
+        own.forEach { position[it] = 0 }
+    }
+    return position
 }

@@ -1,0 +1,7 @@
+Android API 25, local debug APK. Input SGF 1,502,147 bytes, published reference game with 100 synthetic teaching annotations.
+Library → Game details → Export SGF
+11-25 01:27:26.246 E AndroidRuntime: Process: cn.izis.local.smartgo.dev
+java.lang.RuntimeException: android.os.TransactionTooLargeException: data parcel size 3006052 bytes
+    at android.app.ActivityThread$StopInfo.run(ActivityThread.java:3781)
+Caused by: android.os.TransactionTooLargeException: data parcel size 3006052 bytes
+    at android.app.ActivityManagerProxy.activityStopped(ActivityManagerNative.java:3636)

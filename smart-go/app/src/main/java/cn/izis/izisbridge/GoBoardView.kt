@@ -20,6 +20,7 @@ class GoBoardView(context: Context) : View(context) {
     var neutral: Set<Int> = emptySet()
     var captures: Set<Int> = emptySet()
     var lastMove: Int? = null
+    var coordinates = false
     var onPoint: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val stoneColors = arrayOf(
@@ -41,7 +42,7 @@ class GoBoardView(context: Context) : View(context) {
     private val grain = Random(5).let { random -> FloatArray(54 * 2) { random.nextFloat() } }
     private var wood: Shader? = null
     private val side get() = min(width, height).toFloat()
-    private val edge get() = side * (if (size == 9) .075f else .045f)
+    private val edge get() = side * (if (coordinates) .065f else if (size == 9) .075f else .045f)
     private val step get() = (side - 2 * edge) / (size - 1)
     private val left get() = (width - side) / 2f
     private val top get() = (height - side) / 2f
@@ -79,6 +80,17 @@ class GoBoardView(context: Context) : View(context) {
             canvas.drawLine(edge, at, end, at, paint)
             canvas.drawLine(at, edge, at, end, paint)
         }
+        if (coordinates) {
+            paint.textAlign = Paint.Align.CENTER
+            paint.typeface = Typeface.DEFAULT_BOLD
+            paint.textSize = min(edge * .58f, step * .68f)
+            val baseline = -(paint.ascent() + paint.descent()) / 2
+            for (i in 0 until size) {
+                val at = edge + step * i
+                canvas.drawText("ABCDEFGHJKLMNOPQRSTUVWXYZ"[i].toString(), at, edge / 2 + baseline, paint)
+                canvas.drawText((size - i).toString(), edge / 2, at + baseline, paint)
+            }
+        }
         val star = if (size == 9) 2 else 3
         for (row in listOf(star, size / 2, size - 1 - star)) {
             for (col in listOf(star, size / 2, size - 1 - star)) {
@@ -88,11 +100,13 @@ class GoBoardView(context: Context) : View(context) {
             }
         }
         for (mark in analysisMarks) {
-            val a = (24 + mark.weight.coerceIn(0.0, 1.0) * 150).toInt()
-            paint.color = if (mark.rgb shr 16 and 255 == 0) Color.argb(a, 48, 68, 73)
-                else Color.argb(a, 255, 248, 221)
-            val x = x(mark.point); val y = y(mark.point); val r = step * .48f
-            canvas.drawRect(x - r, y - r, x + r, y + r, paint)
+            val weight = mark.weight.coerceIn(0.0, 1.0)
+            val a = (52 + weight * 172).toInt()
+            val black = mark.rgb and 255 == 0
+            paint.color = if (black) Color.argb(a, 25, 102, 63) else Color.argb(a, 255, 252, 231)
+            val x = x(mark.point); val y = y(mark.point); val r = step * (.16f + .21f * weight.toFloat())
+            canvas.drawCircle(x, y, r, paint)
+            if (!black) ring(canvas, x, y, r, Color.argb(a, 101, 77, 52), 1f)
         }
         val r = step * .46f
         val bounds = RectF()

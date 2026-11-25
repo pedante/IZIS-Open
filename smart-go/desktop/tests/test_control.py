@@ -187,3 +187,32 @@ def test_saved_legacy_game_can_return_position_analysis(system, tmp_path, monkey
     state = request(control, "status")
     assert state["smartgo_active"]
     assert state["position_analysis"] == final
+
+
+def test_study_analysis_isolated_and_cancellable(system, tmp_path):
+    app, _, _, control = session(system, tmp_path)
+    node = app.game.current_node
+    jobs = {}
+    cancelled = []
+    engine = SimpleNamespace(config={"backend": "local"}, command=["katago", "-model", "/models/standard.bin.gz"],
+                             send_query=lambda query, complete, failure: jobs.update(query=query, done=complete),
+                             terminate_query=cancelled.append)
+    app.engine = engine
+    pos = dict(boardXSize=19, boardYSize=19, rules="japanese", komi=0, maxVisits=2, initialPlayer="B",
+               initialStones=[], moves=[["B", "Q16"], ["W", "S14"]])
+    job = str(uuid.uuid4())
+    with pytest.raises(ControlError, match="model is unavailable"):
+        request(control, "study_analyze", job=job, query=pos | {"humanRank": "7k"})
+    assert request(control, "study_analyze", job=job, query=pos) == {"pending": True}
+    assert jobs["query"]["analyzeTurns"] == [2] and jobs["query"]["includeOwnership"]
+    with pytest.raises(ControlError, match="expired"):
+        request(control, "study_poll", client="other", job=job)
+    assert request(control, "study_poll", job=job) == {"pending": True}
+    jobs["done"]({"rootInfo": {"visits": 2}, "moveInfos": [{"move": "R16", "ownership": [0]}]}, False)
+    evaluation = request(control, "study_poll", job=job)["result"]
+    assert evaluation["model"] == "standard.bin.gz" and evaluation["moveInfos"] == [{"move": "R16"}]
+    assert app.game.current_node is node and not control.leased
+    job = str(uuid.uuid4())
+    request(control, "study_analyze", job=job, query=pos)
+    assert request(control, "study_cancel", job=job) == {"cancelled": True}
+    assert cancelled == [jobs["query"]["id"]]

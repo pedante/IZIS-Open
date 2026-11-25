@@ -1,0 +1,271 @@
+package cn.izis.izisbridge
+
+import android.content.ContextWrapper
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.CancellationException
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class StudyDeviceTest {
+    private val target = InstrumentationRegistry.getInstrumentation().targetContext
+    private val input = File(target.filesDir, "study-test-fixtures")
+
+    private fun isolated(test: (StudyLibrary) -> Unit) {
+        val prefix = UUID.randomUUID().toString()
+        val directory = File(target.cacheDir, prefix)
+        val context = object : ContextWrapper(target) {
+            override fun getFilesDir() = directory
+            override fun getSharedPreferences(name: String, mode: Int) =
+                target.getSharedPreferences("$prefix-$name", mode)
+        }
+        val library = StudyLibrary(context, GameStore(context))
+        try { test(library) }
+        finally {
+            library.historical.close()
+            directory.deleteRecursively()
+            target.deleteSharedPreferences("$prefix-game_labels")
+            target.deleteSharedPreferences("$prefix-study_sources")
+        }
+    }
+
+    @Test fun liveHistoricalRecordsKeepSourceVersionsAndOfflineEdits() = isolated { library ->
+        val directory = File(input, "historical")
+        val cwi = File(directory, "cwi.sgf")
+        val elf = File(directory, "elf.sgf")
+        assumeTrue(cwi.isFile && elf.isFile)
+        val collections = CwiCatalog.collections(File(directory, "index.html").readText())
+        val player = collections.single { it.title == "Go Seigen" }
+        val tournament = collections.single { it.title == "Meijin" && it.tournament }
+        val outcomes = CwiCatalog.games(tournament, File(directory, "tournament.html").readText())
+        assertTrue(outcomes.any { it.optString("participants").contains("Otake Hideo") && it.optString("DT") == "1976" })
+        val rows = CwiCatalog.games(player, File(directory, "player.html").readText())
+        library.historical.index(player, rows)
+        val query = HistoricalFilter(search = "1933-03-29", source = LibrarySource.CWI)
+        val remote = library.indexed(query, 0).single()
+        assertFalse(remote.offline)
+        assertNull(library.materialized(remote))
+        val loaded = library.learn(remote, StudyGame(readSgf(cwi.readBytes()).single()))
+        assertEquals("Kitani Minoru", loaded.meta("PW"))
+        assertEquals("B+R", loaded.meta("RE"))
+        assertEquals(19, loaded.size)
+        library.update(loaded, "favorite", true)
+        library.historical.index(player, rows)
+        val favorite = library.indexed(HistoricalFilter(favorite = true, flag = "Offline"), 0).single()
+        val reopened = requireNotNull(library.materialized(favorite))
+        assertTrue(reopened.favorite && reopened.offline)
+        library.update(reopened, "mine", true)
+        assertEquals(reopened.id, library.indexed(HistoricalFilter(mine = true), 0).single().id)
+        val review = StudyReview(reopened, library)
+        library.update(reopened, "title", "My annotated CWI match")
+        review.note("Indexed source kept its notes")
+        val renamed = library.indexed(HistoricalFilter(search = "annotated CWI", player = "Kitani"), 0).single()
+        assertEquals("Indexed source kept its notes", library.materialized(renamed)!!.game!!.root[NOTE])
+        assertEquals(1, library.import(elf.readBytes(), LibrarySource.ELF, false, "SmartGo / ELF"))
+        val historical = library.indexed(HistoricalFilter(source = LibrarySource.ELF, flag = "Any AI analysis"), 0).single()
+        val analyzed = library.materialized(historical)!!.game!!
+        assertTrue(analyzed.elf)
+        assertEquals("ELF OpenGo", recordedAnalysis(analyzed, analyzed.root).first().engine)
+        assertTrue(analyzed.root.flow().count { it.children.size > 1 } > 50)
+    }
+
+    @Test fun archiveImportIsAtomicOnCancellationAndKeepsDistinctAnnotations() = isolated { library ->
+        val bytes = java.io.ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { zip ->
+            for ((file, sgf) in listOf("one.sgf" to "(;SZ[9]PB[Player A]PW[Player B]DT[1943-02]EV[Title];B[ee])",
+                "../another.sgf" to "(;SZ[9]PB[Player A]PW[Player B]DT[1943-02]EV[Title]C[Annotated];B[ee])",
+                "broken.sgf" to "invalid")) {
+                zip.putNextEntry(ZipEntry(file)); zip.write(sgf.toByteArray()); zip.closeEntry()
+            }
+        }
+        var cancel = false
+        assertThrows(CancellationException::class.java) {
+            library.historical.importArchive(LibrarySource.GOGOD, bytes.toByteArray().inputStream(), "GoGoD",
+                { if (cancel) throw CancellationException() }, { cancel = true })
+        }
+        assertTrue(library.indexed(HistoricalFilter(source = LibrarySource.GOGOD), 0).isEmpty())
+        val result = library.historical.importArchive(LibrarySource.GOGOD, bytes.toByteArray().inputStream(), "GoGoD", {}, {})
+        assertEquals(ArchiveResult(2, 1, 0), result)
+        val rows = library.indexed(HistoricalFilter(source = LibrarySource.GOGOD, period = "1943", event = "Title"), 0)
+        assertEquals(2, rows.size)
+        assertEquals(1, rows.count { it.comments })
+    }
+
+    @Test fun publishedCwiTarImportsWithPagedOfflineResults() = isolated { library ->
+        val archive = File(input, "historical/go_seigen.tgz")
+        assumeTrue(archive.isFile)
+        val result = archive.inputStream().use {
+            library.historical.importArchive(LibrarySource.CWI, it, "Andries Brouwer / CWI", {}, {})
+        }
+        assertTrue(result.added > 700)
+        val query = HistoricalFilter(source = LibrarySource.CWI, flag = "Offline")
+        val first = library.indexed(query, 0)
+        val second = library.indexed(query, LIBRARY_PAGE)
+        assertEquals(LIBRARY_PAGE + 1, first.size)
+        assertEquals(first.last().id, second.first().id)
+        assertTrue(library.materialized(first.first())!!.offline)
+    }
+
+    @Test fun discardingAnAiContinuationReturnsToTheSelectedDraft() = isolated { library ->
+        library.import("(;SZ[9];B[ee];W[dd])".toByteArray(), LibrarySource.SGF, true)
+        val r = StudyReview(library.all().single(), library)
+        val root = r.node
+        r.play(r.game.coordinate("A1"))
+        val setup = r.node
+        r.play(r.game.coordinate("A2"), forceVariation = true)
+        r.discardAiPlay(setup)
+        assertSame(setup, r.node)
+        assertTrue(r.children.isEmpty())
+        assertEquals(1, r.position.count)
+        r.go(root)
+        r.play(r.game.coordinate("B1"))
+        assertTrue(r.hasDrafts)
+        r.go(root)
+        assertEquals(3, r.children.size)
+        r.resolve(true)
+        assertEquals(3, StudyReview(library.all().single(), library).children.size)
+    }
+
+    @Test fun activeReviewLineAndAiUndoPreserveTheRecordedBranch() = isolated { library ->
+        library.import("(;SZ[9];B[ee](;W[dd];B[cc])(;W[de];B[cd]))".toByteArray(), LibrarySource.SGF, true)
+        val review = StudyReview(library.all().single(), library)
+        val fork = review.children.single()
+        val selected = fork.children[1].children.single()
+        review.go(selected)
+        review.go(fork)
+        assertEquals(listOf(review.game.root, fork, fork.children[1], selected), review.timeline())
+        assertEquals(2, review.guidedMove?.color)
+        review.mode = ReviewMode.GUESS
+        assertEquals(listOf(review.game.root, fork), review.timeline())
+        assertNull(review.guidedMove)
+        review.hint = true
+        assertEquals(2, review.guidedMove?.color)
+        review.playingAgainstAi = true
+        assertNull(review.guidedMove)
+        review.play(review.game.coordinate("A1"), forceVariation = true)
+        review.play(review.game.coordinate("A2"), forceVariation = true)
+        assertTrue(review.canUndoAiPlay(2))
+        review.undoAiPlay(2)
+        assertSame(fork, review.node)
+        assertEquals(2, fork.children.size)
+        assertNull(review.temporary)
+    }
+
+    @Test fun elfLibraryReviewPersistenceAndPhysicalUndo() = isolated { library ->
+        val file = File(input, "elf.sgf")
+        assumeTrue(file.isFile)
+        val bytes = file.readBytes()
+        library.import(bytes, LibrarySource.HISTORICAL, false)
+        val entry = library.all().single()
+        assertFalse(entry.mine)
+        assertTrue(entry.comments)
+        assertEquals("Complete AI", entry.analysis)
+        assertTrue(entry.matches("Shusaku"))
+        assertTrue(entry.matches("ear-reddening"))
+        assertTrue(entry.matches("residence of Tsuji"))
+        library.update(entry, "title", "Historical favorite")
+        library.update(entry, "favorite", true)
+        library.update(entry, "mine", true)
+        val review = StudyReview(library.all().single(), library)
+        assertEquals(ReviewMode.GUIDED, review.mode)
+        val original = review.next!!
+        val point = review.game.move(original)!!.point!!
+        val physical = IntArray(361)
+        fun sense(now: Long) = review.sensors(physical, now) { review.play(it) }
+        sense(1000); sense(1800)
+        physical[point] = 1
+        sense(2000); sense(2800)
+        assertSame(original, review.node)
+        review.mode = ReviewMode.GUESS
+        assertSame(original, review.node)
+        sense(3000)
+        review.go(review.game.root)
+        sense(4000); sense(4800)
+        assertTrue(review.correctionText.contains("Remove stone"))
+        assertEquals(0, review.position.count)
+        physical[point] = 0
+        sense(5000); sense(5800)
+        assertEquals(0, review.position.count)
+        review.go(original)
+        sense(6000); sense(6800)
+        assertTrue(review.correctionText.contains("Restore black"))
+        physical[point] = 1
+        sense(7000); sense(7800)
+        assertEquals(1, review.position.count)
+        val alternate = review.position.board.indices.first { review.position.board[it] == 0 && review.children.none { n ->
+            review.game.move(n)?.point == it
+        } }
+        review.play(alternate)
+        assertTrue(review.insideTemporary)
+        review.note("Keep this variation's note")
+        review.resolve(true)
+        review.play(null)
+        assertNotNull(review.temporary)
+        review.resolve(false)
+        library.import(bytes, LibrarySource.HISTORICAL, false)
+        val reopened = library.all().single()
+        assertEquals("Historical favorite", reopened.title)
+        assertTrue(reopened.favorite && reopened.mine)
+        assertEquals("Ear-reddening game", reopened.meta("EV"))
+        val saved = StudyReview(reopened, library)
+        assertEquals("Keep this variation's note", saved.node[NOTE])
+        assertEquals(2, saved.position.count)
+        assertTrue(saved.node.children.isEmpty())
+        val exported = StudyGame(readSgf(saved.game.root.sgf()).single())
+        assertEquals("Keep this variation's note", exported.node(saved.node.path())[NOTE])
+        assertTrue(exported.elf)
+    }
+
+    @Test fun everyDownloadedJosekiContinuationAndOccupancyCorrection() = isolated { library ->
+        val directory = File(input, "josekipedia")
+        val start = File(directory, "69108.json")
+        assumeTrue(start.isFile)
+        val review = StudyReview(library.study(), library)
+        val game = review.game
+        fun load(node: StudyNode) {
+            val raw = JSONObject(File(directory, "${node[JOSEKI]}.json").readText())
+            mergeJoseki(node, raw)
+            assertEquals(raw.optJSONArray("_children")?.length() ?: 0, node.children.size)
+        }
+        load(game.root)
+        val star = game.root.children.single { it[JOSEKI] == "40" }
+        load(star)
+        val anchor = star.children.single { it[JOSEKI] == "69108" }
+        var forks = 0
+        var explanations = 0
+        fun checkTree(node: StudyNode): Int {
+            load(node)
+            if (node.children.size > 1) forks++
+            if (node["C"].isNotBlank()) explanations++
+            assertNotNull(josekiClass(node))
+            game.position(node)
+            return 1 + node.children.sumOf(::checkTree)
+        }
+        assertEquals(27, checkTree(anchor))
+        assertTrue(forks > 0 && explanations > 0)
+        review.go(anchor)
+        assertEquals(2, review.position.count)
+        review.note("A separate study note")
+        review.routing(true, true)
+        val occupied = IntArray(361) { if (review.position.board[it] == 0) 0 else 1 }
+        val now = android.os.SystemClock.elapsedRealtime()
+        review.sensors(occupied, now - 1000) { fail("Correction must never play a move") }
+        review.sensors(occupied, now) { fail("Correction must never play a move") }
+        assertTrue(review.physicalMessage.contains("Confirm colors"))
+        review.confirmColors()
+        review.sensors(occupied, now + 1) { fail("Matching board must never play a move") }
+        val next = anchor.children.first()
+        review.mode = ReviewMode.GUESS
+        review.go(next)
+        review.go(anchor)
+        review.sensors(occupied, now + 900) { fail("Undo correction must never play a move") }
+        assertTrue(review.physicalMessage.contains("Confirm colors"))
+        assertEquals("A separate study note", StudyReview(library.study(), library).node[NOTE])
+        assertEquals(19, game.query(review.position, 2).getInt("boardXSize"))
+    }
+}

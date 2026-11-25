@@ -17,7 +17,7 @@ internal fun rankNumber(value: String): Int {
 }
 
 internal fun movePoint(move: String, size: Int): Int? {
-    val x = "ABCDEFGHJKLMNOPQRST".indexOf(move.firstOrNull() ?: ' ')
+    val x = "ABCDEFGHJKLMNOPQRSTUVWXYZ".indexOf(move.firstOrNull()?.uppercaseChar() ?: ' ')
     val y = (move.drop(1).toIntOrNull() ?: 0) - 1
     return if (x in 0 until size && y in 0 until size) y * size + x else null
 }

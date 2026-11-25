@@ -4,6 +4,70 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LedControllerTest {
+    @Test fun studyRecoversOnlyFromRecognizedCompactSnapshotSizes() {
+        for (size in listOf(81, 169, 225)) assertTrue(BoardPosition.isCompactSnapshot("~SDA${"0".repeat(size)}#"))
+        assertFalse(BoardPosition.isCompactSnapshot("~SDA${"0".repeat(361)}#"))
+        assertFalse(BoardPosition.isCompactSnapshot("~SDA${"0".repeat(80)}3#"))
+        assertTrue(LedController.allowed("~BOD19#"))
+        assertFalse(LedController.allowed("~BOD09#"))
+    }
+
+    @Test fun openingStudyClearsThePreviousFrameBeforeShowingNewOptions() {
+        val sent = mutableListOf<String>()
+        val leds = LedController({ assertTrue(LedController.allowed(it)); sent.add(it) }, {})
+        val boundary = mapOf(81 to LedController.GREEN)
+        val options = mapOf(181 to LedController.GREEN, 182 to "r000g000b008")
+        leds.display(boundary)
+        leds.tick(0)
+        leds.clearDisplay()
+        leds.display(options)
+        leds.tick(1)
+        assertEquals(listOf(LedController.batch(boundary)), sent)
+        leds.receive("~HSM#")
+        leds.tick(2)
+        assertEquals("~RGC#", sent.last())
+        leds.receive("~HSM#")
+        leds.tick(3)
+        assertEquals(2, sent.size)
+        leds.receive("~ALC#")
+        leds.tick(4)
+        assertEquals(listOf(LedController.batch(boundary), "~RGC#", LedController.batch(options)), sent)
+    }
+
+    @Test fun stoneGuidanceUsesGreenForBlackAndWhiteForWhite() {
+        for ((color, rgb) in listOf(1 to LedController.GREEN, 2 to LedController.WHITE)) {
+            val sent = mutableListOf<String>()
+            val leds = LedController({ assertTrue(LedController.allowed(it)); sent.add(it) }, {})
+            leds.display(mapOf(181 to LedController.color(stoneLedRgb(color), 8)))
+            leds.tick(0, IntArray(361))
+            assertEquals(listOf(LedController.batch(mapOf(181 to rgb))), sent)
+        }
+    }
+
+    @Test fun removalCorrectionLightsAnOccupiedPointAtEveryBrightness() {
+        for (brightness in listOf(3, 6, 8)) {
+            val sent = mutableListOf<String>()
+            val leds = LedController({ command ->
+                require(LedController.allowed(command)) { "Invalid board command" }
+                sent.add(command)
+            }, {})
+            val board = IntArray(361).apply { this[180] = 1 }
+            val red = LedController.color(0x080000, brightness)
+            leds.display(emptyMap(), 181 to red, allowOccupied = true)
+            leds.tick(0, board)
+            assertEquals(listOf("~SHP181,$red,1#"), sent)
+            leds.receive("~HCS#")
+
+            board[180] = 0
+            leds.display(emptyMap())
+            leds.tick(1, board)
+            assertEquals("~SHP181,${LedController.OFF},1#", sent.last())
+            leds.receive("~HCS#")
+            assertTrue(leds.clean())
+        }
+        assertFalse(LedController.allowed("~SHP181,r009g000b000,1#"))
+    }
+
     @Test fun movesAndSuggestionRemovalLeaveFrameAlone() {
         for (size in listOf(9, 13, 19)) {
             val frame = BoardPosition.boundary(size).withIndex().filter { it.value }

@@ -231,8 +231,16 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
         }
         changed()
     }
-    @Synchronized fun disconnect() {
-        generation++; socket?.cancel(); socket = null; connected = false
+    @Synchronized fun disconnect(terminateId: String? = null) {
+        generation++
+        val connection = socket
+        if (terminateId == null) connection?.cancel()
+        else if (connection != null) {
+            connection.send(JSONObject().put("id", UUID.randomUUID().toString())
+                .put("action", "terminate").put("terminateId", terminateId).toString())
+            connection.close(1000, "Analysis cancelled")
+        }
+        socket = null; connected = false
         usageCall?.cancel(); usageCall = null
         val ids = pending.keys.toList(); pending.clear(); ids.forEach { completed(it, null) }
         status.state = if (credential.isEmpty()) ConnectionState.NOT_CONFIGURED else ConnectionState.DISCONNECTED

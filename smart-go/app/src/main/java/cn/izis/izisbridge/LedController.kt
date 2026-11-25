@@ -2,6 +2,8 @@ package cn.izis.izisbridge
 
 import java.util.Locale
 
+internal fun stoneLedRgb(color: Int) = if (color == 1) 0x000800 else 0x080808
+
 /** Only acknowledged batches enter the displayed pattern. Changes coalesce while a write is pending. */
 internal class LedController(private val send: (String) -> Unit, private val report: (String) -> Unit) {
     companion object {
@@ -18,12 +20,14 @@ internal class LedController(private val send: (String) -> Unit, private val rep
             fun channel(shift: Int) = (rgb shr shift and 255).let { if (it == 0) 0 else ((it * brightness + 4) / 8).coerceAtLeast(1) }
             return String.format(Locale.ROOT, "r%03dg%03db%03d", channel(16), channel(8), channel(0))
         }
-        private val correctionColors = listOf(3, 6, 8).flatMap { listOf(color(0x000800, it), color(0x080808, it)) } + OFF
+        private val correctionColors = listOf(3, 6, 8).flatMap {
+            listOf(color(0x080000, it), color(0x000800, it), color(0x080808, it))
+        } + OFF
         private fun redOnly(rgb: String) = rgb != OFF && rgb.endsWith("g000b000")
         private const val PAD = "001r000g000b000"
         private val slot = Regex("([A-D])([0-9]{3})(r[0-9]{3}g[0-9]{3}b[0-9]{3})")
         @JvmStatic fun allowed(command: String): Boolean {
-            if (command == "~RGC#" || command == "~STA#") return true
+            if (command == "~RGC#" || command == "~STA#" || command == "~BOD19#") return true
             single.matchEntire(command)?.let { return it.groupValues[1].toInt() in 1..361 &&
                 it.groupValues[2] in correctionColors }
             if (command.length != 71 || !command.startsWith("~HOT") || !command.endsWith("#")) return false
@@ -61,13 +65,15 @@ internal class LedController(private val send: (String) -> Unit, private val rep
     private var expected = ""
     private var move: Pair<Int, String>? = null
     private var shownMove: Pair<Int, String>? = null
+    private var showUnderStone = false
     private var deadline = 0L
     private var unknown = false
     private var failed = false
     private var clearAttempts = 0
-    fun display(pattern: Map<Int, String>, indicator: Pair<Int, String>? = null) {
+    fun display(pattern: Map<Int, String>, indicator: Pair<Int, String>? = null, allowOccupied: Boolean = false) {
         wanted = pattern
         move = indicator
+        showUnderStone = allowOccupied
     }
     fun clean() = !unknown && !failed && shown.isEmpty() && shownMove == null && pending == null
     fun lost(reason: String) {
@@ -75,8 +81,11 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         report("LED cleanup unconfirmed — $reason")
     }
     fun cleanup() {
-        display(emptyMap())
         pending = null
+        clearDisplay()
+    }
+    fun clearDisplay() {
+        display(emptyMap())
         failed = false
         unknown = true
         clearAttempts = 2
@@ -123,7 +132,7 @@ internal class LedController(private val send: (String) -> Unit, private val rep
             } else {
                 // A targeted OFF also clears the previous SHP light. Restore any still-needed move after the suggestions.
                 val (point, rgb) = if (removedSuggestion != null) removedSuggestion.key to OFF else {
-                    val visibleMove = move?.takeIf { board == null || board[361 - it.first] == 0 }
+                    val visibleMove = move?.takeIf { showUnderStone || board == null || board[361 - it.first] == 0 }
                     if (visibleMove == shownMove) return
                     shownMove?.let { it.first to OFF } ?: visibleMove ?: return
                 }

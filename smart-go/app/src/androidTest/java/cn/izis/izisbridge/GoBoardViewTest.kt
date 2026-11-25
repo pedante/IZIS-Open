@@ -9,6 +9,24 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class GoBoardViewTest {
+    @Test fun reviewCandidateMarkersRenderDistinctColorsAroundTheirRanks() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val view = GoBoardView(instrumentation.targetContext).apply {
+                size = 9
+                expected = IntArray(81)
+                dots = listOf(BoardDot(40, 0xff176342.toInt(), 1), BoardDot(39, 0xff254f77.toInt(), 2))
+                layout(0, 0, 200, 200)
+            }
+            val bitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            val first = bitmap.getPixel(106, 105)
+            val second = bitmap.getPixel(84, 105)
+            assertTrue(Color.green(first) > Color.blue(first))
+            assertTrue(Color.blue(second) > Color.green(second))
+        }
+    }
+
     @Test fun extraStoneIsFadedButStillMarkedForRemoval() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

@@ -5,6 +5,8 @@ from concurrent.futures import Future, TimeoutError
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
+import re
 import os
 from pathlib import Path
 import secrets
@@ -77,6 +79,7 @@ class DesktopSession:
         self.save_error = False
         self.test_status = "Not requested"
         self.test_started = 0
+        self.study_jobs = {}
         from .play import TouchPlay
         self.play = TouchPlay(app)
 
@@ -194,6 +197,12 @@ class DesktopSession:
             if original != request:
                 raise ControlError("Request ID reused with different content")
             return result
+        if op == "study_capabilities":
+            engine = self.app.engine
+            local = engine.config.get("backend", "local") == "local"
+            return {"local": local, "human_model": local and "-human-model" in (engine.command or []), "version": "0.6.0"}
+        if op in ("study_analyze", "study_poll", "study_cancel"):
+            return self.study_analysis(op, client, request)
         self.capture()
         if op == "acquire":
             if self.leased and client != self.owner:
@@ -317,6 +326,100 @@ class DesktopSession:
         while len(self.cache) > 256:
             self.cache.popitem(last=False)
         return result
+
+    def study_analysis(self, op, client, request):
+        engine = self.app.engine
+        if engine.config.get("backend", "local") != "local":
+            raise ControlError("Start the desktop companion with its local KataGo backend")
+        now = time.monotonic()
+        for key, job in list(self.study_jobs.items()):
+            if now - job["started"] > 100:
+                engine.terminate_query(job["id"])
+                del self.study_jobs[key]
+        identifier = request.get("job")
+        if not isinstance(identifier, str) or not re.fullmatch(r"[a-f0-9-]{36}", identifier):
+            raise ControlError("Invalid study analysis job")
+        key = (client, identifier)
+        job = self.study_jobs.get(key)
+        if op == "study_cancel":
+            if job:
+                engine.terminate_query(job["id"])
+                del self.study_jobs[key]
+            return {"cancelled": True}
+        if op == "study_poll":
+            if not job:
+                raise ControlError("Study analysis expired; retry")
+            response = job.get("response")
+            if response is None:
+                return {"pending": True}
+            del self.study_jobs[key]
+            return response
+        if job:
+            return {"pending": True}
+        if len(self.study_jobs) >= 4 or any(owner == client for owner, _ in self.study_jobs):
+            raise ControlError("Wait for pending study analysis before starting another")
+        query = request.get("query")
+        if not isinstance(query, dict):
+            raise ControlError("Missing study position")
+        size = query.get("boardXSize")
+        visits = query.get("maxVisits")
+        komi = query.get("komi")
+        rules = query.get("rules")
+        if (type(size) is not int or not 2 <= size <= 25 or size != query.get("boardYSize")
+                or type(visits) is not int or not 1 <= visits <= 1000
+                or type(komi) not in (int, float) or not math.isfinite(komi) or abs(komi) > 1000
+                or rules not in ("japanese", "korean", "aga", "chinese-ogs", "tromp-taylor", "new-zealand")
+                or query.get("initialPlayer") not in ("B", "W")):
+            raise ControlError("Unsupported study position")
+        stones, moves = query.get("initialStones"), query.get("moves")
+        if not isinstance(stones, list) or not isinstance(moves, list) or len(stones) > size * size or len(moves) > 1500:
+            raise ControlError("Invalid study position history")
+        columns = "ABCDEFGHJKLMNOPQRSTUVWXYZ"[:size]
+        for index, record in enumerate(stones + moves):
+            if not isinstance(record, list) or len(record) != 2 or record[0] not in ("B", "W") or not isinstance(record[1], str):
+                raise ControlError("Invalid study move")
+            point = record[1]
+            if index >= len(stones) and point == "pass":
+                continue
+            if not re.fullmatch(rf"[{columns}][1-9][0-9]?", point) or int(point[1:]) > size:
+                raise ControlError("Invalid study coordinate")
+        rank = request.get("query", {}).get("humanRank")
+        overrides = {"reportAnalysisWinratesAs": "BLACK", "maxTime": 30, "wideRootNoise": 0}
+        if rank is not None:
+            if not isinstance(rank, str) or not re.fullmatch(r"(?:[1-9]|1[0-9]|20)k|[1-9]d", rank):
+                raise ControlError("Invalid KataGo human rank")
+            if "-human-model" not in (engine.command or []):
+                raise ControlError("KataGo Human SL model is unavailable on the companion")
+            overrides["humanSLProfile"] = "rank_" + rank
+        query_id = f"study:{uuid.uuid4().hex}"
+        job = {"started": now, "id": query_id}
+        self.study_jobs[key] = job
+
+        def finish(result, partial=False):
+            if partial:
+                return
+            if result.get("rootInfo", {}).get("visits", 0) <= 0:
+                job["response"] = {"error": "KataGo rejected this study position or profile"}
+                return
+            for candidate in result.get("moveInfos", []):
+                candidate.pop("ownership", None)
+            result["providerEngine"] = "KataGo"
+            command = engine.command or []
+            if "-model" in command:
+                result["model"] = Path(command[command.index("-model") + 1]).name
+            if rank is not None:
+                result["humanRank"] = rank
+            job["response"] = {"result": result}
+
+        try:
+            engine.send_query(dict(id=query_id, rules=rules, komi=komi, maxVisits=visits, boardXSize=size, boardYSize=size,
+                                   initialStones=stones, initialPlayer=query["initialPlayer"], moves=moves,
+                                   analyzeTurns=[len(moves)], includePolicy=True, includeOwnership=True,
+                                   overrideSettings=overrides), finish, finish)
+        except Exception:
+            del self.study_jobs[key]
+            raise ControlError("Unable to submit position to local KataGo") from None
+        return {"pending": True}
 
     def physical_proposal(self, request):
         """Explicit confirmation on the existing authenticated KaTrain queue."""

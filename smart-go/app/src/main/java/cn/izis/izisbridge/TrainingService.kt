@@ -22,6 +22,66 @@ class TrainingService : Service() {
     inner class LocalBinder : Binder() { val service: TrainingService get() = this@TrainingService }
     private val handler = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    private val studyIO = Executors.newSingleThreadExecutor()
+    internal lateinit var library: StudyLibrary
+        private set
+    internal var studyReview: StudyReview? = null
+        private set
+    private var studyMove: ((Int) -> Unit)? = null
+
+    internal fun reviewBoard(review: StudyReview?, move: ((Int) -> Unit)? = null) {
+        studyMove = move
+        val entering = studyReview !== review
+        if (entering) {
+            position.reset()
+            stream = UUID.randomUUID().toString()
+            sensorSequence = 0
+            studyReview = review
+        }
+        hardware.studyGrid(review?.physical == true, entering && review?.entry?.source == LibrarySource.JOSEKIPEDIA)
+        updateLights()
+    }
+
+    internal fun reviewQuery(query: JSONObject, completed: (Result<JSONObject>) -> Unit): () -> Unit {
+        val client = desktopClient
+        if (client == null) {
+            handler.post { completed(Result.failure(IllegalStateException("Configure Local Computer pairing first"))) }
+            return {}
+        }
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean()
+        val job = UUID.randomUUID().toString()
+        studyIO.execute {
+            val result = runCatching {
+                client.request(envelope("study_analyze").put("job", job).put("query", query))
+                val deadline = SystemClock.elapsedRealtime() + 65_000
+                var response: JSONObject? = null
+                while (!cancelled.get() && SystemClock.elapsedRealtime() < deadline) {
+                    val value = client.request(envelope("study_poll").put("job", job))
+                    if (!value.optBoolean("pending")) { response = value; break }
+                    Thread.sleep(300)
+                }
+                checkNotNull(response) { "Local analysis timed out" }
+                check(!response.has("error")) { response.getString("error") }
+                val analysis = response.getJSONObject("result")
+                analysis.optJSONArray("moveInfos")?.let { analysis.put("moveInfos", rankedMoves(it)) }
+                analysis
+            }
+            if (cancelled.get() || result.isFailure) runCatching { client.request(envelope("study_cancel").put("job", job)) }
+            handler.post { if (!cancelled.get()) completed(result) }
+        }
+        return { cancelled.set(true) }
+    }
+
+    internal fun reviewLocalCapabilities(completed: (Result<JSONObject>) -> Unit) {
+        val client = desktopClient
+        studyIO.execute {
+            val result = runCatching {
+                checkNotNull(client) { "Configure Local Computer pairing first" }
+                client.request(envelope("study_capabilities"))
+            }
+            handler.post { completed(result) }
+        }
+    }
     lateinit var credentials: Credentials
         private set
     lateinit var store: GameStore
@@ -263,11 +323,11 @@ class TrainingService : Service() {
             sync.fresh(SystemClock.elapsedRealtime())
             if (desktopConnected && !desktopBusy && !newGamePending && !endingGame && pollTicks % 2 == 0) {
                 val board = hardware.observed
-                if (hardware.active && board != null) desktopCommand("observe", JSONObject()
+                if (studyReview == null && hardware.active && board != null) desktopCommand("observe", JSONObject()
                     .put("physical", JSONArray(board.toList())).put("stream", stream).put("sequence", ++sensorSequence).put("analysis_options", analysisOptions()))
                 else desktopCommand("status")
             }
-            if (remoteGame && runningGame) {
+            if (studyReview == null && remoteGame && runningGame) {
                 if (profile == "cloud" && pollTicks % 120 == 0) cloud.refreshUsage()
                 advanceCloud()
             }
@@ -277,7 +337,7 @@ class TrainingService : Service() {
     }
     override fun onCreate() {
         super.onCreate()
-        credentials = Credentials(this); store = GameStore(this)
+        credentials = Credentials(this); store = GameStore(this); library = StudyLibrary(this, store)
         cloud = Read19Connection({ handler.post { persistUsage(); changed?.invoke() } }, { id, result -> handler.post { analysisFinished(id, result) } })
         kifubara = Read19Connection({ handler.post { changed?.invoke() } }, { id, result -> handler.post { analysisFinished(id, result) } }, true)
         hardware = BoardHardware(this, { value -> handler.post { hardwareStatus = value; changed?.invoke() } },
@@ -646,6 +706,7 @@ class TrainingService : Service() {
     fun requestSuggestions() = selectVisualization(BoardAnalysis.BEST)
 
     fun selectVisualization(mode: BoardAnalysis) {
+        if (studyReview != null) return
         if (visualization == mode) { clearSuggestions(); updateLights(); changed?.invoke(); return }
         val reviewing = review || desktop?.optBoolean("review") == true
         if (!reviewing && (!analysisScreen && (finishedGame || !hardware.active || position.differs() || hardware.observed == null))) return
@@ -919,6 +980,13 @@ class TrainingService : Service() {
     }
     private fun physical(board: IntArray?) {
         val now = SystemClock.elapsedRealtime()
+        studyReview?.let { review ->
+            if (foreground) review.sensors(board, now) { point -> studyMove?.invoke(point) }
+            else review.resetSensors()
+            updateLights()
+            changed?.invoke()
+            return
+        }
         if (board == null || position.observed?.contentEquals(board) != true) clearSuggestions()
         if (finishedGame) { clearSuggestions(); updateLights(); changed?.invoke(); return }
         if (remoteGame) {
@@ -1026,7 +1094,7 @@ class TrainingService : Service() {
 
     private fun advanceCloud() {
         val current = game ?: return
-        if (!runningGame || review || storageError || current.result != null || !remote.connected) return
+        if (studyReview != null || !runningGame || review || storageError || current.result != null || !remote.connected) return
         val forPlay = current.next != current.human && !current.twoPasses
         val synchronized = sync.fresh(SystemClock.elapsedRealtime())
         if (analysis == null && !generalFailed &&
@@ -1126,6 +1194,7 @@ class TrainingService : Service() {
 
     private fun updateLights() {
         if (!hardware.active) return
+        if (foreground) studyReview?.let { it.lights(hardware); return }
         val size = if (remoteGame) game?.size else desktop?.optJSONArray("board_size")?.optInt(0)
         val connected = if (remoteGame) remote.connected else desktopConnected
         if (!foreground || starting || size == null || finishedGame || review || (profile == "desktop" && desktop?.optBoolean("review") == true)) {
@@ -1152,6 +1221,7 @@ class TrainingService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) { requestExit() }
     override fun onDestroy() {
         stopping = true; desktopGeneration++; changed = null; cloud.disconnect(); kifubara.disconnect()
+        studyIO.shutdown()
         handler.removeCallbacksAndMessages(null)
         io.execute { hardware.stop() }; io.shutdown()
         super.onDestroy()

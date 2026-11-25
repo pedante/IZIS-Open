@@ -1,6 +1,6 @@
-# Smart Go 0.5.0
+# Smart Go 0.6.0
 
-Smart Go runs on the IZIS touchscreen. For **Local Computer** games it sends board observations over paired TLS to the desktop companion. The companion keeps game history and runs a local KataGo process. Read19 and experimental Kifubara can connect directly for KataGo games. The Android app talks to the installed IZIS launcher for sensors, buttons and LEDs.
+Smart Go runs on the IZIS touchscreen. For **Local Computer** games it sends board observations over paired TLS to the desktop companion. The companion keeps game history and runs a local KataGo process. Read19 and Kifubara can connect directly for KataGo games and study. The Android app talks to the installed IZIS launcher for sensors, buttons and LEDs.
 
 ## Build and install Android
 
@@ -10,11 +10,11 @@ Use JDK 25, Android SDK Platform 37, Build Tools 36.0.0 and platform-tools. Set 
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 adb devices -l
 SERIAL='YOUR_BOARD_ADB_SERIAL'
-adb -s "$SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s "$SERIAL" install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
 adb -s "$SERIAL" shell am start -n cn.izis.local.smartgo.dev/cn.izis.izisbridge.MainActivity
 ```
 
-The APK supports API 25, version code 10 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go 0.5.0**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
+The APK supports API 25, version code 11 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go 0.6.0**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
 
 ## Run the desktop companion
 
@@ -24,7 +24,7 @@ The tested setup is Linux x86-64, Python 3.13, a desktop display and OpenSSL on 
 git clone https://github.com/sanderland/katrain.git vendor/katrain
 git -C vendor/katrain checkout f4981cf905cece90085ce4e3967415d0c16d525f
 python3.13 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install --no-streaming -r requirements.txt
 
 mkdir -p runtime/katago
 curl -fL https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigen-linux-x64.zip -o runtime/katago.zip
@@ -53,9 +53,29 @@ If discovery fails, enter the computer's IP manually. For TLS failures check the
 ## Cloud configuration
 
 - **Read19** — Create a `kg_live_` analysis key in the Read19 account console. Paste it in **Connections → Configure connections → Read19**. The app uses it as a bearer credential for analysis and usage. The account-generated KaTrain WSS URL is also accepted for analysis. URL-only setup has no usage check. The desktop pairing key authenticates to your computer over pinned TLS and comes from the **Android pairing** popup. The fingerprint identifies the computer’s certificate. [Read19 developer documentation](https://read19.com/en/developers)
-- **Kifubara · Experimental — Not tested** — Paste the personal WSS URL from your Kifubara account in **Connections → Configure connections → Kifubara**. Direct cloud connections offer KataGo search strength settings. Use the local companion for ranked opponents and KaTrain teaching. [Kifubara documentation](https://kifubara.app/katrain)
+- **Kifubara** — Paste the personal WSS URL from your Kifubara account in **Connections → Configure connections → Kifubara**. Direct cloud connections offer KataGo search strength settings. Use the local companion for ranked opponents and KaTrain teaching. [Kifubara documentation](https://kifubara.app/katrain)
 - **Phone setup** — The QR carries only a temporary HTTPS URL. The setup page saves one provider per session and closes after success, cancellation, or five minutes. A browser may warn about the board’s self-signed certificate. Compare its SHA-256 fingerprint with the board before proceeding. If your browser cannot display it, use a computer browser that can, or configure manually on the board. Manual and browser setup both save through Android Keystore.
 - **Analysis** — Fast, Balanced, and Deep request at most 64, 160, and 400 visits per position. The default is **On demand**. Higher visits and **After each move** can consume a cloud allowance much faster. Provider analysis units follow the provider’s accounting. AI turns and teaching may request analysis needed for play.
+
+## Library and Study
+
+Open **Library** for **My Games**, or choose **All Games**, **Favorites**, or **Historical**. **Sources** has the Android file picker, the GoGoD/ELF single-game download, desktop refresh, and OGS linking. Choose **I played** when importing your own SGF, or use **Add to My Games** in the game details. OGS linking uses a numeric profile ID and fetches public history. Use **Load older OGS games** to page back. The board stores the index and last-read positions locally. It keeps the game itself after a favorite, rename, or edit. Fox uses SGF import. [OGS developer documentation](https://docs.online-go.com/) · [Official Fox guide](https://www.foxwq.com/soft/userguide.html?lang=en) · [GoGoD/ELF downloads](https://smartgo.com/gogod.html)
+
+Game details open Review. Use the move slider to scrub the active line and the variation tree to switch branches. **Notes** in the toolbar opens the source comments and lets you edit a personal note for the current move. Choose **Browse** for touchscreen navigation and **Guess** to hide the recorded continuation until you ask for a hint. Use **Review menu → Board synchronization** to choose physical or touchscreen play. Guided LEDs are green for Black and white for White. With occupancy-only sensing, confirm colors when prompted. New variations appear in the tree and can be saved or discarded.
+
+Open **Study → Explore Josekipedia** to navigate its public branches. The app clears the physical LEDs on entry and restores the 19×19 grid when the board reports a smaller sensor grid. In Guided mode, the touchscreen marks every published continuation and the list below the board labels its category. The physical LEDs use green for Ideal, blue for Good, red for Bad, amber for Trick, and white for Question. **Board lights** pages through the LEDs when more than twelve choices are available. Recent positions, notes, variations and favorites stay on the board. [Josekipedia move categories](https://www.josekipedia.com/info/contributing.php)
+
+**Show AI review** appears when the current position has an evaluation. Ranked candidate markers match the list below the grid. With physical synchronization, the best candidate lights green and the alternatives light blue. Use **Review menu → Run analysis** to analyze a position or main line, or to open a hosted Kifubara review. **Play vs AI from here** starts from the selected position after physical synchronization. **End game** returns to Review with the continuation available as a draft. **Game menu → Discard AI play** returns to the exact starting position. Review asks whether to save draft variations when you leave. KataGo offers Human SL ranks when the local companion has the human model. [Read19 WebSocket contract](https://read19.com/en/guides/katago-wss-protocol) · [Kifubara remote engine](https://kifubara.app/katrain) · [Kifubara hosted import](https://kifubara.app/docs/import)
+
+The Android SGF tree retains all stored property values, including provider extensions, and exports UTF-8 SGF. Personal notes and locally recorded analysis use extension properties so original comments and metadata remain available. Review accepts square boards from 2×2 through 25×25. Physical review supports 9×9, 13×13 and 19×19. Engines can impose smaller size limits or reject an unsupported SGF ruleset. Review assumes Japanese rules for analysis when the record omits a ruleset. Setup edits begin a new engine history segment at the edited position.
+
+### Historical sources
+
+Open **Library → Historical → Sources**. CWI player and tournament browsing indexes the public listing you select. Search covers those indexed listings and imported games. **Filters** can narrow the results by player, tournament, date prefix, board size, availability, comments, or recorded AI. **Online** games download when opened. **Save offline**, a favorite, or a personal edit keeps an offline copy. Source versions with the same verified move sequence remain selectable with their own annotations. [CWI collections](https://homepages.cwi.nl/~aeb/go/games/games/index.html)
+
+- **ELF OpenGo** downloads one annotated game by GoGoD ID. Review identifies the recorded ELF evaluations separately from new engine analysis. [SmartGo single-game download](https://smartgo.com/gogod.html)
+- **Kifubara** opens the catalog in a browser. Import an individually downloaded SGF to keep it in the Library. Hosted review and configured Kifubara engine analysis are available from Review. [Kifubara catalog](https://kifubara.app/games) · [Documented import API](https://kifubara.app/docs/import)
+- **Archive import** accepts CWI ZIP or `.tar.gz` files and user-provided GoGoD ZIP files. Use CWI’s `.tar.gz` option if choosing between published archive formats. Import reports progress and supports cancellation. The Library stores imported records locally and reads their SGFs on demand. The app package contains no historical game collection. [CWI archive formats](https://homepages.cwi.nl/~aeb/go/games/games/index.html) · [GoGoD collection and rights](https://gogodonline.co.uk/)
 
 ## Test without hardware
 
@@ -70,4 +90,6 @@ xvfb-run -a .venv/bin/python -u tests/service_virtual_proof.py
 
 ## Physical acceptance
 
-Follow the [Smart Go 0.5 physical acceptance checklist](PHYSICAL-ACCEPTANCE-0.5.md) on the IZIS board.
+See the [0.6.0 validation report](VALIDATION-0.6.md) for build, emulator, provider and regression evidence.
+
+Follow the [Smart Go 0.6 physical acceptance checklist](PHYSICAL-ACCEPTANCE-0.6.md) on the IZIS board. Use the [0.5 checklist](PHYSICAL-ACCEPTANCE-0.5.md) for existing match and pairing regression checks.

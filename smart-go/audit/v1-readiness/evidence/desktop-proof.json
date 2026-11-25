@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "checks": [
+    "Full ELF game on the new paired study endpoint: 326 KataGo positions, main game unchanged",
+    "Study analysis cancellation",
+    "Local Human SL returned human policy for a 7k continuation from ELF move 30",
+    "Chinese rules and custom komi, authenticated local KataGo analysis, and shared KaTrain cache",
+    "Physical proposal accepted without old equality gate",
+    "Real KataGo opponent move and placement confirmation",
+    "Rejected wrong-color proposal and correction",
+    "Capture removal, duplicate suppression and stale rejection",
+    "Reconnect and saved-history preservation"
+  ],
+  "errors": []
+}

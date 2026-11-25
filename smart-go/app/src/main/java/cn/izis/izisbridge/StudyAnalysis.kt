@@ -1,0 +1,209 @@
+package cn.izis.izisbridge
+
+import android.os.Handler
+import org.json.JSONObject
+import kotlin.math.abs
+
+internal enum class StudyEngine(val label: String, val credential: String) {
+    LOCAL("Local KataGo", "desktop"), READ19("Read19", "cloud"), KIFUBARA("Kifubara", "kifubara")
+}
+
+internal data class StudyEvaluation(val engine: String, val result: JSONObject) {
+    fun text(): String = buildList {
+        add(engine)
+        result.optString("model").takeIf { it.isNotBlank() }?.let { add("Model · $it") }
+        val root = result.optJSONObject("rootInfo")
+        root?.optDouble("winrate")?.takeIf { it in 0.0..1.0 }?.let { add("Black %.1f%% · White %.1f%%".format(it * 100, (1 - it) * 100)) }
+        root?.optDouble("scoreLead")?.takeIf { it.isFinite() }?.let {
+            add("Estimated lead · " + if (it == 0.0) "Even" else "%s +%.1f".format(if (it > 0) "Black" else "White", abs(it)))
+        }
+        root?.optInt("visits")?.takeIf { it > 0 }?.let { add("$it visits") }
+    }.joinToString("\n")
+}
+
+internal data class StudyCandidate(val point: Int?, val coordinate: String, val rank: Int, val detail: String,
+                                   val screenRgb: Int, val ledRgb: Int)
+
+internal fun studyCandidates(game: StudyGame, position: StudyPosition, layer: BoardAnalysis,
+                             evaluation: StudyEvaluation): List<StudyCandidate> {
+    val result = evaluation.result
+    if (layer == BoardAnalysis.POLICY) return policyCandidates(result, game.size, position.board).orEmpty()
+        .mapIndexed { index, move ->
+            StudyCandidate(move.point, game.coordinate(move.point), index + 1, "%.1f%%".format(move.probability * 100),
+                0x254f77, if (index == 0) 0x000008 else 0x000005)
+        }
+    if (layer != BoardAnalysis.BEST) return emptyList()
+    val side = if (position.next == 1) "B" else "W"
+    return searchedMoves(result.optJSONArray("moveInfos"), game.size, side, position.board).distinctBy { it.point }
+        .take(4).mapIndexed { index, move ->
+            val detail = move.winrate?.let { "%.1f%%".format((if (position.next == 1) it else 1 - it) * 100) }.orEmpty()
+            StudyCandidate(move.point, game.coordinate(move.point), index + 1, detail,
+                if (index == 0) 0x176342 else 0x254f77, if (index == 0) 0x000800 else 0x000008)
+        }
+}
+
+internal fun studyLayers(value: StudyEvaluation): List<BoardAnalysis> = buildList {
+    if ((value.result.optJSONArray("moveInfos")?.length() ?: 0) > 0) add(BoardAnalysis.BEST)
+    if (value.result.has("policy")) add(BoardAnalysis.POLICY)
+    if (value.result.has("ownership")) add(BoardAnalysis.OWNERSHIP)
+}
+
+private val elfComment = Regex("""\s*(0(?:\.\d+)?|1(?:\.0+)?)\s+(\d+)\s*""")
+internal fun elfStats(node: StudyNode): Pair<Double, Int>? = elfComment.matchEntire(node["C"])?.let {
+    (it.groupValues[1].toDouble()) to (it.groupValues[2].toIntOrNull() ?: return null)
+}
+
+internal fun hasRecordedAnalysis(game: StudyGame, node: StudyNode): Boolean =
+    listOf(EVALUATION, "LZ", "KT").any { node[it].isNotBlank() } ||
+        game.elf && (elfStats(node) != null || node.children.any { elfStats(it) != null })
+
+internal fun recordedAnalysis(game: StudyGame, node: StudyNode): List<StudyEvaluation> = buildList {
+    for (json in node.values(EVALUATION)) runCatching { JSONObject(json) }.getOrNull()?.let {
+        add(StudyEvaluation(it.optString("engine", "Recorded KataGo"), it))
+    }
+    if (game.elf) {
+        val stats = elfStats(node)
+        val candidates = org.json.JSONArray()
+        node.children.forEachIndexed { order, child ->
+            val next = game.move(child)
+            val evaluated = elfStats(child)
+            if (next != null && evaluated != null) {
+                val pv = game.main(child).mapNotNull(game::move).take(20).map { game.coordinate(it.point) }.toList()
+                candidates.put(JSONObject().put("move", game.coordinate(next.point)).put("order", order)
+                    .put("winrate", evaluated.first).put("visits", evaluated.second)
+                    .put("recommended", child["TE"].isNotEmpty()).put("pv", org.json.JSONArray(pv)))
+            }
+        }
+        if (stats != null || candidates.length() > 0) add(StudyEvaluation("ELF OpenGo", JSONObject()
+            .put("rootInfo", stats?.let { JSONObject().put("winrate", it.first).put("visits", it.second) })
+            .put("moveInfos", candidates)))
+    }
+    if (node["LZ"].isNotBlank()) {
+        val text = node["LZ"]
+        val fields = text.lineSequence().first().split(Regex("\\s+"))
+        add(StudyEvaluation("Leela Zero ${fields.firstOrNull().orEmpty()}".trim(), JSONObject().put("recordedText", text)))
+    }
+    if (node["KT"].isNotBlank()) {
+        val parsed = runCatching { readKaTrain(game, node) }.getOrElse {
+            JSONObject().put("recordedText", "Embedded KaTrain analysis uses an unsupported format.")
+        }
+        add(StudyEvaluation("KaTrain · KataGo", parsed))
+    }
+}
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+private fun readKaTrain(game: StudyGame, node: StudyNode): JSONObject {
+    require(game.root["KTV"] in listOf("", "1.0"))
+    val encoded = node.values("KT")
+    require(encoded.size >= 3)
+    fun unpack(index: Int) = java.util.zip.GZIPInputStream(
+        kotlin.io.encoding.Base64.Default.decode(encoded[index]).inputStream()
+    ).use { it.readStudyDocument(1_000_000) }
+    fun float16(index: Int, count: Int): org.json.JSONArray? {
+        val bytes = unpack(index)
+        if (bytes.isEmpty()) return null
+        require(bytes.size == 2 * count)
+        val data = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        return org.json.JSONArray(List(count) {
+            val value = data.short.toInt() and 0xffff
+            val sign = if (value and 0x8000 != 0) -1 else 1
+            val exponent = (value shr 10) and 31
+            val fraction = value and 1023
+            require(exponent < 31)
+            if (exponent == 0) sign * Math.scalb(fraction.toDouble(), -24)
+            else sign * Math.scalb((1024 + fraction).toDouble(), exponent - 25)
+        })
+    }
+    val main = JSONObject(unpack(2).toString(Charsets.UTF_8))
+    val moves = main.optJSONObject("moves")
+    val candidates = moves?.keys()?.asSequence()?.map { moves.getJSONObject(it) }?.sortedBy { it.optInt("order", Int.MAX_VALUE) }?.toList()
+    return JSONObject().put("rootInfo", main.optJSONObject("root")).put("moveInfos", candidates?.let { org.json.JSONArray(it) })
+        .put("ownership", float16(0, game.size * game.size)).put("policy", float16(1, game.size * game.size + 1))
+}
+
+internal class StudyAnalysis(private val handler: Handler, private val service: TrainingService) {
+    private var generation = 0
+    private var remote: Read19Connection? = null
+    private var provider: StudyEngine? = null
+    private var cloudQuery: String? = null
+    private var desktopCancellation: (() -> Unit)? = null
+    var busy = false
+        private set
+
+    fun close() {
+        generation++
+        busy = false
+        remote?.disconnect(cloudQuery)
+        remote = null
+        cloudQuery = null
+        provider = null
+        pendingCloud = null
+        desktopCancellation?.invoke()
+        desktopCancellation = null
+    }
+
+    fun analyze(engine: StudyEngine, request: JSONObject, completed: (Result<StudyEvaluation>) -> Unit) {
+        check(!busy) { "Wait for the current analysis or cancel it" }
+        val version = generation
+        busy = true
+        fun finish(result: Result<JSONObject>) {
+            if (version != generation) return
+            busy = false
+            desktopCancellation = null
+            completed(result.map {
+                it.remove("id")
+                it.put("engine", engine.label)
+                StudyEvaluation(engine.label, it)
+            })
+        }
+        if (engine == StudyEngine.LOCAL) {
+            desktopCancellation = service.reviewQuery(request, ::finish)
+            return
+        }
+        val credential = runCatching { service.credentials.get(engine.credential) }.getOrNull()
+        if (credential.isNullOrBlank()) {
+            finish(Result.failure(IllegalStateException("Configure ${engine.label} in Connections first")))
+            return
+        }
+        if (provider != engine) {
+            remote?.disconnect()
+            remote = null
+            provider = engine
+        }
+        val existing = remote
+        val client = existing ?: Read19Connection({}, { _, result ->
+            handler.post {
+                if (version != generation) return@post
+                pendingCloud?.also { pendingCloud = null }?.invoke(result)
+            }
+        }, engine == StudyEngine.KIFUBARA).also { it.configure(credential); remote = it }
+        var sent = false
+        fun fail(reason: String) {
+            pendingCloud = null
+            cloudQuery = null
+            remote?.disconnect()
+            remote = null
+            finish(Result.failure(IllegalStateException(reason)))
+        }
+        pendingCloud = { result ->
+            cloudQuery = null
+            if (result == null) fail(client.status.message.ifBlank { "${engine.label} rejected analysis" })
+            else finish(Result.success(result))
+        }
+        val timeout = android.os.SystemClock.elapsedRealtime() + 95_000
+        client.connect()
+        handler.post(object : Runnable {
+            override fun run() {
+                if (version != generation || !busy || pendingCloud == null) return
+                if (!sent && client.connected) {
+                    runCatching { client.analyze(request) }.onSuccess { cloudQuery = it; sent = true }.onFailure { fail(it.message ?: "Could not send analysis") }
+                } else if (android.os.SystemClock.elapsedRealtime() >= timeout ||
+                    !client.connected && client.status.state != ConnectionState.CONNECTING) {
+                    fail(client.status.message.ifBlank { "${engine.label} timed out" })
+                }
+                if (version == generation && pendingCloud != null) handler.postDelayed(this, 200)
+            }
+        })
+    }
+    private var pendingCloud: ((JSONObject?) -> Unit)? = null
+}

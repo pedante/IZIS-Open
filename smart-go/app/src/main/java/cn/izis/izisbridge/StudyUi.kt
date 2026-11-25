@@ -1,0 +1,1386 @@
+package cn.izis.izisbridge
+
+import androidx.appcompat.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
+import org.json.JSONArray
+import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal class StudyUi(private val activity: MainActivity) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private val sources by lazy { StudySources(activity) }
+    private var service: TrainingService? = null
+    private var analyzer: StudyAnalysis? = null
+    private var entry: LibraryGame? = null
+    var review: StudyReview? = null
+        private set
+    private var search = ""
+    private var filter = "My Games"
+    private var sourceFilter: LibrarySource? = null
+    private var sizeFilter: Int? = null
+    private var yearFilter: String? = null
+    private var playerFilter = ""
+    private var eventFilter = ""
+    private var cwiCollection: CwiCollection? = null
+    private var indexedPage = 0
+    private var listRequest = 0
+    private var cwiCatalog: List<CwiCollection>? = null
+    private var sort = "Newest first"
+    private var flag = "Any content"
+    private var importSource = LibrarySource.SGF
+    private var importMine = false
+    private var archiveImport = false
+    private var pendingDocument: Pair<Uri, Pair<LibrarySource, Boolean>>? = null
+    private var sourceStatus = ""
+    private var sourceBusy = false
+    private var nextOgsPage: Int? = null
+    private var jobMessage = ""
+    private var josekiBusy = false
+    private var josekiToken = 0
+    private var evals = mutableMapOf<StudyNode, StudyEvaluation>()
+    private var fullReview: List<StudyNode>? = null
+    private var board: GoBoardView? = null
+    private var reviewControls: LinearLayout? = null
+    private var reviewTitle: TextView? = null
+    private var noteButton: Button? = null
+    private var aiButton: Button? = null
+    private var reviewMenu: Button? = null
+    private var reviewPlayers = emptyList<LinearLayout>()
+    private var guidance: TextView? = null
+    private var notesPreview: TextView? = null
+    private var verify: View? = null
+    private var showCorrections: View? = null
+    private var engine = StudyEngine.LOCAL
+    private var takeover: Takeover? = null
+        set(value) {
+            field = value
+            review?.playingAgainstAi = value != null
+        }
+    val screenTitle get() = if (takeover == null) "Review" else "Match"
+    private data class Takeover(val side: Int, val engine: StudyEngine, val origin: StudyNode, val rank: String? = null,
+                                var settingUp: Boolean = true)
+
+    fun render(current: TrainingService) {
+        if (service !== current) {
+            analyzer?.close()
+            service = current
+            analyzer = StudyAnalysis(handler, current)
+            pendingDocument?.let { (uri, kind) -> pendingDocument = null; importDocument(uri, kind.first, kind.second) }
+        }
+        board = null
+        reviewControls = null
+        guidance = null
+        notesPreview = null
+        verify = null
+        showCorrections = null
+        when (activity.page) {
+            "Library", "Games" -> library(current)
+            "Library sources" -> sourceSettings(current)
+            "Historical Sources" -> historicalSources(current)
+            "Game details" -> details(current)
+            "Study" -> study(current)
+            "Review" -> reviewPage(current)
+        }
+    }
+
+    private fun heading(title: String, parent: LinearLayout = activity.body) = activity.text(title, parent).apply {
+        textSize = 19f
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(activity.palette.jade)
+    }
+    private fun notify(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+    private fun failure(problem: Throwable) = notify(problem.message?.take(220) ?: "Request failed")
+    private fun <T> background(work: () -> T, finish: (Result<T>) -> Unit) {
+        io.execute {
+            val result = runCatching(work)
+            handler.post { if (!activity.isDestroyed) finish(result) }
+        }
+    }
+    private fun choose(title: String, values: List<String>, action: (Int) -> Unit) {
+        if (values.isEmpty()) return
+        AlertDialog.Builder(activity).setTitle(title).setItems(values.toTypedArray()) { _, index ->
+            activity.safe { action(index) }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun library(s: TrainingService) {
+        fun tab(name: String) {
+            filter = name; cwiCollection = null; indexedPage = 0; activity.go("Library")
+        }
+        activity.row().also { bar ->
+            activity.rowButton(bar, "My Games", selected = filter == "My Games") { tab("My Games") }
+            activity.rowButton(bar, "All Games", selected = filter == "All Games") { tab("All Games") }
+        }
+        activity.row().also { bar ->
+            activity.rowButton(bar, "Favorites", selected = filter == "Favorites") { tab("Favorites") }
+            activity.rowButton(bar, "Historical", selected = filter == "Historical") { tab("Historical") }
+        }
+        val input = activity.field("Search games", activity.body, value = search)
+        input.isSingleLine = true
+        activity.row().also { bar ->
+            activity.rowButton(bar, "Filters") { filters() }
+            activity.rowButton(bar, "Sources") { activity.go(if (filter == "Historical") "Historical Sources" else "Library sources") }
+        }
+        cwiCollection?.let { scope ->
+            activity.button("CWI · ${scope.title}  ×") { cwiCollection = null; indexedPage = 0; activity.go("Library") }
+        }
+        val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        activity.body.addView(list)
+        val records = s.library.all()
+        fun results() {
+            val token = ++listRequest
+            val page = indexedPage
+            val criteria = HistoricalFilter(search, sourceFilter, cwiCollection?.url, playerFilter, eventFilter,
+                yearFilter.orEmpty(), sizeFilter, flag, sort, favorite = filter == "Favorites", mine = filter == "My Games")
+            val local = if (page > 0 || cwiCollection != null) emptyList() else records.filter { record ->
+                when (filter) {
+                    "My Games" -> record.mine
+                    "Favorites" -> record.favorite
+                    "Historical" -> record.source.historical
+                    else -> true
+                } && (sourceFilter == null || record.source == sourceFilter || sourceFilter == LibrarySource.ELF && record.sourceLabel == "ELF OpenGo") &&
+                    (sizeFilter == null || record.size == sizeFilter) && record.date.startsWith(yearFilter.orEmpty()) &&
+                    record.matches(search) && listOf(record.meta("PB"), record.meta("PW")).any { it.contains(playerFilter, true) } &&
+                    record.meta("EV").contains(eventFilter, true) && when (flag) {
+                        "With comments" -> record.comments
+                        "Any AI analysis" -> record.analysis.isNotEmpty()
+                        "Complete AI", "Partial AI" -> record.analysis == flag
+                        "Favorites" -> record.favorite
+                        "Offline" -> record.offline
+                        "Online only" -> !record.offline
+                        else -> true
+                    }
+            }
+            fun show(indexed: List<LibraryGame>) {
+                if (token != listRequest || activity.page != "Library" || list.parent !== activity.body) return
+                list.removeAllViews()
+                val games = local + indexed.take(LIBRARY_PAGE)
+                val sorted = when (sort) {
+                    "Oldest first" -> games.sortedBy { it.date }
+                    "Title" -> games.sortedBy { it.title.lowercase() }
+                    "Source" -> games.sortedWith(compareBy<LibraryGame> { it.sourceLabel }.thenByDescending { it.date })
+                    "Board size" -> games.sortedBy { it.size }
+                    "Comments" -> games.sortedByDescending { it.comments }
+                    "AI coverage" -> games.sortedBy { listOf("Complete AI", "Partial AI", "").indexOf(it.analysis) }
+                    "Favorites" -> games.sortedByDescending { it.favorite }
+                    else -> games.sortedWith(newestLibraryGamesFirst)
+                }
+                if (sorted.isEmpty()) activity.text("No matching games", list)
+                val groups = sorted.groupBy { it.identity.ifBlank { it.id } }
+                for (versions in groups.values) {
+                    val record = versions.first()
+                    val tags = if (versions.size > 1) "${versions.size} source versions" else recordTags(record)
+                    activity.row(list).also { row ->
+                        activity.rowButton(row, "${record.title}\n$tags", 6f, 13f) {
+                            if (versions.size == 1) openDetails(record)
+                            else choose("Source versions", versions.map(::recordTags)) { openDetails(versions[it]) }
+                        }.apply {
+                            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                            setPadding(activity.dp(10), 0, activity.dp(6), 0)
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        }
+                        if (versions.size == 1) activity.rowButton(row, if (record.favorite) "★" else "☆", 1f, 22f, selected = record.favorite) {
+                            materialize(record) { loaded ->
+                                s.library.update(loaded, "favorite", !record.favorite)
+                                activity.go("Library")
+                            }
+                        }.contentDescription = if (record.favorite) "Remove ${record.title} from favorites" else "Favorite ${record.title}"
+                    }
+                }
+                if (page > 0 || indexed.size > LIBRARY_PAGE) activity.row(list).also { row ->
+                    if (page > 0) activity.rowButton(row, "Previous indexed games") { indexedPage--; activity.go("Library") }
+                    if (indexed.size > LIBRARY_PAGE) activity.rowButton(row, "More indexed games") { indexedPage++; activity.go("Library") }
+                }
+            }
+            if (sourceFilter?.historical == false) show(emptyList())
+            else {
+                show(emptyList())
+                background({ s.library.indexed(criteria, page * LIBRARY_PAGE) }) { result ->
+                    if (token == listRequest && activity.page == "Library" && list.parent === activity.body)
+                        result.onSuccess(::show).onFailure(::failure)
+                }
+            }
+        }
+        input.doAfterTextChanged { search = it.toString(); indexedPage = 0; results() }
+        results()
+    }
+
+    private fun recordTags(record: LibraryGame) = listOf(record.sourceLabel, record.date,
+        record.size.takeIf { it > 0 }?.let { "$it×$it" }.orEmpty(), if (record.comments) "Comments" else "", record.analysis,
+        if (record.offline) "Offline" else "Online").filter(String::isNotBlank).joinToString(" · ")
+
+    private fun filters() {
+        fun change() { indexedPage = 0; activity.go("Library") }
+        fun field(label: String, initial: String, apply: (String) -> Unit) {
+            val panel = activity.column()
+            val input = activity.field(label, panel, value = initial)
+            activity.form(label, panel) { apply(input.text.toString().trim()); change() }
+        }
+        choose("Library filters", listOf("Source", "Board size", "Year or date prefix", "Player", "Tournament or event", "Game content", "Sort", "Clear filters")) { option ->
+            when (option) {
+                0 -> {
+                    val sources = LibrarySource.entries.filter { it != LibrarySource.JOSEKIPEDIA }
+                    choose("Source", listOf("Any source") + sources.map { it.label }) {
+                        sourceFilter = sources.getOrNull(it - 1); change()
+                    }
+                }
+                1 -> field("Board size (blank for any)", sizeFilter?.toString().orEmpty()) {
+                    val size = it.toIntOrNull()
+                    require(it.isEmpty() || size != null && size in 2..25) { "Enter a board size from 2 to 25" }
+                    sizeFilter = size
+                }
+                2 -> field("Year or date prefix, e.g. 193 or 1933-04", yearFilter.orEmpty()) { yearFilter = it.ifBlank { null } }
+                3 -> field("Player", playerFilter) { playerFilter = it }
+                4 -> field("Tournament or event", eventFilter) { eventFilter = it }
+                5 -> {
+                    val choices = listOf("Any content", "With comments", "Any AI analysis", "Complete AI", "Partial AI", "Favorites", "Offline", "Online only")
+                    choose("Game content", choices) { flag = choices[it]; change() }
+                }
+                6 -> {
+                    val choices = listOf("Newest first", "Oldest first", "Title", "Source", "Board size", "Comments", "AI coverage", "Favorites")
+                    choose("Sort games", choices) { sort = choices[it]; change() }
+                }
+                else -> { clearLibraryFilters(); change() }
+            }
+        }
+    }
+
+    private fun clearLibraryFilters() {
+        sourceFilter = null; sizeFilter = null; yearFilter = null; playerFilter = ""; eventFilter = ""
+        flag = "Any content"; sort = "Newest first"; cwiCollection = null; indexedPage = 0
+    }
+
+    fun openDetails(record: LibraryGame) {
+        entry = record
+        activity.go("Game details")
+    }
+
+    private fun details(s: TrainingService) {
+        val record = entry ?: return
+        heading(record.title)
+        activity.text(recordTags(record))
+        for ((label, key) in listOf("Black" to "PB", "White" to "PW", "Event" to "EV", "Result" to "RE",
+            "Rules" to "RU", "Komi" to "KM", "Source" to "SO", "Copyright" to "CP")) {
+            val value = record.meta(key)
+            if (value.isNotBlank()) activity.text("$label · $value")
+        }
+        record.metadata.optString("participants").takeIf { it.isNotBlank() && record.meta("PB").isBlank() }
+            ?.let { activity.text("Players · $it") }
+        record.metadata.optString("attribution").takeIf(String::isNotBlank)?.let { activity.text(it) }
+        if (record.meta("GC").isNotBlank()) activity.text(record.meta("GC"))
+        activity.button(if (savedPath(record).isNotEmpty()) "Resume review" else "Review game") { openReview(s, record) }
+        if (record.id.startsWith("cwi-") && !record.offline) activity.button("Save offline") {
+            materialize(record) { loaded -> s.library.update(loaded, "keep", true); openDetails(loaded) }
+        }
+        record.legacy?.takeIf { it.isNull("result") }?.let { legacy ->
+            activity.button("Continue match") { s.resumeSaved(legacy) { ok -> if (ok) activity.go("Match") else activity.showNotice(s) } }
+        }
+        activity.row().also { bar ->
+            activity.rowButton(bar, if (record.favorite) "★ Favorite" else "☆ Favorite", selected = record.favorite) {
+                materialize(record) {
+                    s.library.update(it, "favorite", !it.favorite)
+                    openDetails(it)
+                }
+            }
+            activity.rowButton(bar, "Rename") {
+                materialize(record) {
+                    val fields = activity.column()
+                    val name = activity.field("Display name", fields, value = it.overlay.optString("title"))
+                    activity.form("Rename game", fields) {
+                        s.library.update(it, "title", name.text.toString().trim().take(100))
+                        openDetails(it)
+                    }
+                }
+            }
+        }
+        activity.button(if (record.mine) "Remove from My Games" else "Add to My Games") {
+            materialize(record) { s.library.update(it, "mine", !it.mine); openDetails(it) }
+        }
+        activity.button("Export SGF") { materialize(record) { activity.export(reference(it).root.sgf()) } }
+        record.legacy?.takeUnless(s::isOpen)?.let { legacy ->
+            activity.button("Delete saved game") {
+                AlertDialog.Builder(activity).setTitle("Delete ${record.title}?").setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete") { _, _ -> activity.safe {
+                        s.deleteSaved(legacy) { ok -> if (ok) activity.go("Library") else activity.showNotice(s) }
+                    } }.show()
+            }
+        }
+    }
+
+    private fun reference(record: LibraryGame) = requireNotNull(record.game) { "This SGF could not be opened" }
+
+    private fun materialize(record: LibraryGame, done: (LibraryGame) -> Unit) {
+        val s = service ?: return
+        if (record.game != null || (!record.indexed && record.source != LibrarySource.OGS)) { done(record); return }
+        val page = activity.page
+        if (!record.offline) notify("Loading ${record.sourceLabel} game…")
+        background({
+            when {
+                record.indexed -> s.library.materialized(record) ?: s.library.learn(record, sources.cwiGame(record))
+                else -> sources.ogsGame(record)
+            }
+        }) { result ->
+            if (activity.page == page && (page != "Game details" || entry?.id == record.id))
+                result.onSuccess { activity.safe { done(it) } }.onFailure(::failure)
+        }
+    }
+
+    private fun sourceSettings(s: TrainingService) {
+        heading("IZIS Board")
+        activity.text("Games saved on this board appear automatically.")
+        activity.button("Refresh desktop games") { s.desktopCommand("library") { ok ->
+            sourceStatus = if (ok) "Desktop games refreshed" else s.notice.ifBlank { "Desktop unavailable" }
+            if (activity.page == "Library sources") activity.go("Library sources")
+        } }
+        heading("OGS")
+        activity.text("Link your public game history using the numeric player ID in your OGS profile link.")
+        val player = activity.field("OGS player ID", activity.body, value = s.library.ogsPlayer)
+        activity.button(if (sourceBusy) "Refreshing…" else "Link / refresh OGS") {
+            syncOgs(s, player.text.toString().trim(), 1)
+        }.isEnabled = !sourceBusy
+        nextOgsPage?.let { page -> activity.button("Load older OGS games") { syncOgs(s, s.library.ogsPlayer, page) }.isEnabled = !sourceBusy }
+        if (sourceStatus.isNotBlank()) activity.text(sourceStatus)
+        heading("Fox Weiqi")
+        activity.text("Export a game as SGF in Fox Weiqi, then import it here. Account sync is unavailable.")
+        activity.button("Import Fox SGF") { pick(LibrarySource.FOX) }
+        activity.button("Historical Sources") { activity.go("Historical Sources") }
+        heading("SGF files")
+        activity.button("Import SGF") { pick(LibrarySource.SGF) }
+    }
+
+    private fun historicalSources(s: TrainingService) {
+        heading("Andries Brouwer / CWI")
+        activity.text("Browse public collections. Opening a collection indexes the metadata on its page. Individual SGFs download when opened.")
+        activity.row().also { row ->
+            activity.rowButton(row, "Players") { browseCwi(s, false) }
+            activity.rowButton(row, "Tournaments") { browseCwi(s, true) }
+        }
+        activity.button("CWI archive downloads ↗") { browser(CWI_INDEX) }
+        activity.button("Import CWI ZIP or .tar.gz") { pick(LibrarySource.CWI, archive = true) }
+        heading("ELF OpenGo / GoGoD")
+        activity.text("Download one annotated GoGoD record by game ID. Recorded ELF analysis is shown in Review.")
+        activity.button("Download a GoGoD / ELF game") {
+            val fields = activity.column()
+            val name = activity.field("GoGoD game ID", fields)
+            activity.form("Download an ELF game", fields) {
+                val id = name.text.toString().trim()
+                notify("Downloading ELF SGF…")
+                background({ sources.historicalGame(id) }) { result ->
+                    result.onSuccess { bytes -> activity.safe { importBytes(s, bytes, LibrarySource.ELF, false,
+                        "SmartGo / ELF OpenGo · https://smartgo.com/gogod/?sgf=$id") } }.onFailure(::failure)
+                }
+            }
+        }
+        heading("Kifubara")
+        activity.text("Browse pro games in your browser. You can import an SGF downloaded there.")
+        activity.button("Browse Kifubara online ↗") { browser(KIFUBARA_GAMES) }
+        activity.button("Import Kifubara SGF") { pick(LibrarySource.KIFUBARA) }
+        heading("GoGoD collection")
+        activity.text("Import a ZIP of SGFs that you obtained from GoGoD. Imported games are stored on this device.")
+        activity.button("GoGoD website ↗") { browser(GOGOD_HOME) }
+        activity.button("Import GoGoD ZIP") { pick(LibrarySource.GOGOD, archive = true) }
+        activity.button("Import other historical SGF") { pick(LibrarySource.HISTORICAL) }
+    }
+
+    private fun browser(url: String) = activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    private fun browseCwi(s: TrainingService, tournaments: Boolean) {
+        fun show(collections: List<CwiCollection>) {
+            val options = collections.filter { it.tournament == tournaments }
+            check(options.isNotEmpty()) { "CWI did not list any matching collections" }
+            choose(if (tournaments) "CWI tournaments" else "CWI players", options.map { it.title }) { index ->
+                loadCwiCollection(s, options[index])
+            }
+        }
+        val cached = cwiCatalog
+        if (cached != null) show(cached) else background({ sources.cwiCollections() }) { result ->
+            if (activity.page == "Historical Sources") result.onSuccess { collections ->
+                cwiCatalog = collections
+                activity.safe { show(collections) }
+            }.onFailure(::failure)
+        }
+    }
+
+    private fun loadCwiCollection(s: TrainingService, collection: CwiCollection) {
+        notify("Indexing ${collection.title}…")
+        background({
+            sources.cwiPage(collection).also { page ->
+                if (page.games.isNotEmpty()) s.library.historical.index(collection, page.games)
+            }
+        }) { result ->
+            if (activity.page != "Historical Sources") return@background
+            result.onSuccess { page ->
+                when {
+                    page.games.isNotEmpty() -> {
+                        filter = "Historical"; search = ""; clearLibraryFilters(); cwiCollection = collection
+                        notify("${page.games.size} CWI games indexed")
+                        activity.go("Library")
+                    }
+                    page.sections.isNotEmpty() -> choose(collection.title, page.sections.map { it.title }) {
+                        loadCwiCollection(s, page.sections[it])
+                    }
+                    else -> cwiFallback(collection, "This page does not list direct SGF downloads.")
+                }
+            }.onFailure { cwiFallback(collection, it.message ?: "CWI collection unavailable") }
+        }
+    }
+
+    private fun cwiFallback(collection: CwiCollection, message: String) {
+        AlertDialog.Builder(activity).setTitle(collection.title).setMessage(message)
+            .setNegativeButton("Close", null).setPositiveButton("Open CWI page") { _, _ ->
+                activity.safe { browser(collection.url) }
+            }.show()
+    }
+
+    private fun syncOgs(s: TrainingService, player: String, page: Int) {
+        require(player.matches(Regex("[1-9][0-9]{0,11}"))) { "Enter the numeric OGS player ID" }
+        if (sourceBusy) return
+        sourceBusy = true
+        activity.go("Library sources")
+        background({ sources.ogsGames(player, page) }) { result ->
+            sourceBusy = false
+            result.onSuccess { incoming ->
+                activity.safe {
+                    val existing = s.library.onlineRows(player)
+                    val rows = linkedMapOf<Long, org.json.JSONObject>()
+                    incoming.rows.forEach { rows[it.getLong("id")] = it }
+                    for (i in 0 until existing.length()) {
+                        val record = existing.getJSONObject(i)
+                        rows.putIfAbsent(record.getLong("id"), record)
+                    }
+                    s.library.online(JSONArray(rows.values.toList()), player)
+                    s.library.ogsPlayer = player
+                    nextOgsPage = incoming.next
+                    sourceStatus = "${rows.size} OGS games indexed"
+                }
+            }.onFailure { sourceStatus = it.message ?: "OGS sync failed" }
+            if (activity.page == "Library sources") activity.go("Library sources")
+        }
+    }
+
+    private fun pick(source: LibrarySource, archive: Boolean = false) {
+        fun open(mine: Boolean) {
+            importSource = source
+            importMine = mine
+            archiveImport = archive
+            activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 60)
+        }
+        if (source.historical) open(false)
+        else choose("Who played this game?", listOf("I played", "Other players")) { open(it == 0) }
+    }
+
+    fun saveImport(state: Bundle) {
+        state.putString("importSource", importSource.name)
+        state.putBoolean("importMine", importMine)
+        state.putBoolean("archiveImport", archiveImport)
+    }
+    fun restoreImport(state: Bundle?) {
+        importSource = state?.getString("importSource")?.let(LibrarySource::valueOf) ?: LibrarySource.SGF
+        importMine = state?.getBoolean("importMine") ?: false
+        archiveImport = state?.getBoolean("archiveImport") ?: false
+    }
+    fun importDocument(uri: Uri) {
+        if (service == null) { pendingDocument = uri to (importSource to importMine); return }
+        importDocument(uri, importSource, importMine)
+    }
+
+    private fun importDocument(uri: Uri, source: LibrarySource, mine: Boolean) {
+        val s = service ?: return
+        if (archiveImport) {
+            importArchive(s, source, uri)
+            return
+        }
+        val attribution = if (source == LibrarySource.KIFUBARA) "Kifubara · $KIFUBARA_GAMES" else ""
+        background({
+            val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readStudyDocument() } ?: error("Cannot open document")
+            s.library.import(bytes, source, mine, attribution)
+        }) { result -> result.onSuccess { imported(source, mine, "Imported $it SGF records") }.onFailure(::failure) }
+    }
+
+    private fun importArchive(s: TrainingService, source: LibrarySource, uri: Uri) {
+        val cancelled = AtomicBoolean()
+        val dialog = AlertDialog.Builder(activity).setTitle("Import ${source.label} archive")
+            .setMessage("Checking SGF files…").setCancelable(false).setNegativeButton("Cancel", null).create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+            cancelled.set(true)
+            dialog.setMessage("Cancelling import…")
+            it.isEnabled = false
+        }
+        background({
+            val attribution = if (source == LibrarySource.CWI) "Andries Brouwer / CWI · $CWI_HOME" else "User-provided GoGoD · $GOGOD_HOME"
+            activity.contentResolver.openInputStream(uri)?.use { stream ->
+                s.library.historical.importArchive(source, stream, attribution, {
+                    if (cancelled.get() || activity.isDestroyed) throw CancellationException()
+                }, { count ->
+                    if (count == 1 || count % 250 == 0) handler.post {
+                        if (!cancelled.get() && dialog.isShowing) dialog.setMessage("$count SGF files checked")
+                    }
+                })
+            } ?: error("Cannot open archive")
+        }) { result ->
+            dialog.dismiss()
+            result.onSuccess { imported(source, false, "${it.added} imported · ${it.existing} already present · ${it.skipped} invalid files skipped") }
+                .onFailure { if (it is CancellationException) notify("Archive import cancelled") else failure(it) }
+        }
+    }
+
+    private fun importBytes(s: TrainingService, bytes: ByteArray, source: LibrarySource, mine: Boolean, attribution: String = "") {
+        background({ s.library.import(bytes, source, mine, attribution) }) { result ->
+            result.onSuccess { imported(source, mine, if (it == 0) "Already in the Library" else "Imported $it SGF records") }.onFailure(::failure)
+        }
+    }
+
+    private fun imported(source: LibrarySource, mine: Boolean, message: String) {
+        filter = if (mine) "My Games" else if (source.historical) "Historical" else "All Games"
+        search = ""; clearLibraryFilters()
+        if (source.historical && source != LibrarySource.HISTORICAL) sourceFilter = source
+        notify(message)
+        activity.go("Library")
+    }
+
+    private fun study(s: TrainingService) {
+        val record = s.library.study()
+        heading("Josekipedia")
+        activity.text("Explore joseki and their explanations. Use Guided to see continuations, or Guess to find them yourself.")
+        activity.button(if (savedPath(record).isEmpty()) "Explore Josekipedia" else "Continue Josekipedia study") {
+            openReview(s, record)
+        }
+        if (savedPath(record).isNotEmpty()) activity.button("Start at the empty board") {
+            s.library.update(record, "position", JSONArray())
+            openReview(s, record)
+        }
+        val game = record.game ?: return
+        val favorites = game.root.flow().filter { it[STUDY_FAVORITE] == "1" }.toList()
+        if (favorites.isNotEmpty()) {
+            heading("Favorite positions")
+            favorites.forEach { node ->
+                val moves = node.ancestors().mapNotNull(game::move)
+                val label = if (moves.isEmpty()) "Empty board" else moves.joinToString(" · ") { game.coordinate(it.point) }
+                activity.button("★ $label") {
+                    s.library.update(record, "position", JSONArray(node.path()))
+                    openReview(s, record)
+                }
+            }
+        }
+    }
+
+    fun openReview(s: TrainingService, record: LibraryGame) {
+        materialize(record) { loaded ->
+            val next = StudyReview(loaded, s.library)
+            review = next
+            if (loaded.source != LibrarySource.JOSEKIPEDIA) entry = loaded
+            jobMessage = ""
+            evals.clear()
+            s.reviewBoard(next) { point -> physicalMove(point) }
+            activity.go("Review")
+            loadJoseki(next)
+        }
+    }
+
+    private fun redraw(r: StudyReview) {
+        if (review !== r || activity.page != "Review") return
+        service?.let { updateReview(it, r) }
+    }
+
+    private fun loadJoseki(r: StudyReview, refresh: Boolean = false) {
+        val node = r.node
+        val id = node[JOSEKI].toLongOrNull() ?: return
+        if (!refresh && josekiLoaded(node)) return
+        val token = ++josekiToken
+        josekiBusy = true
+        r.inputLocked = true
+        redraw(r)
+        background({ sources.joseki(id, refresh) }) { result ->
+            if (review !== r || token != josekiToken) return@background
+            josekiBusy = false
+            r.inputLocked = takeover?.side?.let { r.position.next != it } == true
+            result.onSuccess { data -> runCatching { mergeJoseki(node, data) }.onFailure(::failure) }.onFailure {
+                r.feedback = "Josekipedia unavailable · ${it.message.orEmpty().take(130)}"
+            }
+            redraw(r)
+        }
+    }
+
+    fun addMenu(bar: LinearLayout, s: TrainingService) {
+        val r = review ?: return
+        reviewTitle = bar.getChildAt(bar.childCount - 1) as? TextView
+        reviewTitle?.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        noteButton = activity.toolbarButton(bar, "Notes", width = 66) { editNote(r) }
+        aiButton = activity.toolbarButton(bar, "Show AI review", width = 98) {
+            r.showAI = !r.showAI
+            r.pickedCandidate = null
+            r.ledPage = 0
+            redraw(r)
+        }
+        reviewMenu = activity.menuButton(bar, "Review menu") { anchor ->
+            val actions = linkedMapOf<String, () -> Unit>("Board synchronization" to { boardSettings(s, r) })
+            if (takeover == null) {
+                actions["Play vs AI from here"] = { takeoverSettings(s, r) }
+                actions["Run analysis"] = { analysisActions(r) }
+                if (r.children.size > 1 && (r.mode != ReviewMode.GUESS || r.hint)) {
+                    actions["Continuations"] = { branches(r) }
+                }
+                actions["Previous comment"] = { comment(r, false) }
+                actions["Next comment"] = { comment(r, true) }
+                if (r.entry.source == LibrarySource.JOSEKIPEDIA) {
+                    actions[if (r.node[STUDY_FAVORITE] == "1") "Remove favorite" else "Favorite position"] = {
+                        r.favorite(); redraw(r)
+                    }
+                    if (r.node[JOSEKI].isNotEmpty()) {
+                        actions["Source details"] = {
+                            val data = josekiMetadata(r.node)
+                            AlertDialog.Builder(activity).setTitle("Josekipedia · node ${r.node[JOSEKI]}")
+                                .setMessage(data?.toString(2) ?: "Position details are loading.")
+                                .setPositiveButton("Close", null).show()
+                        }
+                        actions["Refresh continuations"] = { loadJoseki(r, true) }
+                    }
+                }
+                actions["Export SGF"] = { activity.export(r.savedSgf()) }
+            } else {
+                actions["Discard AI play"] = {
+                    AlertDialog.Builder(activity).setTitle("Discard this AI continuation?")
+                        .setMessage("Review will return to the position where you started playing.")
+                        .setNegativeButton("Keep playing", null).setPositiveButton("Discard") { _, _ ->
+                            activity.safe { finishTakeover(r, discard = true) }
+                        }.show()
+                }
+            }
+            PopupMenu(activity, anchor).apply {
+                actions.keys.forEach { menu.add(it) }
+                setOnMenuItemClickListener { item ->
+                    actions[item.title.toString()]?.let { activity.safe(it) }
+                    true
+                }
+                show()
+            }
+        }
+    }
+
+    private fun originalComment(r: StudyReview) = listOf(r.node["GC"], r.node["C"].takeUnless {
+        r.game.elf && elfStats(r.node) != null
+    }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
+
+    private fun editNote(r: StudyReview) {
+        val at = r.node
+        val container = activity.column()
+        originalComment(r).takeIf(String::isNotBlank)?.let { comment ->
+            activity.text(if (r.entry.source == LibrarySource.JOSEKIPEDIA) "Josekipedia explanation" else "Original comments", container)
+                .setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            activity.text(comment, container)
+        }
+        val note = activity.field("Personal note for move ${r.position.count}", container, value = at[NOTE])
+        note.isSingleLine = false
+        note.minLines = 4
+        activity.form("Notes", container) { r.note(note.text.toString(), at); redraw(r) }
+    }
+
+    private fun reviewPage(s: TrainingService) {
+        val r = review ?: return
+        reviewPlayers = activity.gamePlayerPanels()
+        board = activity.gameBoard().apply {
+            coordinates = r.entry.source == LibrarySource.JOSEKIPEDIA
+            onPoint = { point -> activity.safe { play(r, point) } }
+        }
+        notesPreview = activity.text("").apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            textSize = 14f
+            setTextColor(activity.palette.text)
+            setOnClickListener { editNote(r) }
+        }
+        guidance = activity.gameStatus()
+        reviewControls = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            activity.body.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        updateReview(s, r)
+    }
+
+    private fun updateReview(s: TrainingService, r: StudyReview) {
+        val panel = reviewControls ?: return
+        val pos = r.position
+        val match = takeover
+        val analysis = if (match == null) availableAnalysis(r).firstOrNull() else null
+        reviewTitle?.text = screenTitle
+        noteButton?.apply {
+            text = if (r.node[NOTE].isNotBlank() || originalComment(r).isNotBlank()) "Notes •" else "Notes"
+            visibility = if (match == null) View.VISIBLE else View.GONE
+        }
+        aiButton?.apply {
+            text = if (r.showAI) "Hide AI review" else "Show AI review"
+            visibility = if (analysis != null) View.VISIBLE else View.GONE
+        }
+        notesPreview?.apply {
+            val note = r.node[NOTE]
+            val original = originalComment(r)
+            text = when {
+                note.isNotBlank() -> "Note · $note"
+                original.isNotBlank() -> original
+                else -> ""
+            }
+            visibility = if (match == null && text.isNotBlank()) View.VISIBLE else View.GONE
+        }
+        reviewMenu?.contentDescription = if (match == null) "Review menu" else "Game menu"
+        reviewPlayers.forEachIndexed { index, player ->
+            val color = index + 1
+            val label = if (match == null) r.entry.meta(if (color == 1) "PB" else "PW").ifBlank { "${r.game.size}×${r.game.size}" }
+                else if (color == match.side) "You" else match.engine.label
+            val details = "${pos.captures[color]} captures" + if (color == 2) "  ·  Komi ${formatPoints(r.game.komi)}" else ""
+            activity.updatePlayerPanel(player, color, pos.next == color, label, details)
+        }
+        board?.apply {
+            size = r.game.size
+            expected = pos.board
+            lastMove = r.game.move(r.node)?.point
+            contentDescription = "${size} by ${size} board, move ${pos.count}"
+        }
+        val joseki = josekiOptions(r)
+        val displayed = analysis?.takeIf { r.showAI }
+        val layers = displayed?.let(::studyLayers).orEmpty()
+        if (r.analysisLayer !in layers) r.analysisLayer = layers.firstOrNull() ?: BoardAnalysis.BEST
+        val candidates = displayed?.let { studyCandidates(r.game, pos, r.analysisLayer, it) }.orEmpty()
+        val ownership = if (displayed != null && r.analysisLayer == BoardAnalysis.OWNERSHIP) {
+            analysisMarks(BoardAnalysis.OWNERSHIP, displayed.result, r.game.size, "", pos.board).orEmpty()
+        } else emptyList()
+        showMarkers(r, candidates, ownership, joseki, displayed != null && layers.isNotEmpty())
+        panel.removeAllViews()
+        verify = null
+        showCorrections = null
+        if (match == null) {
+            if (displayed != null && layers.isNotEmpty()) analysisSummary(panel, r, displayed, layers, candidates)
+            else if (joseki.isNotEmpty()) josekiSummary(panel, r, joseki)
+            reviewNavigation(panel, s, r)
+        } else matchControls(panel, r, match)
+        if (r.physical) {
+            activity.row(panel).also { bar ->
+                verify = activity.rowButton(bar, "Confirm colors") {
+                    r.confirmColors()
+                    s.reviewBoard(r) { physicalMove(it) }
+                    refresh(s)
+                }.apply { visibility = View.GONE }
+                showCorrections = activity.rowButton(bar, "All corrections") {
+                    AlertDialog.Builder(activity).setTitle("Board corrections").setMessage(r.correctionText)
+                        .setPositiveButton("Close", null).show()
+                }.apply { visibility = View.GONE }
+            }
+        }
+        variationTree(panel, r)
+        if (match == null) reviewDetails(panel, r)
+        s.reviewBoard(r) { physicalMove(it) }
+        refresh(s)
+    }
+
+    private data class JosekiOption(val node: StudyNode, val move: GoMove, val preference: JosekiPreference?)
+
+    private fun josekiOptions(r: StudyReview): List<JosekiOption> {
+        if (r.entry.source != LibrarySource.JOSEKIPEDIA || r.playingAgainstAi || r.mode == ReviewMode.GUESS && !r.hint) return emptyList()
+        return r.children.filter { it[JOSEKI].isNotEmpty() }.mapNotNull { child ->
+            r.game.move(child)?.let { JosekiOption(child, it, josekiPreference(child)) }
+        }
+    }
+
+    private fun showMarkers(r: StudyReview, candidates: List<StudyCandidate>, ownership: List<AnalysisMark>,
+                            joseki: List<JosekiOption>, showingAnalysis: Boolean) {
+        val colors = if (showingAnalysis) candidates.mapNotNull { item ->
+            item.point?.let { BoardDot(it, item.screenRgb or 0xff000000.toInt(), item.rank) }
+        } else joseki.mapNotNull { item ->
+            item.move.point?.let { BoardDot(it, (item.preference?.screenRgb ?: 0x605b69) or 0xff000000.toInt()) }
+        }
+        val guide = r.guidedMove
+        board?.dots = if (colors.isNotEmpty() || showingAnalysis) colors.distinctBy(BoardDot::point) else {
+            val point = guide?.point
+            if (point != null && r.position.board[point] == 0)
+                listOf(BoardDot(point, if (guide.color == 1) 0xff1d6857.toInt() else 0xfff9f6d2.toInt(), hollow = true))
+            else emptyList()
+        }
+        board?.analysisMarks = ownership
+        r.optionOverlayActive = showingAnalysis || joseki.isNotEmpty()
+        r.optionLights = when {
+            ownership.isNotEmpty() -> ownership.groupBy { it.rgb and 255 == 0 }.values.flatMap { marks ->
+                marks.sortedByDescending(AnalysisMark::weight).take(REVIEW_OPTION_LEDS / 2)
+            }
+            showingAnalysis -> candidates.mapNotNull { item -> item.point?.let { AnalysisMark(it, item.ledRgb, 1.0) } }
+            else -> joseki.mapNotNull { item -> item.move.point?.let { AnalysisMark(it, item.preference?.ledRgb ?: 0x030303, 1.0) } }
+        }.distinctBy(AnalysisMark::point)
+        r.ledPage = r.ledPage.coerceAtMost((r.optionLights.size - 1).coerceAtLeast(0) / REVIEW_OPTION_LEDS)
+    }
+
+    private fun josekiSummary(panel: LinearLayout, r: StudyReview, options: List<JosekiOption>) {
+        val pages = (r.optionLights.size + REVIEW_OPTION_LEDS - 1) / REVIEW_OPTION_LEDS
+        activity.row(panel).also { bar ->
+            activity.text("${options.size} continuations", bar).textSize = 14f
+            if (r.physical && pages > 1) activity.rowButton(bar, "Board lights ${r.ledPage + 1}/$pages", size = 12f) {
+                r.ledPage = (r.ledPage + 1) % pages
+                redraw(r)
+            }
+        }
+        val row = choiceStrip(panel)
+        for (option in options) {
+            val label = "${r.game.coordinate(option.move.point)} · ${option.preference?.label ?: "Unrated"}"
+            choiceChip(row, label, option.preference?.screenRgb ?: 0x605b69) { navigate(r, option.node) }
+        }
+    }
+
+    private fun analysisSummary(panel: LinearLayout, r: StudyReview, evaluation: StudyEvaluation,
+                                layers: List<BoardAnalysis>, candidates: List<StudyCandidate>) {
+        if (layers.size > 1) activity.row(panel).also { bar ->
+            for (layer in layers) {
+                val label = when (layer) { BoardAnalysis.BEST -> "Candidates"; BoardAnalysis.POLICY -> "Policy"; else -> "Territory" }
+                activity.rowButton(bar, label, selected = r.analysisLayer == layer) {
+                    r.analysisLayer = layer; r.pickedCandidate = null; r.ledPage = 0; redraw(r)
+                }
+            }
+        }
+        if (r.analysisLayer == BoardAnalysis.OWNERSHIP) {
+            activity.text("Estimated territory · green for Black, ivory for White", panel).textSize = 14f
+        } else if (candidates.isNotEmpty()) {
+            val label = if (r.analysisLayer == BoardAnalysis.POLICY) "Policy probability" else
+                "Candidates · ${if (r.position.next == 1) "Black" else "White"} win chance"
+            activity.text(label, panel).textSize = 14f
+            val row = choiceStrip(panel)
+            for (candidate in candidates) {
+                val title = "${candidate.rank}  ${candidate.coordinate}" + candidate.detail.takeIf(String::isNotBlank)?.let { "  $it" }.orEmpty()
+                choiceChip(row, title, candidate.screenRgb) { showCandidate(r, evaluation, candidate) }
+            }
+        }
+    }
+
+    private fun choiceStrip(panel: LinearLayout): LinearLayout {
+        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        panel.addView(HorizontalScrollView(activity).apply { addView(row) })
+        return row
+    }
+
+    private fun choiceChip(row: LinearLayout, title: String, rgb: Int, action: () -> Unit) {
+        row.addView(Button(activity).apply {
+            text = title
+            textSize = 13f
+            isAllCaps = false
+            setPadding(activity.dp(12), 0, activity.dp(12), 0)
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = activity.dp(10).toFloat()
+                setColor(rgb or 0xff000000.toInt())
+            }
+            setOnClickListener { activity.safe(action) }
+        }, LinearLayout.LayoutParams(-2, activity.dp(48)).apply { marginEnd = activity.dp(6) })
+    }
+
+    private fun showCandidate(r: StudyReview, value: StudyEvaluation, candidate: StudyCandidate) {
+        val moves = value.result.optJSONArray("moveInfos")
+        val move = if (moves == null) null else (0 until moves.length()).asSequence().mapNotNull(moves::optJSONObject)
+            .firstOrNull { it.optString("move").equals(candidate.coordinate, true) }
+        val pv = move?.optJSONArray("pv")
+        val message = buildList {
+            if (candidate.detail.isNotBlank()) add(candidate.detail)
+            move?.optDouble("scoreLead")?.takeIf { it.isFinite() }?.let { add(scoreLeadText(it)) }
+            if (pv != null) add((0 until pv.length()).joinToString(" → ") { pv.getString(it) })
+        }.joinToString("\n\n")
+        val dialog = AlertDialog.Builder(activity).setTitle("${value.engine} · ${candidate.coordinate}")
+            .setMessage(message.ifBlank { "Candidate ${candidate.rank}" }).setNegativeButton("Close", null)
+        if (candidate.point != null && r.physical) dialog.setPositiveButton("Guide this move") { _, _ ->
+            r.pickedCandidate = candidate.point
+            redraw(r)
+        }
+        dialog.show()
+    }
+
+    private fun reviewNavigation(panel: LinearLayout, s: TrainingService, r: StudyReview) {
+        activity.row(panel).also { bar ->
+            activity.rowButton(bar, "‹ Previous") { r.node.parent?.let { navigate(r, it) } }.isEnabled = r.node.parent != null
+            activity.rowButton(bar, if (r.mode == ReviewMode.GUESS && !r.hint) "Hint" else "Next ›") {
+                if (r.mode == ReviewMode.GUESS && !r.hint) { r.hint = true; redraw(r) }
+                else r.next?.let { navigate(r, it) }
+            }.isEnabled = r.next != null
+            if (r.mode != ReviewMode.BROWSE) {
+                activity.rowButton(bar, "Pass") { play(r, null) }.isEnabled = !r.inputLocked
+            }
+        }
+        moveSlider(panel, r)
+        activity.row(panel).also { bar ->
+            ReviewMode.entries.forEach { mode ->
+                activity.rowButton(bar, mode.label, selected = r.mode == mode) {
+                    r.mode = mode
+                    if (mode == ReviewMode.BROWSE) r.routing(false)
+                    r.hint = false
+                    s.reviewBoard(r) { physicalMove(it) }
+                    redraw(r)
+                }
+            }
+        }
+    }
+
+    private fun moveSlider(panel: LinearLayout, r: StudyReview) {
+        val line = r.timeline()
+        val first = if (r.game.move(r.game.root) == null) 0 else 1
+        val current = r.position.count - first
+        fun moveLabel(move: Int) = "Move ${move + first} / ${line.lastIndex + first}"
+        val label = activity.text(moveLabel(current), panel).apply {
+            textSize = 13f
+            setTextColor(activity.palette.muted)
+        }
+        val slider = SeekBar(activity).apply {
+            max = line.lastIndex
+            progress = current
+            isEnabled = max > 0
+            contentDescription = "Review move slider"
+            progressTintList = android.content.res.ColorStateList.valueOf(activity.palette.jade)
+            thumbTintList = progressTintList
+        }
+        panel.addView(slider, LinearLayout.LayoutParams(-1, activity.dp(48)))
+        fun select(number: Int) {
+            if (number == current) return
+            slider.progress = current
+            activity.safe { navigate(r, line[number]) }
+        }
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            private var dragging = false
+            override fun onStartTrackingTouch(bar: SeekBar) { dragging = true }
+            override fun onStopTrackingTouch(bar: SeekBar) { dragging = false; select(bar.progress) }
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                label.text = moveLabel(progress)
+                if (fromUser && !dragging) select(progress)
+            }
+        })
+    }
+
+    private fun matchControls(panel: LinearLayout, r: StudyReview, match: Takeover) {
+        activity.row(panel).also { bar ->
+            activity.rowButton(bar, "Undo") {
+                analyzer?.close()
+                r.undoAiPlay(match.side, match.origin)
+                evals.keys.retainAll(r.game.root.flow().toSet())
+                aiTurn(r)
+            }.isEnabled = r.canUndoAiPlay(match.side, match.origin)
+            activity.rowButton(bar, "Pass") { play(r, null) }.isEnabled = !r.inputLocked && r.position.next == match.side
+            activity.rowButton(bar, "End game", dangerous = true) { finishTakeover(r, discard = false) }
+        }
+    }
+
+    private fun finishTakeover(r: StudyReview, discard: Boolean) {
+        val match = takeover ?: return
+        analyzer?.close()
+        takeover = null
+        if (discard) r.discardAiPlay(match.origin)
+        r.inputLocked = false
+        jobMessage = ""
+        evals.keys.retainAll(r.game.root.flow().toSet())
+        redraw(r)
+        loadJoseki(r)
+    }
+
+    private fun variationTree(panel: LinearLayout, r: StudyReview) {
+        val layout = variationLayout(r.game.root, r.node, r.mode == ReviewMode.GUESS && !r.hint)
+        if (!layout.hasVariation) return
+        heading("Variation tree", panel)
+        val select: ((StudyNode) -> Unit)? = if (takeover == null) {
+            { node -> activity.safe { navigate(r, node) } }
+        } else null
+        panel.addView(StudyVariationTree(activity, r, layout, select))
+        if (r.hasDrafts && takeover == null) activity.text("Unsaved variations · choose Save or Discard when you leave Review", panel).textSize = 13f
+    }
+
+    private fun reviewDetails(panel: LinearLayout, r: StudyReview) {
+        if (analyzer?.busy == true || fullReview != null) activity.button("Cancel analysis", panel) { cancelAnalysis(r) }
+        if (r.showAI) availableAnalysis(r).forEach { evaluation(panel, it) }
+        if (evals.isNotEmpty()) activity.button("Save generated analysis", panel) { saveAnalysis(r) }
+    }
+
+    private fun availableAnalysis(r: StudyReview) =
+        (listOfNotNull(evals[r.node]) + recordedAnalysis(r.game, r.node)).distinctBy { it.engine to it.result.toString() }
+
+    private fun boardSettings(s: TrainingService, r: StudyReview) {
+        val actions = listOf(if (r.physical) "Touchscreen only" else "Synchronize physical board",
+            "Color-sensing board", "Occupancy-only sensors")
+        choose("Board synchronization", actions) {
+            when (it) {
+                0 -> {
+                    r.routing(!r.physical)
+                    if (r.physical && r.mode == ReviewMode.BROWSE) r.mode = ReviewMode.GUIDED
+                }
+                1 -> r.routing(true, false)
+                2 -> r.routing(true, true)
+            }
+            s.reviewBoard(r) { physicalMove(it) }
+            redraw(r)
+        }
+    }
+
+    fun refresh(s: TrainingService) {
+        val r = review ?: return
+        val boardView = board ?: return
+        val match = takeover
+        if (match?.settingUp == true && (!r.physical || !s.hardware.active || r.physicalReady)) {
+            match.settingUp = false
+            activity.safe { aiTurn(r) }
+            return
+        }
+        val observed = if (r.physical) r.observed else null
+        boardView.physical = if (r.occupancy) null else observed?.let { grid ->
+            IntArray(r.position.board.size) { grid[BoardPosition.fullPoint(it, r.game.size)] }
+        }
+        boardView.invalidate()
+        val instructions = when {
+            r.physical && s.hardware.active && r.correctionText.isNotBlank() -> r.correctionText.lineSequence().first()
+            r.physical && s.hardware.active && r.physicalMessage.startsWith("Occupancy matches") -> r.physicalMessage
+            jobMessage.isNotBlank() -> jobMessage
+            josekiBusy -> "Loading Josekipedia continuations…"
+            r.feedback.isNotBlank() -> r.feedback
+            r.physical && !s.hardware.active -> "Board unavailable · use touchscreen"
+            r.physical -> r.physicalMessage.ifBlank { "Waiting for board sensors" }
+            else -> ""
+        }
+        guidance?.apply {
+            if (text.toString() != instructions) text = instructions
+            visibility = if (instructions.isBlank()) View.GONE else View.VISIBLE
+        }
+        verify?.visibility = if (r.physical && r.occupancy && r.physicalMessage.startsWith("Occupancy matches")) View.VISIBLE else View.GONE
+        showCorrections?.visibility = if (r.correctionText.lineSequence().count() > 1) View.VISIBLE else View.GONE
+    }
+
+    private fun physicalMove(point: Int) {
+        val r = review ?: return
+        if (activity.page != "Review" || r.mode == ReviewMode.BROWSE) return
+        activity.safe { play(r, point) }
+    }
+
+    private fun play(r: StudyReview, point: Int?) {
+        if (r.mode == ReviewMode.BROWSE) { notify("Choose Guided or Guess to play a move."); return }
+        check(!r.inputLocked) { "Wait for the current position to finish loading or analyzing" }
+        val aiTurn = takeover
+        if (aiTurn != null) check(r.position.next == aiTurn.side) { "Wait for the engine’s move" }
+        val before = if (r.showAI) evals[r.node] ?: recordedAnalysis(r.game, r.node).firstOrNull() else null
+        val candidate = before?.result?.optJSONArray("moveInfos")?.let { moves ->
+            (0 until moves.length()).map { moves.getJSONObject(it) }
+                .firstOrNull { it.optString("move").equals(r.game.coordinate(point), true) }
+        }
+        r.play(point, aiTurn != null)
+        if (candidate != null) {
+            val text = candidate.optDouble("winrate").takeIf { it in 0.0..1.0 }?.let { " · Black %.1f%%".format(it * 100) }.orEmpty()
+            r.feedback += " · ${before!!.engine}$text"
+        }
+        redraw(r)
+        loadJoseki(r)
+        if (aiTurn != null) aiTurn(r)
+    }
+
+    private fun navigate(r: StudyReview, node: StudyNode) {
+        if (r.node === node) return
+        r.go(node)
+        r.inputLocked = false
+        josekiToken++
+        josekiBusy = false
+        if (analyzer?.busy != true) jobMessage = ""
+        redraw(r)
+        loadJoseki(r)
+    }
+
+    private fun comment(r: StudyReview, forward: Boolean) {
+        fun commented(node: StudyNode) = node[NOTE].isNotBlank() || node["GC"].isNotBlank() ||
+            node["C"].isNotBlank() && !(r.game.elf && elfStats(node) != null)
+        val destination = if (forward) generateSequence(r.next) { it.children.firstOrNull() }.firstOrNull(::commented)
+            else generateSequence(r.node.parent) { it.parent }.firstOrNull(::commented)
+        if (destination == null) notify("No more comments in this direction") else navigate(r, destination)
+    }
+
+    private fun branches(r: StudyReview) {
+        val children = r.children.toList()
+        choose("Continuations", children.mapIndexed { i, node ->
+            val move = r.game.move(node)
+            listOf(if (move == null) "Setup / annotation" else r.game.coordinate(move.point),
+                if (node[PERSONAL].isNotEmpty()) "Personal"
+                else if (r.entry.source == LibrarySource.JOSEKIPEDIA) "Josekipedia"
+                else if (i == 0) "Original" else "Variation",
+                josekiClass(node).orEmpty(), if (node["C"].isNotBlank()) "Explanation" else "")
+                .filter { it.isNotBlank() }.joinToString(" · ")
+        }) { navigate(r, children[it]) }
+    }
+
+    private fun resolve(r: StudyReview, save: Boolean) {
+        if (takeover != null) { cancelAnalysis(r); takeover = null }
+        if (save) persistAnalysis(r, evals.filterKeys(r::isDraft))
+        r.resolve(save)
+        r.inputLocked = false
+        evals.keys.retainAll(r.game.root.flow().toSet())
+        redraw(r)
+    }
+
+    private fun withSavedOrDiscarded(r: StudyReview, action: () -> Unit) {
+        if (!r.hasDrafts) { action(); return }
+        AlertDialog.Builder(activity).setTitle("Save review variations?")
+            .setNeutralButton("Keep editing", null)
+            .setNegativeButton("Discard") { _, _ -> activity.safe { resolve(r, false); action() } }
+            .setPositiveButton("Save") { _, _ -> activity.safe { resolve(r, true); action() } }.show()
+    }
+
+    fun leave(action: () -> Unit) {
+        val r = review
+        if (r == null) { action(); return }
+        withSavedOrDiscarded(r) {
+            analyzer?.close()
+            takeover = null
+            fullReview = null
+            josekiToken++
+            josekiBusy = false
+            review = null
+            service?.reviewBoard(null)
+            if (entry?.id == r.entry.id) entry = r.entry.copy(game = r.game)
+            action()
+        }
+    }
+
+    fun close() {
+        analyzer?.close()
+        service?.reviewBoard(null)
+        io.shutdownNow()
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    private fun evaluation(panel: LinearLayout, value: StudyEvaluation) {
+        heading(value.engine, panel)
+        val summary = value.text().substringAfter('\n', "")
+        if (summary.isNotEmpty()) activity.text(summary, panel)
+        value.result.optString("recordedText").takeIf { it.isNotBlank() }?.let { activity.text(it, panel) }
+    }
+
+    private fun analysisActions(r: StudyReview) {
+        choose("AI analysis", listOf("Analyze this position", "Review the main line", "Kifubara hosted SGF review")) {
+            when (it) {
+                0 -> selectEngine("Analyze this position") { provider -> requestPosition(r, provider) }
+                1 -> selectEngine("Review the main line") { provider -> requestFull(r, provider) }
+                else -> hostedReview(r)
+            }
+        }
+    }
+
+    private fun hostedReview(r: StudyReview) {
+        AlertDialog.Builder(activity).setTitle("Send SGF to Kifubara?")
+            .setMessage("The saved game, including its comments and variations, will be uploaded and opened in your browser.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Send SGF") { _, _ -> activity.safe {
+                val sgf = r.savedSgf()
+                jobMessage = "Uploading SGF to Kifubara…"
+                redraw(r)
+                background({ sources.hostedReview(sgf, r.entry.source) }) { result ->
+                    if (review !== r) return@background
+                    result.onSuccess { url ->
+                        jobMessage = "Hosted review ready"
+                        activity.safe { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    }.onFailure { jobMessage = it.message ?: "Kifubara upload failed" }
+                    redraw(r)
+                }
+            } }.show()
+    }
+
+    private fun selectEngine(title: String, action: (StudyEngine) -> Unit) {
+        val providers = listOf(engine) + StudyEngine.entries.filter { it != engine }
+        choose(title, providers.map { it.label }) { index ->
+            val provider = providers[index]
+            engine = provider
+            action(provider)
+        }
+    }
+
+    private fun requestPosition(r: StudyReview, provider: StudyEngine) {
+        val position = r.node
+        val query = r.game.query(r.position, service?.visits ?: 64)
+        check(analyzer?.busy != true) { "Cancel or wait for the active analysis" }
+        jobMessage = "Analyzing move ${r.position.count} · ${provider.label}"
+        analyzer?.analyze(provider, query) { result ->
+            if (review !== r) return@analyze
+            result.onSuccess {
+                if (position in r.game.root.flow()) evals[position] = it
+                r.showAI = true
+                jobMessage = ""
+            }.onFailure { jobMessage = it.message ?: "Position analysis failed" }
+            redraw(r)
+        }
+        redraw(r)
+    }
+
+    private fun requestFull(r: StudyReview, provider: StudyEngine) {
+        check(analyzer?.busy != true) { "Cancel or wait for the active analysis" }
+        val main = r.game.main().takeWhile { it[PERSONAL].isEmpty() }.filter { it === r.game.root || r.game.move(it) != null ||
+            listOf("AB", "AW", "AE", "PL").any(it.properties::containsKey) }.toList()
+        require(main.isNotEmpty())
+        fullReview = main
+        var complete = 0
+        fun step() {
+            if (review !== r || fullReview !== main) return
+            if (complete == main.size) {
+                fullReview = null
+                jobMessage = "Full review complete · $complete positions"
+                redraw(r)
+                return
+            }
+            val node = main[complete]
+            val query = runCatching { r.game.query(r.game.position(node), service?.visits ?: 64) }.getOrElse {
+                fullReview = null
+                jobMessage = "Stopped after $complete/${main.size} positions · ${it.message.orEmpty()}"
+                redraw(r)
+                return
+            }
+            jobMessage = "${provider.label} · $complete/${main.size} positions reviewed"
+            analyzer?.analyze(provider, query) { result ->
+                if (fullReview !== main || review !== r) return@analyze
+                result.onSuccess {
+                    evals[node] = it
+                    complete++
+                    r.showAI = true
+                    handler.post { step() }
+                }.onFailure {
+                    fullReview = null
+                    jobMessage = "Stopped after $complete/${main.size} positions · ${it.message.orEmpty()}"
+                    redraw(r)
+                }
+            }
+            redraw(r)
+        }
+        step()
+    }
+
+    private fun cancelAnalysis(r: StudyReview) {
+        analyzer?.close()
+        fullReview = null
+        if (takeover != null) { takeover = null; r.inputLocked = false }
+        jobMessage = "Analysis cancelled"
+        redraw(r)
+    }
+
+    private fun persistAnalysis(r: StudyReview, values: Map<StudyNode, StudyEvaluation>) {
+        val before = values.keys.associateWith { it.properties[EVALUATION] }
+        try {
+            for ((node, value) in values) {
+                val json = value.result.toString()
+                if (json !in node.values(EVALUATION)) node.append(EVALUATION, json)
+            }
+            if (values.keys.any { !r.isDraft(it) }) r.persistTree()
+        } catch (error: Exception) {
+            for ((node, old) in before) if (old == null) node.properties.remove(EVALUATION) else node.properties[EVALUATION] = old
+            throw error
+        }
+    }
+
+    private fun saveAnalysis(r: StudyReview) {
+        persistAnalysis(r, evals)
+        jobMessage = if (evals.keys.any(r::isDraft))
+            "Analysis in the temporary line will be kept when you save the variation."
+            else "Analysis saved to this game"
+        redraw(r)
+    }
+
+    private fun takeoverSettings(s: TrainingService, r: StudyReview) {
+        check(analyzer?.busy != true) { "Cancel or wait for the active analysis" }
+        check(!josekiBusy) { "Wait for the current study position to load" }
+        choose("Play as", listOf("Black", "White")) { side ->
+            selectEngine("Opponent engine") { provider ->
+                if (provider != StudyEngine.LOCAL) beginTakeover(r, Takeover(side + 1, provider, r.node))
+                else s.reviewLocalCapabilities { result ->
+                    if (review !== r) return@reviewLocalCapabilities
+                    result.onSuccess { caps ->
+                        if (!caps.optBoolean("local")) { notify("Start the companion with Local KataGo."); return@onSuccess }
+                        val options = if (caps.optBoolean("human_model")) listOf("Full strength", "Human SL rank") else listOf("Full strength")
+                        choose("KataGo strength", options) { strength ->
+                            if (strength == 0) beginTakeover(r, Takeover(side + 1, provider, r.node))
+                            else {
+                                val fields = activity.column()
+                                val rank = activity.field("Human SL rank · 20k–9d", fields, value = "7k")
+                                activity.form("Human SL rank", fields) {
+                                    val value = rank.text.toString().trim().lowercase()
+                                    rankNumber(value)
+                                    beginTakeover(r, Takeover(side + 1, provider, r.node, value))
+                                }
+                            }
+                        }
+                    }.onFailure(::failure)
+                }
+            }
+        }
+    }
+
+    private fun beginTakeover(r: StudyReview, game: Takeover) {
+        r.game.query(r.position, 1)
+        if (r.mode == ReviewMode.BROWSE) r.mode = ReviewMode.GUIDED
+        takeover = game
+        service?.reviewBoard(r) { physicalMove(it) }
+        r.inputLocked = true
+        jobMessage = "Match the board to the selected position"
+        redraw(r)
+    }
+
+    private fun aiTurn(r: StudyReview) {
+        val game = takeover ?: return
+        val twoPasses = r.aiGameOver(game.origin)
+        if (twoPasses || r.position.next == game.side) {
+            r.inputLocked = twoPasses
+            jobMessage = if (twoPasses) "Both players passed. End the game to return to Review." else "Your turn"
+            redraw(r)
+            return
+        }
+        val origin = r.node
+        val size = r.game.size
+        val query = r.game.query(r.position, if (game.rank == null) 400 else 64)
+        if (game.rank != null) query.put("humanRank", game.rank)
+        r.inputLocked = true
+        jobMessage = "${game.engine.label} is choosing a move…"
+        analyzer?.analyze(game.engine, query) { outcome ->
+            if (review !== r || takeover !== game || origin !== r.node) return@analyze
+            val result = outcome.mapCatching { analysis ->
+                val candidates = if (game.rank == null) {
+                    val moves = analysis.result.optJSONArray("moveInfos") ?: error("Engine supplied no candidates")
+                    (0 until moves.length()).map { moves.getJSONObject(it).getString("move") }
+                } else {
+                    val policy = analysis.result.optJSONArray("humanPolicy") ?: error("The engine did not return Human SL policy")
+                    require(policy.length() == size * size + 1) { "Invalid Human SL policy" }
+                    (0 until policy.length()).mapNotNull { index ->
+                        val weight = policy.optDouble(index)
+                        if (!weight.isFinite() || weight <= 0) null else {
+                            val coordinate = if (index == size * size) "pass" else r.game.coordinate((size - 1 - index / size) * size + index % size)
+                            coordinate to (-kotlin.math.ln(1 - kotlin.random.Random.nextDouble()) / weight)
+                        }
+                    }.sortedBy { it.second }.map { it.first }
+                }
+                val chosen = candidates.firstOrNull { coordinate ->
+                    runCatching { r.game.legal(r.position, GoMove(r.position.next, r.game.coordinate(coordinate))) }.isSuccess
+                } ?: error("Engine supplied no legal move")
+                evals[origin] = analysis
+                r.play(r.game.coordinate(chosen), forceVariation = true)
+                chosen
+            }
+            result.onSuccess {
+                r.inputLocked = false
+                jobMessage = "${game.engine.label} played $it"
+                val ended = r.aiGameOver(game.origin)
+                if (ended) { jobMessage += "\nBoth players passed. End the game to return to Review."; r.inputLocked = true }
+            }.onFailure {
+                takeover = null
+                r.inputLocked = false
+                jobMessage = it.message ?: "Engine move failed"
+            }
+            redraw(r)
+        }
+        redraw(r)
+    }
+}

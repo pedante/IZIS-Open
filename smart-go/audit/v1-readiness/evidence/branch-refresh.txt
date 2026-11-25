@@ -1,0 +1,2 @@
+persisted SGF: (;CA[UTF-8]FF[4]SZ[9]GN[V1 branch identity fixture]PB[Audit Black]PW[Audit White](;B[aa]IZISAI[{"engine":"KataGo","rootInfo":{"winrate":0.91}}])(;B[ii]IZISNOTE[BranchAudit]))
+refreshed synthetic source SGF: (;FF[4]SZ[9]GN[V1 branch identity fixture]PB[Audit Black]PW[Audit White](;B[aa])(;B[ii];W[ee]))

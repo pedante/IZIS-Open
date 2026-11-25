@@ -5,12 +5,25 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from izis_katrain.launch import configure, create_app
 runtime = Path(tempfile.mkdtemp(prefix='service-proof-', dir=ROOT / 'runtime'))
-configure(runtime, ROOT / 'runtime/katago/squashfs-root/AppRun', 9, 8)
+elf = os.environ.get("IZIS_ELF_TEST_FILE")
+human_model = os.environ.get("IZIS_TEST_HUMAN_MODEL")
+if elf:
+    (runtime / "analysis.cfg").write_text(
+        "numAnalysisThreads=1\nnumSearchThreads=1\nnnMaxBatchSize=2\nnnCacheSizePowerOfTwo=12\n")
+configure(runtime, ROOT / "runtime/katago/squashfs-root/AppRun", 9, 8,
+          human_model=human_model)
+test_model = os.environ.get("IZIS_TEST_KATAGO_MODEL")
+if test_model:
+    cfg = runtime / "config.json"
+    settings = json.loads(cfg.read_text())
+    settings["engine"]["model"] = str(Path(test_model).resolve())
+    cfg.write_text(json.dumps(settings))
 os.environ['KIVY_AUDIO'] = 'dummy'
 from kivy.clock import Clock
 from katrain.core.game import Move
 from katrain.core.constants import PLAYER_HUMAN
-app = create_app('127.0.0.1', 5000, 9, runtime, control_port=18767)
+control_port = int(os.environ.get('IZIS_TEST_CONTROL_PORT', 18767))
+app = create_app('127.0.0.1', 5000, 9, runtime, control_port=control_port)
 checks, errors = [], []
 
 def exercise():
@@ -23,7 +36,7 @@ def exercise():
             nonlocal state
             command = dict(op=op, id=uuid.uuid4().hex, client='service-proof', game_id=state.get('game_id'),
                 revision=state.get('revision'), controller_epoch=state.get('controller_epoch')) | fields
-            req = urllib.request.Request('https://127.0.0.1:18767/v1/control', json.dumps(command).encode(),
+            req = urllib.request.Request(f'https://127.0.0.1:{control_port}/v1/control', json.dumps(command).encode(),
                 {'Authorization': 'Bearer ' + pairing['token'], 'Content-Type': 'application/json'})
             with urllib.request.urlopen(req, context=context, timeout=15) as response: result = json.load(response)
             if 'revision' in result: state = result
@@ -39,6 +52,52 @@ def exercise():
                 call('observe', physical=grid(stones), stream=stream, sequence=sequence)
         def passed(label):
             checks.append(label); print('PASS:', label, flush=True)
+        if elf:
+            from katrain.core.game import KaTrainSGF
+            root = KaTrainSGF.parse_sgf(Path(elf).read_text())
+            original = call("status")["game_id"], state["depth"]
+            assert call("study_capabilities")["local"]
+            moves = []
+            position = root
+            count = 0
+            while position is not None:
+                moves.extend([move.player, move.gtp()] for move in position.moves)
+                query = dict(boardXSize=19, boardYSize=19, rules="japanese", komi=0,
+                             initialPlayer="B", initialStones=[], moves=moves, maxVisits=2)
+                job = str(uuid.uuid4())
+                assert call("study_analyze", job=job, query=query)["pending"]
+                end = time.monotonic() + 40
+                while time.monotonic() < end:
+                    reply = call("study_poll", job=job)
+                    if not reply.get("pending"):
+                        break
+                    time.sleep(.06)
+                assert "result" in reply, (count, reply)
+                result = reply["result"]
+                assert result["rootInfo"]["visits"] and len(result["ownership"]) == 361 and len(result["policy"]) == 362
+                assert isinstance(result.get("moveInfos"), list)
+                count += 1
+                position = position.children[0] if position.children else None
+                if count % 50 == 0:
+                    print(f"ELF review: {count} positions", flush=True)
+            assert count > 200 and (call("status")["game_id"], state["depth"]) == original
+            passed(f"Full ELF game on the new paired study endpoint: {count} KataGo positions, main game unchanged")
+            job = str(uuid.uuid4())
+            assert call("study_analyze", job=job, query=query)["pending"]
+            assert call("study_cancel", job=job)["cancelled"]
+            passed("Study analysis cancellation")
+            if call("study_capabilities")["human_model"]:
+                job = str(uuid.uuid4())
+                ranked_query = dict(query, moves=moves[:30], maxVisits=8, humanRank="7k")
+                assert call("study_analyze", job=job, query=ranked_query)["pending"]
+                end = time.monotonic() + 40
+                while time.monotonic() < end:
+                    answer = call("study_poll", job=job)
+                    if not answer.get("pending"):
+                        break
+                    time.sleep(.25)
+                assert len(answer["result"]["humanPolicy"]) == 362
+                passed("Local Human SL returned human policy for a 7k continuation from ELF move 30")
         call('acquire'); assert not state['active']
         call('new', size=9, color='B', mode='normal', difficulty='ai:default', rules='chinese', komi=6.5,
              smartgo=dict(program='katrain', strength='rank', rank='10k', threshold=None),
@@ -98,7 +157,7 @@ def exercise():
             import subprocess
             adb = ['/opt/android-sdk/platform-tools/adb', '-s', 'emulator-5580']
             assert subprocess.check_output(adb + ['shell', 'getprop', 'ro.kernel.qemu'], text=True).strip() == '1'
-            config = dict(host='10.0.2.2', port=18767, **pairing)
+            config = dict(host='10.0.2.2', port=control_port, **pairing)
             fixture_file = runtime / 'desktop-proof.json'
             fixture_file.write_text(json.dumps(config)); fixture_file.chmod(0o600)
             subprocess.run(adb + ['push', str(fixture_file), '/data/local/tmp/smartgo-proof.json'], check=True, capture_output=True)

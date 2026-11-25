@@ -19,6 +19,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -41,7 +42,8 @@ class MainActivity : AppCompatActivity() {
     private var service: TrainingService? = null
     private var visible = false
     private var bound = false
-    private var page = "Home"
+    internal var page = "Home"
+        private set
     private val playerPanels = mutableListOf<LinearLayout>()
     private val moveButtons = mutableListOf<Button>()
     private val analysisTabs = mutableMapOf<String, Button>()
@@ -53,7 +55,7 @@ class MainActivity : AppCompatActivity() {
     private var retryAnalysis: Button? = null
     private var resultButton: Button? = null
     private var analysisPoint: Int? = null
-    private lateinit var body: LinearLayout
+    internal lateinit var body: LinearLayout
     private var statusView: TextView? = null
     private val connectionSummaries = mutableListOf<Pair<TextView, ProfileStatus>>()
     private var detailsView: TextView? = null
@@ -61,7 +63,7 @@ class MainActivity : AppCompatActivity() {
     private var keepMove: Button? = null
     private var boardView: GoBoardView? = null
     private var exportSgf: String? = null
-    private var libraryVersion = ""
+    private val studyUi by lazy { StudyUi(this) }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             service = (binder as TrainingService.LocalBinder).service
@@ -75,9 +77,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("lightMode", false)) setTheme(R.style.Theme_IZISBridge_Light)
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = handleBack()
+        })
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        page = savedInstanceState?.getString("page") ?: "Home"
+        page = savedInstanceState?.getString("page")?.takeUnless { it in setOf("Game details", "Review") } ?: "Home"
         exportSgf = savedInstanceState?.getString("export")
+        studyUi.restoreImport(savedInstanceState)
         val intent = Intent(this, TrainingService::class.java)
         ContextCompat.startForegroundService(this, intent)
         bound = bindService(intent, connection, Context.BIND_AUTO_CREATE)
@@ -85,27 +91,30 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState); outState.putString("page", page); outState.putString("export", exportSgf)
+        studyUi.saveImport(outState)
     }
-    private fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
-    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-    private fun text(value: String, parent: LinearLayout = body): TextView = TextView(this).apply {
+    internal fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
+    internal fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+    internal fun text(value: String, parent: LinearLayout = body): TextView = TextView(this).apply {
         text = value; textSize = 16f; setTextColor(palette.text); setPadding(0, dp(6), 0, dp(6)); parent.addView(this)
     }
-    private fun button(label: String, parent: LinearLayout = body, action: () -> Unit) = Button(this).apply {
+    internal fun button(label: String, parent: LinearLayout = body, action: () -> Unit) = Button(this).apply {
         text = label; style(this); setOnClickListener { safe(action) }
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
     }
-    private fun safe(action: () -> Unit) {
+    internal fun safe(action: () -> Unit) {
         try { action() } catch (e: Exception) {
             AlertDialog.Builder(this).setTitle("Izis").setMessage(e.message?.take(240) ?: "Action unavailable").setPositiveButton("OK", null).show()
         }
     }
     private val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
-    private val palette by lazy { SmartPalette(!uiPrefs.getBoolean("lightMode", false)) }
-    private fun go(pageName: String) { page = pageName; build() }
+    internal val palette by lazy { SmartPalette(!uiPrefs.getBoolean("lightMode", false)) }
+    internal fun go(pageName: String) { page = pageName; build() }
     private fun parentPage() = when (page) {
         "Configure connections", "Connection details" -> "Connections"
         "Analysis", "Result" -> "Match"
+        "Game details", "Library sources", "Historical Sources" -> "Library"
+        "Review" -> if (studyUi.review?.entry?.source == LibrarySource.JOSEKIPEDIA) "Study" else "Game details"
         else -> "Home"
     }
 
@@ -132,15 +141,15 @@ class MainActivity : AppCompatActivity() {
         control.setPadding(dp(4), 0, dp(4), 0)
     }
 
-    private fun space(parent: LinearLayout, height: Int) = parent.addView(View(this), LinearLayout.LayoutParams(1, dp(height)))
+    internal fun space(parent: LinearLayout, height: Int) = parent.addView(View(this), LinearLayout.LayoutParams(1, dp(height)))
 
-    private fun row(parent: LinearLayout = body) = LinearLayout(this).apply {
+    internal fun row(parent: LinearLayout = body) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         parent.addView(this, LinearLayout.LayoutParams(-1, -2))
     }
 
-    private fun rowButton(row: LinearLayout, name: String, weight: Float = 1f, size: Float = 14f,
+    internal fun rowButton(row: LinearLayout, name: String, weight: Float = 1f, size: Float = 14f,
         selected: Boolean = false, dangerous: Boolean = false, click: () -> Unit): Button = Button(this).apply {
         text = name
         textSize = size
@@ -149,6 +158,25 @@ class MainActivity : AppCompatActivity() {
             if (row.childCount > 0) marginStart = dp(6)
         })
         setOnClickListener { safe(click) }
+    }
+
+    internal fun menuButton(bar: LinearLayout, description: String, click: (View) -> Unit): Button {
+        val more = Button(this).apply {
+            text = "⋮"; textSize = 22f; contentDescription = description; style(this)
+            setOnClickListener(click)
+        }
+        bar.addView(more, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
+        return more
+    }
+
+    internal fun toolbarButton(bar: LinearLayout, label: String, width: Int = 104, selected: Boolean = false,
+                               action: () -> Unit): Button {
+        val button = Button(this).apply {
+            text = label; textSize = 13f; style(this, selected = selected)
+            setOnClickListener { safe(action) }
+        }
+        bar.addView(button, LinearLayout.LayoutParams(dp(width), dp(48)))
+        return button
     }
 
     private fun title(parent: LinearLayout, value: String, back: (() -> Unit)? = null): LinearLayout {
@@ -181,25 +209,22 @@ class MainActivity : AppCompatActivity() {
         connectionSummaries.clear()
         val s = service
         s?.analysisScreen(page == "Analysis")
-        val heading = when (page) { "Home" -> ""; "Result" -> "Game result"; else -> page }
+        val heading = when (page) { "Home" -> ""; "Result" -> "Game result"; "Review" -> studyUi.screenTitle; else -> page }
         if (heading.isNotEmpty()) {
             val bar = title(root, heading, if (page == "Match") null else {
-                { go(parentPage()) }
+                { backPage() }
             })
+            if (page == "Review" && s != null) studyUi.addMenu(bar, s)
             if (page == "Match" && s != null) {
-                val analysis = Button(this).apply {
-                    text = "▥  Analysis"; textSize = 13f; style(this, selected = true)
-                    setOnClickListener {
-                        go("Analysis")
-                        if (s.visualization == null && !s.showWinrate) s.selectVisualization(BoardAnalysis.BEST)
-                    }
+                toolbarButton(bar, "▥  Analysis", selected = true) {
+                    go("Analysis")
+                    if (s.visualization == null && !s.showWinrate) s.selectVisualization(BoardAnalysis.BEST)
                 }
-                bar.addView(analysis, LinearLayout.LayoutParams(dp(97), dp(48)))
                 val more = Button(this).apply {
                     text = "⋮"; textSize = 22f; contentDescription = "Game menu"; style(this)
                     setOnClickListener { view ->
                         PopupMenu(this@MainActivity, view).apply {
-                            listOf("Home", "New Game", "Games", "Settings", "Connections").forEach { menu.add(it) }
+                            listOf("Home", "New Game", "Library", "Study", "Settings", "Connections").forEach { menu.add(it) }
                             if (screenPosition(s) != null) menu.add("Close game")
                             if (!s.automaticMoves) menu.add("Confirm move")
                             if (!s.finishedGame && !s.review && screenPosition(s)?.rules == GameRules.JAPANESE) {
@@ -243,7 +268,7 @@ class MainActivity : AppCompatActivity() {
             "Connections" -> connections(s)
             "Configure connections" -> configureConnections(s)
             "Connection details" -> connectionDetails(s)
-            "Games" -> library(s)
+            "Library", "Games", "Game details", "Library sources", "Historical Sources", "Study", "Review" -> studyUi.render(s)
             "Result" -> result(s)
             else -> match(s)
         }
@@ -252,7 +277,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun home(s: TrainingService) {
         body.gravity = Gravity.CENTER_HORIZONTAL
-        space(body, 77)
+        space(body, 45)
         val illustration = GoBoardView(this).apply {
             size = 9
             expected = IntArray(81).also { stones ->
@@ -285,10 +310,13 @@ class MainActivity : AppCompatActivity() {
             rowButton(links, "⚙  Settings") { go("Settings") }
             rowButton(links, "Connections") { go("Connections") }
         }
-        button("Saved games") { go("Games") }
+        row().also {
+            rowButton(it, "Library") { go("Library") }
+            rowButton(it, "Study") { go("Study") }
+        }
     }
 
-    private fun showNotice(s: TrainingService) {
+    internal fun showNotice(s: TrainingService) {
         Toast.makeText(this, s.notice.ifBlank { "Action unavailable" }, Toast.LENGTH_LONG).show()
     }
     private fun settings(s: TrainingService) {
@@ -302,7 +330,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         button("Connections") { go("Connections") }
-        button("Saved games") { go("Games") }
+        row().also {
+            rowButton(it, "Library") { go("Library") }
+            rowButton(it, "Study") { go("Study") }
+        }
         button("Physical board help") { help() }
         body.addView(CheckBox(this).apply { text = "Submit stable human moves automatically"; isChecked = s.automaticMoves; setOnCheckedChangeListener { _, value -> s.setAutomaticMoves(value) } })
         button("Confirm physical move") { s.confirmPhysicalMove() }
@@ -493,7 +524,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun field(label: String, parent: LinearLayout, secret: Boolean = false, value: String = ""): EditText {
+    internal fun field(label: String, parent: LinearLayout, secret: Boolean = false, value: String = ""): EditText {
         text(label, parent)
         return EditText(this).apply {
             setSingleLine(true); setText(value); minHeight = dp(48)
@@ -502,7 +533,7 @@ class MainActivity : AppCompatActivity() {
             isSaveEnabled = !secret; parent.addView(this)
         }
     }
-    private fun form(title: String, fields: LinearLayout, submit: () -> Unit) {
+    internal fun form(title: String, fields: LinearLayout, submit: () -> Unit) {
         val dialog = AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(fields) })
             .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
         dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { safe { submit(); dialog.dismiss(); refresh() } } }
@@ -559,18 +590,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun match(s: TrainingService) {
         if (page == "Match") {
-            val players = row()
-            repeat(2) { index ->
-                val panel = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(8), dp(10), dp(8))
-                    childrenLabels(this, 3)
-                }
-                players.addView(panel, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    if (index == 1) marginStart = dp(8)
-                })
-                playerPanels.add(panel)
-            }
+            playerPanels.addAll(gamePlayerPanels())
         } else {
             val tabs = row()
             for (name in listOf("Best", "Policy", "Quality", "Ownership", "Winrate")) {
@@ -585,20 +605,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        space(body, 10)
-        boardView = GoBoardView(this).apply {
-            if (page == "Analysis") onPoint = { point -> analysisPoint = point; refresh() }
-        }
-        val boardDp = minOf(resources.configuration.screenWidthDp - 28,
-            resources.configuration.screenHeightDp - 230).coerceAtLeast(160)
-        body.addView(boardView, LinearLayout.LayoutParams(-1, dp(boardDp)))
-        space(body, 10)
+        boardView = gameBoard().apply { if (page == "Analysis") onPoint = { point -> analysisPoint = point; refresh() } }
         if (page == "Match") {
-            statusView = text("").apply {
-                textSize = 14f; setTextColor(palette.warning); background = shape(palette.warningSurface)
-                setPadding(dp(12), dp(8), dp(12), dp(8)); minHeight = dp(40)
-                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            }
+            statusView = gameStatus()
             teachingAlert = text("").apply { textSize = 14f; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
             keepMove = button("Keep my move") { s.keepTeachingMove() }
             space(body, 10)
@@ -658,15 +667,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun childrenLabels(panel: LinearLayout, count: Int) {
-        repeat(count) { i ->
-            panel.addView(TextView(this).apply {
-                textSize = listOf(13f, 17f, 12f)[i]
-                if (i != 2) setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(if (i == 1) palette.text else palette.muted)
-                setPadding(0, dp(1), 0, dp(1))
-            })
+    internal fun gameBoard(): GoBoardView {
+        space(body, 10)
+        val board = GoBoardView(this)
+        val boardDp = minOf(resources.configuration.screenWidthDp - 28,
+            resources.configuration.screenHeightDp - 230).coerceAtLeast(160)
+        body.addView(board, LinearLayout.LayoutParams(-1, dp(boardDp)))
+        space(body, 10)
+        return board
+    }
+
+    internal fun gameStatus() = text("").apply {
+        textSize = 14f; setTextColor(palette.warning); background = shape(palette.warningSurface)
+        setPadding(dp(12), dp(8), dp(12), dp(8)); minHeight = dp(40)
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+
+    internal fun gamePlayerPanels(): List<LinearLayout> {
+        val players = row()
+        return List(2) { index ->
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(8), dp(10), dp(8))
+                listOf(13f, 17f, 12f).forEachIndexed { i, size ->
+                    addView(TextView(this@MainActivity).apply {
+                        textSize = size
+                        if (i != 2) setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                        setTextColor(if (i == 1) palette.text else palette.muted)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(0, dp(1), 0, dp(1))
+                    })
+                }
+                players.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index == 1) marginStart = dp(8)
+                })
+            }
         }
+    }
+
+    internal fun updatePlayerPanel(panel: LinearLayout, color: Int, active: Boolean, label: String, details: String) {
+        panel.background = shape(if (active) palette.jadeSurface else palette.surface, if (active) palette.jade else palette.border)
+        (panel.getChildAt(0) as TextView).apply {
+            text = if (color == 1) "●  Black" else "○  White"
+            setTextColor(if (active) palette.jade else palette.muted)
+        }
+        (panel.getChildAt(1) as TextView).text = label
+        (panel.getChildAt(2) as TextView).text = details
     }
     private fun resign(s: TrainingService) {
         val dialog = AlertDialog.Builder(this).setTitle("Resign this game?")
@@ -1018,53 +1065,14 @@ class MainActivity : AppCompatActivity() {
         row().also {
             rowButton(it, "Review game") {
                 val id = if (s.remoteGame) s.game?.id else s.desktop?.optString("game_id")
-                val record = s.store.all().firstOrNull { it.optString("id") == id } ?: error("Saved record unavailable")
-                s.resumeSaved(record, reviewing = true) { ok -> if (ok) go("Analysis") else showNotice(s) }
+                val record = s.library.all().firstOrNull { it.legacy?.optString("id") == id } ?: error("Saved record unavailable")
+                studyUi.openDetails(record)
+                studyUi.openReview(s, record)
             }
             rowButton(it, "New game") { newGame(s) }
         }
     }
-    private fun library(s: TrainingService) {
-        if (s.profile == "desktop") button("Refresh desktop library") { s.desktopCommand("library") }
-        val games = s.store.all()
-        libraryVersion = games.joinToString { "${it.optString("id")}:${it.optLong("saved_at")}" }
-        if (games.isEmpty()) text("No saved games yet")
-        for (record in games.sortedByDescending { s.store.favorite(it) }) {
-            val result = if (record.isNull("result")) "Unfinished" else record.optString("result", "Unfinished")
-            val size = record.optInt("size")
-            val title = s.store.title(record).ifBlank { "$size×$size game" }
-            val favorite = s.store.favorite(record)
-            row().also { entry ->
-                rowButton(entry, "$title\n$result · ${timestamp(record.optLong("saved_at"))}", 5f, 13f) {
-                    val actions = mutableListOf("Review", "Rename", "Export SGF")
-                    if (record.isNull("result")) actions.add(0, "Continue")
-                    if (!s.isOpen(record)) actions.add("Delete")
-                    AlertDialog.Builder(this).setTitle(title).setItems(actions.toTypedArray()) { _, choice -> safe {
-                        when (val action = actions[choice]) {
-                            "Export SGF" -> export(record.getString("sgf"))
-                            "Rename" -> {
-                                val formFields = column()
-                                val name = field("Game name", formFields, value = s.store.title(record))
-                                form("Rename game", formFields) { s.store.rename(record, name.text.toString()); build() }
-                            }
-                            "Delete" -> AlertDialog.Builder(this).setTitle("Delete saved game?")
-                                .setMessage(title).setNegativeButton("Cancel", null)
-                                .setPositiveButton("Delete") { _, _ -> safe {
-                                    s.deleteSaved(record) { ok -> if (ok) build() else showNotice(s) }
-                                } }.show()
-                            else -> s.resumeSaved(record, action == "Review") { ok ->
-                                if (ok) go(if (action == "Review") "Analysis" else "Match") else showNotice(s)
-                            }
-                        }
-                    } }.show()
-                }
-                rowButton(entry, if (favorite) "★" else "☆", size = 22f, selected = favorite) {
-                    s.store.favorite(record, !favorite); build()
-                }.contentDescription = if (favorite) "Remove $title from favorites" else "Add $title to favorites"
-            }
-        }
-    }
-    private fun export(sgf: String) {
+    internal fun export(sgf: String) {
         exportSgf = sgf
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("application/x-go-sgf").putExtra(Intent.EXTRA_TITLE, "izis-game.sgf"), 10)
@@ -1072,6 +1080,7 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Platform document picker supports API 25")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 60 && resultCode == RESULT_OK) data?.data?.let(studyUi::importDocument)
         if (requestCode == 10 && resultCode == RESULT_OK) safe {
             val uri = data?.data ?: error("No destination"); val sgf = exportSgf ?: error("Export content unavailable")
             contentResolver.openOutputStream(uri, "wt")?.use { it.write(sgf.toByteArray(Charsets.UTF_8)) } ?: error("Cannot write destination")
@@ -1081,9 +1090,11 @@ class MainActivity : AppCompatActivity() {
     private fun timestamp(ms: Long) = if (ms <= 0) "Never" else DateFormat.getDateTimeInstance().format(Date(ms))
     private fun refresh() {
         val s = service ?: return
-        if (page == "Games" && s.store.all().joinToString { "${it.optString("id")}:${it.optLong("saved_at")}" } != libraryVersion) {
-            build(); return
+        if (page == "Review") {
+            studyUi.refresh(s)
+            return
         }
+        if (page in setOf("Study", "Library", "Games", "Library sources", "Historical Sources", "Game details")) return
         if (page == "Connections") {
             for ((view, status) in connectionSummaries) {
                 val state = status.state
@@ -1134,14 +1145,8 @@ class MainActivity : AppCompatActivity() {
             playerPanels.forEachIndexed { index, panel ->
                 val color = index + 1
                 val active = !s.finishedGame && !s.twoPasses && next == (if (color == 1) "B" else "W")
-                panel.background = shape(if (active) palette.jadeSurface else palette.surface, if (active) palette.jade else palette.border)
-                (panel.getChildAt(0) as TextView).apply {
-                    text = if (color == 1) "●  Black" else "○  White"
-                    setTextColor(if (active) palette.jade else palette.muted)
-                }
-                (panel.getChildAt(1) as TextView).text = if (color == screen.human) "You" else screen.opponent
-                (panel.getChildAt(2) as TextView).text = "${screen.captures[color]} captures" +
-                    if (color == 2) "  ·  Komi ${formatPoints(screen.komi)}" else ""
+                updatePlayerPanel(panel, color, active, if (color == screen.human) "You" else screen.opponent,
+                    "${screen.captures[color]} captures" + if (color == 2) "  ·  Komi ${formatPoints(screen.komi)}" else "")
             }
             val status = when {
                 s.storageError -> s.notice.ifBlank { "Free storage, then retry saving." }
@@ -1310,18 +1315,22 @@ class MainActivity : AppCompatActivity() {
         bar.visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
     }
     override fun onStart() { super.onStart(); visible = true; service?.visibility(true) }
+    private fun backPage() {
+        val destination = parentPage()
+        if (page == "Review") studyUi.leave { go(destination) }
+        else go(destination)
+    }
     override fun onStop() {
         setupDialog?.dismiss()
         visible = false; service?.visibility(false); super.onStop()
     }
-    @Deprecated("API 25 board navigation")
-    override fun onBackPressed() {
+    private fun handleBack() {
         when (page) {
             "Home" -> Unit
-            else -> { go(parentPage()); return }
+            else -> { backPage(); return }
         }
         AlertDialog.Builder(this).setTitle("Exit Smart Go and release the board?")
             .setNegativeButton("Stay", null).setPositiveButton("Exit") { _, _ -> finish() }.show()
     }
-    override fun onDestroy() { service?.changed = null; if (isFinishing) startService(Intent(this, TrainingService::class.java).setAction("stop")); if (bound) unbindService(connection); super.onDestroy() }
+    override fun onDestroy() { studyUi.close(); service?.changed = null; if (isFinishing) startService(Intent(this, TrainingService::class.java).setAction("stop")); if (bound) unbindService(connection); super.onDestroy() }
 }

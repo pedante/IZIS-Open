@@ -2,6 +2,10 @@ package cn.izis.izisbridge;
 
 /** Pure full-grid decoding; never crops away an unauthorized outside stone. */
 final class BoardPosition {
+    static boolean isCompactSnapshot(String frame) {
+        return frame.matches("~SDA(?:[012]{81}|[012]{169}|[012]{225})#");
+    }
+
     static int[] decode(String frame) {
         if (frame == null || !frame.matches("~SDA[012]{361}#")) throw new IllegalArgumentException("Invalid full snapshot");
         int[] board = new int[361];

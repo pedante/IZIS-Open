@@ -1,0 +1,222 @@
+package cn.izis.izisbridge
+
+import android.content.Context
+import android.util.AtomicFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+internal enum class LibrarySource(val label: String) {
+    IZIS("IZIS Board"), SGF("SGF import"), OGS("OGS"), FOX("Fox Weiqi"), HISTORICAL("Historical"),
+    CWI("CWI"), ELF("ELF OpenGo"), KIFUBARA("Kifubara"), GOGOD("GoGoD"), JOSEKIPEDIA("Josekipedia");
+
+    val historical get() = this in listOf(HISTORICAL, CWI, ELF, KIFUBARA, GOGOD)
+}
+
+internal val newestLibraryGamesFirst = compareByDescending<LibraryGame> { it.date }
+    .thenByDescending { it.legacy?.optLong("saved_at") ?: 0L }
+
+internal data class LibraryGame(
+    val id: String,
+    val source: LibrarySource,
+    val metadata: JSONObject,
+    val game: StudyGame?,
+    val legacy: JSONObject? = null,
+    val overlay: JSONObject = JSONObject(),
+    private val indexedOffline: Boolean = false,
+) {
+    val indexed get() = id.startsWith("hist-") || id.startsWith("cwi-")
+    val offline get() = indexedOffline || overlay.has("sgf") || (!indexed && source != LibrarySource.OGS && game != null)
+    val identity get() = metadata.optString("identity").ifBlank {
+        if (source.historical) game?.let { runCatching { historicalIdentity(it) }.getOrNull() }.orEmpty() else ""
+    }
+    val sourceLabel get() = if (source == LibrarySource.HISTORICAL && game?.elf == true) "ELF OpenGo" else source.label
+    fun meta(key: String) = game?.root?.get(key)?.takeIf { it.isNotBlank() } ?: metadata.optString(key)
+    val title get() = overlay.optString("title").ifBlank {
+        meta("GN").ifBlank { listOf(meta("PB"), meta("PW")).filter { it.isNotBlank() }.joinToString(" vs ").ifBlank { "Go game" } }
+    }
+    val size get() = game?.size ?: metadata.optInt("size")
+    val date get() = meta("DT").ifBlank {
+        val saved = legacy?.optLong("saved_at") ?: 0
+        if (saved > 0) SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(saved)) else ""
+    }
+    val favorite get() = overlay.optBoolean("favorite")
+    val mine get() = overlay.optBoolean("mine", source in listOf(LibrarySource.IZIS, LibrarySource.OGS))
+    val comments by lazy { game?.root?.flow()?.any {
+        it["C"].isNotBlank() && !(game.elf && elfStats(it) != null) || it["GC"].isNotBlank() || it[NOTE].isNotBlank()
+    } ?: metadata.optBoolean("comments") }
+    val analysis by lazy { game?.let { study ->
+        val main = study.main().takeWhile { it[PERSONAL].isEmpty() }.filter { it === study.root || study.move(it) != null }.toList()
+        when {
+            main.isNotEmpty() && main.all { hasRecordedAnalysis(study, it) } -> "Complete AI"
+            study.root.flow().any { hasRecordedAnalysis(study, it) } -> "Partial AI"
+            else -> ""
+        }
+    } ?: metadata.optString("analysis") }
+
+    fun matches(query: String): Boolean = query.isBlank() ||
+        (sequenceOf(title, date, sourceLabel, metadata.optString("participants"), metadata.optString("attribution")) +
+            sequenceOf("PB", "PW", "EV", "GN", "SO", "AN", "GC", "PC", "RE").map(::meta) +
+            (game?.root?.flow()?.flatMap { sequenceOf(it["C"], it["GC"], it["N"], it[NOTE]) } ?: emptySequence()))
+            .any { it.contains(query.trim(), ignoreCase = true) }
+}
+
+internal class StudyLibrary(context: Context, private val old: GameStore) {
+    val historical = HistoricalIndex(context)
+    private val directory = File(context.filesDir, "study-library").apply { mkdirs() }
+    private val prefs = context.getSharedPreferences("study_sources", Context.MODE_PRIVATE)
+    private val ogs = AtomicFile(File(directory, "ogs.json"))
+    var ogsPlayer: String
+        get() = prefs.getString("ogsPlayer", "").orEmpty()
+        set(value) { check(prefs.edit().putString("ogsPlayer", value).commit()) }
+
+    private fun file(id: String): AtomicFile {
+        require(id.matches(Regex("(?:izis-(?:desktop|cloud)-[0-9a-f]{32}|(?:sgf|hist|cwi)-[0-9a-f]{64}|ogs-[0-9]+|josekipedia)")))
+        return AtomicFile(File(directory, "$id.json"))
+    }
+    private fun read(file: AtomicFile) = try { JSONObject(file.readFully().toString(Charsets.UTF_8)) }
+        catch (_: java.io.FileNotFoundException) { JSONObject() }
+
+    private fun write(file: AtomicFile, value: JSONObject) {
+        val out = file.startWrite()
+        try { out.write(value.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(out) }
+        catch (failure: Exception) { file.failWrite(out); throw failure }
+    }
+
+    private val parsed = object : LinkedHashMap<String, Pair<String, StudyGame?>>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, StudyGame?>>?) = size > 32
+    }
+    @Synchronized private fun parse(id: String, sgf: String): StudyGame? {
+        if (sgf.isEmpty()) return null
+        parsed[id]?.takeIf { it.first == sgf }?.let { return it.second }
+        val game = runCatching { StudyGame(readSgf(sgf).single()) }.getOrNull()
+        parsed[id] = sgf to game
+        return game
+    }
+
+    fun all(): List<LibraryGame> {
+        val local = old.all().map { record ->
+            val id = "izis-${record.getString("profile")}-${record.getString("id")}"
+            val properties = read(file(id))
+            val game = parse(id, properties.optString("sgf", record.optString("sgf")))
+            val history = readWinrateHistory(record.optJSONObject("winrate_history"))
+            if (game != null && history.isNotEmpty()) {
+                var move = 0
+                for (node in game.main()) {
+                    if (game.move(node) != null) move++
+                    val winrate = history[move] ?: continue
+                    if (!hasRecordedAnalysis(game, node)) node.append(EVALUATION, JSONObject()
+                        .put("engine", if (record.optString("provider") == "kifubara") "Kifubara KataGo" else "KataGo")
+                        .put("rootInfo", JSONObject().put("winrate", winrate)).toString())
+                }
+            }
+            if (!properties.has("title")) properties.put("title", old.title(record))
+            if (!properties.has("favorite")) properties.put("favorite", old.favorite(record))
+            LibraryGame(id, LibrarySource.IZIS, record, game, record, properties)
+        }
+        val online = read(ogs).optJSONArray("rows") ?: JSONArray()
+        val remote = (0 until online.length()).associate { i ->
+            val row = online.getJSONObject(i)
+            "ogs-${row.getLong("id")}" to row
+        }
+        val saved = directory.list().orEmpty().map { it.removeSuffix(".bak") }
+            .filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }
+            .filter { it.startsWith("sgf-") || it.startsWith("ogs-") }.toSet()
+        return local + (saved + remote.keys).mapNotNull { id ->
+            val overlay = read(file(id))
+            val metadata = remote[id] ?: overlay.optJSONObject("metadata") ?: return@mapNotNull null
+            val game = parse(id, overlay.optString("sgf"))
+            val source = if (id.startsWith("ogs-")) LibrarySource.OGS else LibrarySource.valueOf(overlay.getString("source"))
+            LibraryGame(id, source, metadata, game, overlay = overlay)
+        }
+    }
+
+    fun import(bytes: ByteArray, source: LibrarySource, mine: Boolean, attribution: String = ""): Int {
+        val trees = readSgf(bytes).map(::StudyGame)
+        if (source.historical && source != LibrarySource.HISTORICAL) {
+            for (tree in trees) tree.root.flow().forEach { tree.move(it) }
+            return trees.count { historical.put(source, it, attribution) }
+        }
+        for (tree in trees) {
+            val id = "sgf-${fingerprint(tree.root.sgf())}"
+            val sgf = tree.root.sgf()
+            val destination = file(id)
+            val existing = read(destination)
+            if (!existing.has("sgf")) write(destination, JSONObject().put("sgf", sgf).put("source", source.name)
+                .put("mine", mine).put("metadata", JSONObject().put("SO", attribution)))
+            else if (mine && !existing.optBoolean("mine")) write(destination, existing.put("mine", true))
+        }
+        return trees.size
+    }
+
+    fun indexed(filter: HistoricalFilter, offset: Int) = historical.query(filter, offset).map {
+        it.copy(overlay = read(file(it.id)))
+    }
+
+    fun materialized(entry: LibraryGame): LibraryGame? {
+        val sgf = entry.overlay.optString("sgf").ifEmpty { historical.content(entry.id) ?: return null }
+        return entry.copy(game = requireNotNull(parse(entry.id, sgf)) { "The saved SGF could not be opened" })
+    }
+
+    fun learn(entry: LibraryGame, game: StudyGame): LibraryGame {
+        val info = historicalMetadata(game, entry.metadata)
+        historical.update(entry, entry.overlay, info)
+        return entry.copy(metadata = info, game = game)
+    }
+
+    fun online(rows: JSONArray, player: String) { write(ogs, JSONObject().put("player", player).put("rows", rows)) }
+    fun onlineRows(player: String): JSONArray {
+        val index = read(ogs)
+        return if (index.optString("player") == player) index.optJSONArray("rows") ?: JSONArray() else JSONArray()
+    }
+
+    fun study(): LibraryGame {
+        val overlay = read(file("josekipedia"))
+        val root = parse("josekipedia", overlay.optString("sgf")) ?: StudyGame(StudyNode().apply {
+            this["GM"] = "1"; this["FF"] = "4"; this["SZ"] = "19"; this["GN"] = "Josekipedia"
+            this["SO"] = "https://www.josekipedia.com/"; this[JOSEKI] = "1"
+        })
+        return LibraryGame("josekipedia", LibrarySource.JOSEKIPEDIA, JSONObject(), root, overlay = overlay)
+    }
+
+    fun update(entry: LibraryGame, key: String, value: Any) {
+        val data = read(file(entry.id)).put(key, value)
+        if (entry.id.startsWith("cwi-") && key in listOf("favorite", "title", "mine", "keep", "sgf")) {
+            if (key in listOf("title", "mine", "sgf")) data.put("personal", true)
+            if (data.optBoolean("personal") || data.optBoolean("favorite") || data.optBoolean("keep")) {
+                if (!data.has("sgf") && historical.content(entry.id) == null)
+                    data.put("sgf", requireNotNull(entry.game) { "Open the game first" }.root.sgf())
+            } else data.remove("sgf")
+        }
+        val info = if (entry.indexed && key == "sgf") {
+            historicalMetadata(requireNotNull(parse(entry.id, value as String)), entry.metadata)
+        } else entry.metadata
+        data.put("metadata", info)
+        if (entry.source == LibrarySource.OGS && key in listOf("favorite", "title", "mine")) {
+            data.put("sgf", requireNotNull(entry.game) { "Open the OGS game first to keep an offline copy" }.root.sgf())
+        }
+        write(file(entry.id), data)
+        entry.overlay.put(key, value)
+        if (data.has("sgf")) entry.overlay.put("sgf", data.getString("sgf")) else entry.overlay.remove("sgf")
+        if (entry.indexed && key != "position") historical.update(entry, data, info)
+        if (entry.legacy != null) when (key) {
+            "title" -> old.rename(entry.legacy, value as String)
+            "favorite" -> old.favorite(entry.legacy, value as Boolean)
+        }
+    }
+
+    fun saveTree(entry: LibraryGame, root: StudyNode, exclude: StudyNode?) {
+        update(entry, "sgf", root.sgf(exclude))
+    }
+
+    fun saveTree(entry: LibraryGame, root: StudyNode, excluded: Set<StudyNode>) {
+        update(entry, "sgf", root.sgf(excluded))
+    }
+}
+
+internal fun savedPath(entry: LibraryGame): List<Int> = entry.overlay.optJSONArray("position")?.let { path ->
+    (0 until path.length()).map { path.getInt(it) }
+}.orEmpty()
