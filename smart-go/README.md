@@ -90,6 +90,6 @@ xvfb-run -a .venv/bin/python -u tests/service_virtual_proof.py
 
 ## Physical acceptance
 
-See the [0.6.0 validation report](VALIDATION-0.6.md) for build, emulator, provider and regression evidence.
+See the [0.7.0 correction report](audit/v0.7-corrections/IMPLEMENTATION.md) for the release APK, validation and data recovery decisions. The [0.6.0 validation report](VALIDATION-0.6.md) records the earlier baseline.
 
-Follow the [Smart Go 0.6 physical acceptance checklist](PHYSICAL-ACCEPTANCE-0.6.md) on the IZIS board. Use the [0.5 checklist](PHYSICAL-ACCEPTANCE-0.5.md) for existing match and pairing regression checks.
+Follow the [Smart Go 0.7 physical acceptance procedure](audit/v0.7-corrections/PHYSICAL_ACCEPTANCE.md) on the IZIS board. Use the [0.5 checklist](PHYSICAL-ACCEPTANCE-0.5.md) for existing match and pairing regression checks.

@@ -47,11 +47,6 @@ class ServiceLifecycleTest {
             try { binder!!.transact(100, data, reply, 0); reply.readException(); return List(3) { reply.readInt() - baseline[it] } }
             finally { data.recycle(); reply.recycle() }
         }
-        fun last(): String {
-            val data = Parcel.obtain(); val reply = Parcel.obtain()
-            try { binder!!.transact(103, data, reply, 0); reply.readException(); reply.readInt(); return reply.readString()!! }
-            finally { data.recycle(); reply.recycle() }
-        }
         fun lights(): List<Pair<Long, String>> {
             val data = Parcel.obtain(); val reply = Parcel.obtain()
             try {
@@ -106,7 +101,7 @@ class ServiceLifecycleTest {
             val trace = traceFile.readText().substringAfterLast("cleanup requested")
             assertTrue(trace.indexOf("dispatch ~RGC#") in 0 until trace.indexOf("ack=~ALC#"))
             assertTrue(trace.indexOf("ack=~ALC#") < trace.indexOf("unbind requested clean=true"))
-            assertEquals("~RGC#", last())
+            assertEquals("~RGC#", lights().last().second)
             assertEquals(0, stats()[2])
             instrumentation.runOnMainSync { hardware.start(19) }
             waitFor { board.get()?.size == 361 && stats()[0] == 2 }

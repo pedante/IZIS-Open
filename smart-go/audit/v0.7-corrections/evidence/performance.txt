@@ -1,0 +1,10 @@
+Catalog: API 25, 480 × 854, 160 dpi, 30,190 total rows. Added 30,000 synthetic metadata-only rows.
+The same Historical page, search term 29999, keyboard dismissal, query clear and five swipes were used.
+0.6: 277 frames; 244 janky (88.09%); p50 23 ms, p95 46 ms, p99 101 ms.
+0.7: 202 frames; 32 janky (15.84%); p50 9 ms, p95 17 ms, p99 30 ms.
+Both returned AuditCatalog 29999 and scrolled past the same first 25 entries.
+0.7 catalog memory observation: 55,510 KiB PSS and 273 Android views.
+Review cursor: same disposable Android image, record and instrumentation probe, 201 transitions.
+0.6: 1,800 ms; record 100,090 → 100,105 bytes, cursor sidecar absent.
+0.7: 404 ms; record 100,090 bytes throughout, 97-byte cursor sidecar.
+The probe verified the original 0.7 record bytes and mtime were unchanged and the cursor reopened at the last position.
