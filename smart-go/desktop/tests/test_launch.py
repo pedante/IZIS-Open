@@ -68,3 +68,13 @@ def test_default_human_model_install_is_verified_cached_and_loaded(tmp_path, mon
     assert configured["engine"]["humanlike_model"] == str(model)
     default = json.loads((launch.ROOT / "vendor/katrain/katrain/config.json").read_text())
     assert configured["engine"]["model"] == default["engine"]["model"]
+
+
+def test_optional_rank_download_failure_keeps_standard_available(tmp_path, monkeypatch):
+    from izis_katrain import human_model
+    from izis_katrain.launch import optional_human_model
+
+    def unavailable(_directory):
+        raise ValueError("Offline")
+    monkeypatch.setattr(human_model, "install", unavailable)
+    assert optional_human_model(tmp_path) is None

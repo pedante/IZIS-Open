@@ -9,6 +9,16 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def optional_human_model(directory):
+    from .human_model import install
+    try:
+        return install(directory)
+    except ValueError:
+        print("Ranked KataGo unavailable. Standard KataGo can still play. Restart online to install the ranked model.",
+              file=sys.stderr)
+        return None
+
+
 def configure(runtime, katago, size, visits, backend="local", remote_url=None, human_model=None):
     if backend not in ("local", "remote"):
         raise ValueError("Unsupported engine backend")
@@ -316,8 +326,7 @@ def main():
     try:
         human_model = args.human_model
         if args.engine == "local" and human_model is None:
-            from .human_model import install
-            human_model = install(ROOT / "runtime" / "katago")
+            human_model = optional_human_model(ROOT / "runtime" / "katago")
         runtime = configure(profile, args.katago, args.size, args.visits,
                             backend="local" if args.engine == "local" else "remote", remote_url=url, human_model=human_model)
         if args.engine == "read19":

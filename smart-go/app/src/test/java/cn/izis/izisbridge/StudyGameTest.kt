@@ -7,6 +7,21 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class StudyGameTest {
+    @Test fun recordedReplacementAndMarkupAreIndependentOfLiveLegality() {
+        val game = StudyGame(readSgf("(;SZ[9];B[aa]TR[aa]LB[ii:A\\:B]SQ[bb:bc]AR[cc:gg];W[aa])").single())
+        val black = game.root.children.single()
+        val white = black.children.single()
+        val corner = requireNotNull(game.point("aa"))
+        assertTrue(runCatching { game.legal(game.position(black), GoMove(2, corner)) }.isFailure)
+        assertEquals(2, game.position(white).board[corner])
+        assertEquals(0, game.query(game.position(white), 8).getJSONArray("moves").length())
+        val marks = game.markup(black)
+        assertEquals(SgfMark(corner, "TR"), marks.first { it.kind == "TR" })
+        assertEquals("A:B", marks.single { it.kind == "LB" }.text)
+        assertEquals(2, marks.count { it.kind == "SQ" })
+        assertEquals(game.point("gg"), marks.single { it.kind == "AR" }.end)
+    }
+
     @Test fun preservesNodeEvaluationsWithoutDisplayingLegacyDepthOnlyValues() {
         val game = StudyGame(readSgf("""(;SZ[9](;B[aa]IZISAI[{"engine":"KataGo","rootInfo":{"winrate":0.91}}])(;B[ii]IZISAI[{"engine":"KaTrain","rootInfo":{"winrate":0.91},"settings":{"maxVisits":8}}]))""").single())
         assertTrue(recordedAnalysis(game, game.root.children.first()).isEmpty())
@@ -110,6 +125,11 @@ class StudyGameTest {
         assertTrue(main.size > 200)
         assertEquals("ELF OpenGo", recordedAnalysis(game, main[1]).first().engine)
         assertTrue(recordedAnalysis(game, main[1]).first().result.getJSONArray("moveInfos").length() > 1)
+        val candidates = recordedAnalysis(game, main[2]).first().result.getJSONArray("moveInfos")
+        assertEquals("D4", candidates.getJSONObject(0).getString("move"))
+        assertTrue(candidates.getJSONObject(0).getBoolean("recommended"))
+        assertTrue((0 until candidates.length()).map(candidates::getJSONObject)
+            .any { it.getString("move") == "Q3" && it.getBoolean("played") })
         for (node in main) {
             val position = game.position(node)
             assertEquals(position.next, if (position.moves.isEmpty()) position.initialPlayer else 3 - position.moves.last().color)

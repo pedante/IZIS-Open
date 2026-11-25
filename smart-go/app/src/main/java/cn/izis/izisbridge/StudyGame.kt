@@ -5,6 +5,8 @@ import org.json.JSONObject
 import java.nio.charset.Charset
 import java.security.MessageDigest
 
+internal data class SgfMark(val point: Int, val kind: String, val text: String = "", val end: Int? = null)
+
 internal const val NOTE = "IZISNOTE"
 internal const val EVALUATION = "IZISAI"
 internal const val PERSONAL = "IZISVAR"
@@ -193,6 +195,26 @@ internal class StudyGame(val root: StudyNode) {
         this[if (move.color == 1) "B" else "W"] = move.point?.let { "${'a' + it % size}${'a' + size - 1 - it / size}" }.orEmpty()
         this[PERSONAL] = "1"
     }
+    fun markup(node: StudyNode): List<SgfMark> = buildList {
+        fun intersection(value: String) = runCatching { point(value) }.getOrNull()
+        for (kind in listOf("CR", "MA", "SQ", "TR", "SL", "DD", "LB", "LN", "AR", "TB", "TW")) {
+            for (value in node.values(kind)) {
+                val from = intersection(value.substringBefore(':')) ?: continue
+                val tail = value.substringAfter(':', "")
+                when (kind) {
+                    "LB" -> if (tail.isNotBlank()) add(SgfMark(from, kind, text = tail))
+                    "LN", "AR" -> intersection(tail)?.let { add(SgfMark(from, kind, end = it)) }
+                    else -> {
+                        val to = intersection(tail) ?: from
+                        for (y in minOf(from / this@StudyGame.size, to / this@StudyGame.size)..maxOf(from / this@StudyGame.size, to / this@StudyGame.size))
+                            for (x in minOf(from % this@StudyGame.size, to % this@StudyGame.size)..maxOf(from % this@StudyGame.size, to % this@StudyGame.size))
+                                add(SgfMark(y * this@StudyGame.size + x, kind))
+                    }
+                }
+            }
+        }
+    }
+
     private fun setup(node: StudyNode, board: IntArray): Boolean {
         var edited = false
         for ((key, color) in listOf("AE" to 0, "AB" to 1, "AW" to 2)) for (value in node.values(key)) {
@@ -233,7 +255,8 @@ internal class StudyGame(val root: StudyNode) {
                 moves.clear()
             }
             if (move != null) {
-                val after = recordedBoard(board, move, step)
+                val replaced = move.point?.let { board[it] != 0 } ?: false
+                val after = recordedBoard(board, move)
                 if (after !== board) {
                     for (point in board.indices) {
                         val color = board[point]
@@ -244,17 +267,21 @@ internal class StudyGame(val root: StudyNode) {
                 history.add(board)
                 next = 3 - move.color
                 sideHistory.add(next)
-                moves.add(move)
+                if (move.point != null && (replaced || after[move.point] != move.color)) {
+                    // A normal engine query cannot replay a forced replacement or suicide under every ruleset.
+                    initial = after
+                    initialPlayer = next
+                    moves.clear()
+                } else moves.add(move)
                 count++
             }
         }
         return StudyPosition(board, next, count, history, sideHistory, initial, initialPlayer, moves, captures)
     }
 
-    private fun recordedBoard(board: IntArray, move: GoMove, node: StudyNode): IntArray {
+    private fun recordedBoard(board: IntArray, move: GoMove): IntArray {
         if (move.point == null) return board
-        val forced = "KO" in node.properties
-        val base = if (forced) board.copyOf().apply { this[move.point] = 0 } else board
+        val base = if (board[move.point] != 0) board.copyOf().apply { this[move.point] = 0 } else board
         return boardAfterMove(size, base, move.point, move.color, allowSuicide = true)
     }
     fun legal(position: StudyPosition, move: GoMove): IntArray {

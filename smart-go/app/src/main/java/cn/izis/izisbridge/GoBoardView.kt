@@ -16,6 +16,7 @@ class GoBoardView(context: Context) : View(context) {
     var physical: IntArray? = null
     var analysisMarks: List<AnalysisMark> = emptyList()
     internal var dots: List<BoardDot> = emptyList()
+    internal var sgfMarks: List<SgfMark> = emptyList()
     var marked: Set<Int> = emptySet()
     var neutral: Set<Int> = emptySet()
     var captures: Set<Int> = emptySet()
@@ -156,7 +157,59 @@ class GoBoardView(context: Context) : View(context) {
                 }
             }
         }
+        drawSgfMarks(canvas)
         canvas.restore()
+    }
+
+    private fun drawSgfMarks(canvas: Canvas) {
+        val r = step * .25f
+        for (mark in sgfMarks) {
+            val x = x(mark.point); val y = y(mark.point)
+            val onBlack = (physical?.getOrNull(mark.point) ?: expected.getOrNull(mark.point)) == 1
+            paint.color = if (onBlack) Color.WHITE else Color.BLACK
+            paint.strokeWidth = maxOf(1.5f, step * .07f)
+            paint.style = Paint.Style.STROKE
+            when (mark.kind) {
+                "TR" -> {
+                    val triangle = android.graphics.Path().apply {
+                        moveTo(x, y - r); lineTo(x - r, y + r); lineTo(x + r, y + r); close()
+                    }
+                    canvas.drawPath(triangle, paint)
+                }
+                "CR" -> canvas.drawCircle(x, y, r, paint)
+                "MA" -> {
+                    canvas.drawLine(x - r, y - r, x + r, y + r, paint)
+                    canvas.drawLine(x - r, y + r, x + r, y - r, paint)
+                }
+                "SQ", "SL", "TB", "TW", "DD" -> {
+                    if (mark.kind != "SQ") paint.style = Paint.Style.FILL
+                    if (mark.kind == "TB") paint.color = Color.BLACK
+                    if (mark.kind == "TW") paint.color = Color.WHITE
+                    if (mark.kind == "DD") paint.color = 0x708a7258
+                    canvas.drawRect(x - r, y - r, x + r, y + r, paint)
+                }
+                "LB" -> {
+                    paint.style = Paint.Style.FILL
+                    paint.textSize = min(step * .58f, 22f)
+                    paint.textAlign = Paint.Align.CENTER
+                    paint.typeface = Typeface.DEFAULT_BOLD
+                    canvas.drawText(mark.text, x, y - (paint.ascent() + paint.descent()) / 2, paint)
+                }
+                "LN", "AR" -> {
+                    val end = mark.end ?: continue
+                    val toX = x(end); val toY = y(end)
+                    canvas.drawLine(x, y, toX, toY, paint)
+                    if (mark.kind == "AR" && end != mark.point) {
+                        val angle = kotlin.math.atan2(toY - y, toX - x)
+                        for (offset in listOf(-.5f, .5f)) {
+                            canvas.drawLine(toX, toY, toX - r * kotlin.math.cos(angle + offset),
+                                toY - r * kotlin.math.sin(angle + offset), paint)
+                        }
+                    }
+                }
+            }
+        }
+        paint.style = Paint.Style.FILL
     }
 
     private fun ring(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, width: Float) {

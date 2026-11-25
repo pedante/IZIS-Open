@@ -17,6 +17,7 @@ internal fun analysisSettings(query: JSONObject) = JSONObject().apply {
 internal data class StudyEvaluation(val engine: String, val result: JSONObject) {
     fun text(): String = buildList {
         add(engine)
+        if (engine == "ELF OpenGo") add("Analysis komi · 7.5")
         result.optString("model").takeIf { it.isNotBlank() }?.let { add("Model · $it") }
         val root = result.optJSONObject("rootInfo")
         root?.optDouble("winrate")?.takeIf { it in 0.0..1.0 }?.let { add("Black %.1f%% · White %.1f%%".format(it * 100, (1 - it) * 100)) }
@@ -42,7 +43,12 @@ internal fun studyCandidates(game: StudyGame, position: StudyPosition, layer: Bo
     val side = if (position.next == 1) "B" else "W"
     return searchedMoves(result.optJSONArray("moveInfos"), game.size, side, position.board).distinctBy { it.point }
         .take(4).mapIndexed { index, move ->
-            val detail = move.winrate?.let { "%.1f%%".format((if (position.next == 1) it else 1 - it) * 100) }.orEmpty()
+            val percentage = move.winrate?.let { "%.1f%%".format((if (position.next == 1) it else 1 - it) * 100) }.orEmpty()
+            val elf = (0 until (result.optJSONArray("moveInfos")?.length() ?: 0))
+                .firstNotNullOfOrNull { result.getJSONArray("moveInfos").optJSONObject(it)?.takeIf { it.optString("move") == move.gtp } }
+            val detail = listOf(percentage,
+                "ELF recommendation".takeIf { elf?.optBoolean("recommended") == true }.orEmpty(),
+                "Played".takeIf { elf?.optBoolean("played") == true }.orEmpty()).filter(String::isNotEmpty).joinToString(" · ")
             StudyCandidate(move.point, game.coordinate(move.point), index + 1, detail,
                 if (index == 0) 0x176342 else 0x254f77, if (index == 0) 0x000800 else 0x000008)
         }
@@ -79,14 +85,14 @@ internal fun recordedAnalysis(game: StudyGame, node: StudyNode): List<StudyEvalu
     if (game.elf) {
         val stats = elfStats(node)
         val candidates = org.json.JSONArray()
-        node.children.forEachIndexed { order, child ->
+        val played = node.children.firstOrNull()
+        node.children.sortedByDescending { it["TE"].isNotEmpty() }.forEachIndexed { order, child ->
             val next = game.move(child)
             val evaluated = elfStats(child)
             if (next != null && evaluated != null) {
-                val pv = game.main(child).mapNotNull(game::move).take(20).map { game.coordinate(it.point) }.toList()
                 candidates.put(JSONObject().put("move", game.coordinate(next.point)).put("order", order)
                     .put("winrate", evaluated.first).put("visits", evaluated.second)
-                    .put("recommended", child["TE"].isNotEmpty()).put("pv", org.json.JSONArray(pv)))
+                    .put("recommended", child["TE"].isNotEmpty()).put("played", child === played))
             }
         }
         if (stats != null || candidates.length() > 0) add(StudyEvaluation("ELF OpenGo", JSONObject()
@@ -141,6 +147,7 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
     private var remote: Read19Connection? = null
     private var provider: StudyEngine? = null
     private var cloudQuery: String? = null
+    private var timer: Runnable? = null
     private var desktopCancellation: (() -> Unit)? = null
     var busy = false
         private set
@@ -148,6 +155,8 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
     fun close() {
         generation++
         busy = false
+        timer?.let(handler::removeCallbacks)
+        timer = null
         remote?.disconnect(cloudQuery)
         remote = null
         cloudQuery = null
@@ -159,10 +168,12 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
 
     fun analyze(engine: StudyEngine, request: JSONObject, completed: (Result<StudyEvaluation>) -> Unit) {
         check(!busy) { "Wait for the current analysis or cancel it" }
-        val version = generation
+        val version = ++generation
         busy = true
         fun finish(result: Result<JSONObject>) {
-            if (version != generation) return
+            if (version != generation || !busy) return
+            timer?.let(handler::removeCallbacks)
+            timer = null
             busy = false
             desktopCancellation = null
             completed(result.map {
@@ -187,9 +198,9 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
             provider = engine
         }
         val existing = remote
-        val client = existing ?: Read19Connection({}, { _, result ->
+        val client = existing ?: Read19Connection({}, { id, result ->
             handler.post {
-                if (version != generation) return@post
+                if (id != cloudQuery) return@post
                 pendingCloud?.also { pendingCloud = null }?.invoke(result)
             }
         }, engine == StudyEngine.KIFUBARA).also { it.configure(credential); remote = it }
@@ -208,7 +219,7 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
         }
         val timeout = android.os.SystemClock.elapsedRealtime() + 95_000
         client.connect()
-        handler.post(object : Runnable {
+        val poll = object : Runnable {
             override fun run() {
                 if (version != generation || !busy || pendingCloud == null) return
                 if (!sent && client.connected) {
@@ -217,9 +228,11 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
                     !client.connected && client.status.state != ConnectionState.CONNECTING) {
                     fail(client.status.message.ifBlank { "${engine.label} timed out" })
                 }
-                if (version == generation && pendingCloud != null) handler.postDelayed(this, 200)
+                if (timer === this && pendingCloud != null) handler.postDelayed(this, 200)
             }
-        })
+        }
+        timer = poll
+        handler.post(poll)
     }
     private var pendingCloud: ((JSONObject?) -> Unit)? = null
 }

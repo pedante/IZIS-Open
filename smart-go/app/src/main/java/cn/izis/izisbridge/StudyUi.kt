@@ -759,6 +759,7 @@ internal class StudyUi(private val activity: MainActivity) {
             size = r.game.size
             expected = pos.board
             lastMove = r.game.move(r.node)?.point
+            sgfMarks = r.game.markup(r.node)
             contentDescription = "${size} by ${size} board, move ${pos.count}"
         }
         val joseki = josekiOptions(r)
