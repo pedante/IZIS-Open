@@ -145,50 +145,49 @@ internal class StudyUi(private val activity: MainActivity) {
         }
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         activity.body.addView(list)
+        activity.text("Saved games include comment search. Online-only games search catalog details.", list)
+        var scheduledSearch: Runnable? = null
         var readErrors = 0
-        val records = s.library.all { readErrors++ }
+        val records by lazy(LazyThreadSafetyMode.NONE) { s.library.all { readErrors++ } }
         fun results() {
             val token = ++listRequest
             val page = indexedPage
             val criteria = HistoricalFilter(search, sourceFilter, cwiCollection?.url, playerFilter, eventFilter,
                 yearFilter.orEmpty(), sizeFilter, flag, sort, favorite = filter == "Favorites", mine = filter == "My Games")
-            val local = if (page > 0 || cwiCollection != null) emptyList() else records.filter { record ->
-                when (filter) {
-                    "My Games" -> record.mine
-                    "Favorites" -> record.favorite
-                    "Historical" -> record.source.historical
-                    else -> true
-                } && (sourceFilter == null || record.source == sourceFilter || sourceFilter == LibrarySource.ELF && record.sourceLabel == "ELF OpenGo") &&
-                    (sizeFilter == null || record.size == sizeFilter) && record.date.startsWith(yearFilter.orEmpty()) &&
-                    record.matches(search) && listOf(record.meta("PB"), record.meta("PW")).any { it.contains(playerFilter, true) } &&
-                    record.meta("EV").contains(eventFilter, true) && when (flag) {
-                        "With comments" -> record.comments
-                        "Any AI analysis" -> record.analysis.isNotEmpty()
-                        "Complete AI", "Partial AI" -> record.analysis == flag
+            val tab = filter
+            val includeIndex = criteria.source?.historical != false
+            fun query(): Pair<List<List<LibraryGame>>, Int> {
+                val local = if (criteria.collection != null) emptyList() else records.filter { record ->
+                    when (tab) {
+                        "My Games" -> record.mine
                         "Favorites" -> record.favorite
-                        "Offline" -> record.offline
-                        "Online only" -> !record.offline
+                        "Historical" -> record.source.historical
                         else -> true
-                    }
+                    } && (criteria.source == null || record.source == criteria.source ||
+                        criteria.source == LibrarySource.ELF && record.sourceLabel == "ELF OpenGo") &&
+                        (criteria.size == null || record.size == criteria.size) && record.date.startsWith(criteria.period) &&
+                        listOf(record.meta("PB"), record.meta("PW")).any { it.contains(criteria.player, true) } &&
+                        record.meta("EV").contains(criteria.event, true) && when (criteria.flag) {
+                            "With comments" -> record.comments
+                            "Any AI analysis" -> record.analysis.isNotEmpty()
+                            "Complete AI", "Partial AI" -> record.analysis == criteria.flag
+                            "Favorites" -> record.favorite
+                            "Offline" -> record.offline
+                            "Online only" -> !record.offline
+                            else -> true
+                        }
+                }
+                var errors = readErrors
+                val groups = s.library.page(criteria, page, local, includeIndex) { errors++ }
+                return groups to errors
             }
-            fun show(indexed: List<LibraryGame>) {
+            fun show(groups: List<List<LibraryGame>>, errors: Int) {
                 if (token != listRequest || activity.page != "Library" || list.parent !== activity.body) return
                 list.removeAllViews()
-                if (readErrors > 0) activity.text("Some game records could not be read. Their saved data was kept.", list)
-                val games = local + indexed.take(LIBRARY_PAGE)
-                val sorted = when (sort) {
-                    "Oldest first" -> games.sortedBy { it.date }
-                    "Title" -> games.sortedBy { it.title.lowercase() }
-                    "Source" -> games.sortedWith(compareBy<LibraryGame> { it.sourceLabel }.thenByDescending { it.date })
-                    "Board size" -> games.sortedBy { it.size }
-                    "Comments" -> games.sortedByDescending { it.comments }
-                    "AI coverage" -> games.sortedBy { listOf("Complete AI", "Partial AI", "").indexOf(it.analysis) }
-                    "Favorites" -> games.sortedByDescending { it.favorite }
-                    else -> games.sortedWith(newestLibraryGamesFirst)
-                }
-                if (sorted.isEmpty()) activity.text("No matching games", list)
-                val groups = sorted.groupBy { it.identity.ifBlank { it.id } }
-                for (versions in groups.values) {
+                activity.text("Saved games include comment search. Online-only games search catalog details.", list)
+                if (errors > 0) activity.text("Some game records could not be read. Their saved data was kept.", list)
+                if (groups.isEmpty()) activity.text("No matching games", list)
+                for (versions in groups.take(LIBRARY_PAGE)) {
                     val record = versions.first()
                     val tags = if (versions.size > 1) "${versions.size} source versions" else recordTags(record)
                     activity.row(list).also { row ->
@@ -209,22 +208,20 @@ internal class StudyUi(private val activity: MainActivity) {
                         }.contentDescription = if (record.favorite) "Remove ${record.title} from favorites" else "Favorite ${record.title}"
                     }
                 }
-                if (page > 0 || indexed.size > LIBRARY_PAGE) activity.row(list).also { row ->
-                    if (page > 0) activity.rowButton(row, "Previous indexed games") { indexedPage--; activity.go("Library") }
-                    if (indexed.size > LIBRARY_PAGE) activity.rowButton(row, "More indexed games") { indexedPage++; activity.go("Library") }
+                if (page > 0 || groups.size > LIBRARY_PAGE) activity.row(list).also { row ->
+                    if (page > 0) activity.rowButton(row, "Previous games") { indexedPage--; activity.go("Library") }
+                    if (groups.size > LIBRARY_PAGE) activity.rowButton(row, "More games") { indexedPage++; activity.go("Library") }
                 }
             }
-            if (sourceFilter?.historical == false) show(emptyList())
-            else {
-                show(emptyList())
-                background({
-                    var indexedErrors = 0
-                    s.library.indexed(criteria, page * LIBRARY_PAGE) { indexedErrors++ } to indexedErrors
-                }) { result ->
+            scheduledSearch?.let(handler::removeCallbacks)
+            val task = Runnable {
+                background(::query) { result ->
                     if (token == listRequest && activity.page == "Library" && list.parent === activity.body)
-                        result.onSuccess { (games, errors) -> readErrors += errors; show(games) }.onFailure(::failure)
+                        result.onSuccess { (groups, errors) -> show(groups, errors) }.onFailure(::failure)
                 }
             }
+            scheduledSearch = task
+            handler.postDelayed(task, 120)
         }
         input.doAfterTextChanged { search = it.toString(); indexedPage = 0; results() }
         results()
@@ -620,7 +617,10 @@ internal class StudyUi(private val activity: MainActivity) {
             if (review !== r || token != josekiToken) return@background
             josekiBusy = false
             r.inputLocked = takeover?.side?.let { r.position.next != it } == true
-            result.onSuccess { data -> runCatching { mergeJoseki(node, data) }.onFailure(::failure) }.onFailure {
+            result.onSuccess { data -> runCatching {
+                mergeJoseki(node, data)
+                r.persistTree()
+            }.onFailure(::failure) }.onFailure {
                 r.feedback = "Josekipedia unavailable · ${it.message.orEmpty().take(130)}"
             }
             redraw(r)
@@ -1212,7 +1212,7 @@ internal class StudyUi(private val activity: MainActivity) {
     private fun requestPosition(r: StudyReview, provider: StudyEngine) {
         val position = r.node
         val query = r.game.query(r.position, service?.visits ?: 64)
-        check(analyzer?.busy != true) { "Cancel or wait for the active analysis" }
+        check(fullReview == null && analyzer?.busy != true) { "Cancel or wait for the active analysis" }
         jobMessage = "Analyzing move ${r.position.count} · ${provider.label}"
         analyzer?.analyze(provider, query) { result ->
             if (review !== r) return@analyze
@@ -1227,7 +1227,7 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private fun requestFull(r: StudyReview, provider: StudyEngine) {
-        check(analyzer?.busy != true) { "Cancel or wait for the active analysis" }
+        check(fullReview == null && analyzer?.busy != true) { "Cancel or wait for the active analysis" }
         val main = r.game.main().takeWhile { it[PERSONAL].isEmpty() }.filter { it === r.game.root || r.game.move(it) != null ||
             listOf("AB", "AW", "AE", "PL").any(it.properties::containsKey) }.toList()
         require(main.isNotEmpty())
@@ -1298,7 +1298,7 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private fun takeoverSettings(s: TrainingService, r: StudyReview) {
-        check(analyzer?.busy != true) { "Cancel or wait for the active analysis" }
+        check(fullReview == null && analyzer?.busy != true) { "Cancel or wait for the active analysis" }
         check(!josekiBusy) { "Wait for the current study position to load" }
         choose("Play as", listOf("Black", "White")) { side ->
             selectEngine("Opponent engine") { provider ->

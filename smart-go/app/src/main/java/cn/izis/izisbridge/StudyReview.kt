@@ -111,8 +111,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
 
     fun remember() {
         if (!insideTemporary && savedPath(entry) != node.path()) {
-            if (entry.source == LibrarySource.JOSEKIPEDIA) persistTree()
-            library.update(entry, "position", JSONArray(node.path()))
+            library.saveCursor(entry, node.path(), node)
         }
     }
 

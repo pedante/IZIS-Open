@@ -2,10 +2,27 @@ package cn.izis.izisbridge
 
 import java.io.BufferedInputStream
 import java.io.InputStream
+import java.io.FilterInputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
-internal fun readHistoricalArchive(input: InputStream, cancelled: () -> Unit, game: (ByteArray) -> Unit) {
+internal fun readHistoricalArchive(input: InputStream, cancelled: () -> Unit,
+                                   expandedLimit: Long = 512L * 1024 * 1024, memberLimit: Int = 100_000,
+                                   game: (ByteArray) -> Unit) {
+    var expanded = 0L
+    var members = 0
+    fun member() { require(++members <= memberLimit) { "Archive contains too many entries" } }
+    fun budget(stream: InputStream) = object : FilterInputStream(stream) {
+        override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+            cancelled()
+            val count = stream.read(bytes, offset, length)
+            if (count > 0) {
+                expanded += count
+                require(expanded <= expandedLimit) { "Archive exceeds the expanded size limit" }
+            }
+            return count
+        }
+    }
     val buffered = BufferedInputStream(input)
     buffered.mark(4)
     val first = buffered.read()
@@ -13,15 +30,18 @@ internal fun readHistoricalArchive(input: InputStream, cancelled: () -> Unit, ga
     buffered.reset()
     when {
         first == 0x50 && second == 0x4b -> ZipInputStream(buffered, Charsets.ISO_8859_1).use { zip ->
+            val contents = budget(zip)
             while (true) {
                 cancelled()
                 val entry = zip.nextEntry ?: break
-                if (!entry.isDirectory && entry.name.endsWith(".sgf", true)) game(zip.readStudyDocument())
-                else skipArchiveBytes(zip, Long.MAX_VALUE, cancelled)
+                member()
+                if (!entry.isDirectory && entry.name.endsWith(".sgf", true)) game(contents.readStudyDocument())
+                else skipArchiveBytes(contents, Long.MAX_VALUE, cancelled)
                 zip.closeEntry()
             }
         }
-        first == 0x1f && second == 0x8b -> GZIPInputStream(buffered).use { tar ->
+        first == 0x1f && second == 0x8b -> GZIPInputStream(buffered).use { gzip ->
+            val tar = budget(gzip)
             val header = ByteArray(512)
             while (true) {
                 cancelled()
@@ -32,6 +52,7 @@ internal fun readHistoricalArchive(input: InputStream, cancelled: () -> Unit, ga
                     skipArchiveBytes(tar, Long.MAX_VALUE, cancelled)
                     break
                 }
+                member()
                 fun field(start: Int, length: Int) = String(header, start, length, Charsets.ISO_8859_1).substringBefore('\u0000').trim()
                 val checksum = header.indices.sumOf { if (it in 148..155) 32 else header[it].toInt() and 255 }
                 require(field(148, 8).toIntOrNull(8) == checksum) { "Invalid tar header" }

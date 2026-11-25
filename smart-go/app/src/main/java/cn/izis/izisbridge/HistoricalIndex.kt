@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
+import android.database.Cursor
 import java.io.File
 import java.io.InputStream
 import java.util.Locale
@@ -15,7 +16,7 @@ internal data class HistoricalFilter(val search: String = "", val source: Librar
     val sort: String = "", val favorite: Boolean = false, val mine: Boolean = false)
 internal data class ArchiveResult(val added: Int, val skipped: Int, val existing: Int)
 
-private fun folded(text: String) = text.trim().lowercase(Locale.ROOT)
+internal fun folded(text: String) = text.trim().lowercase(Locale.ROOT)
 
 internal fun historicalIdentity(game: StudyGame): String? {
     val moves = game.main().takeWhile { it[PERSONAL].isEmpty() }.mapNotNull(game::move).toList()
@@ -39,7 +40,7 @@ internal fun historicalMetadata(game: StudyGame, initial: JSONObject): JSONObjec
 }
 
 /** Metadata and read-only archive records. Personal changes stay in the existing Library overlay files. */
-internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, File(context.filesDir, "historical-index.db").absolutePath, null, 2) {
+internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, File(context.filesDir, "historical-index.db").absolutePath, null, 3) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -47,13 +48,14 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
             sgf TEXT, groupset TEXT NOT NULL DEFAULT '', offline INTEGER NOT NULL DEFAULT 0,
             favorite INTEGER NOT NULL DEFAULT 0, mine INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL, date TEXT NOT NULL,
             size INTEGER NOT NULL, players TEXT NOT NULL, event TEXT NOT NULL, search TEXT NOT NULL,
-            comments INTEGER NOT NULL, analysis TEXT NOT NULL, identity TEXT NOT NULL)""")
+            comments INTEGER NOT NULL, analysis TEXT NOT NULL, identity TEXT NOT NULL, annotations TEXT)""")
         db.execSQL("CREATE INDEX games_date ON games(date, id)")
         db.execSQL("CREATE INDEX games_identity ON games(identity)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("ALTER TABLE games ADD COLUMN mine INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 2) db.execSQL("ALTER TABLE games ADD COLUMN mine INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 3) db.execSQL("ALTER TABLE games ADD COLUMN annotations TEXT")
     }
 
     private fun fields(source: LibrarySource, info: JSONObject, title: String = ""): ContentValues {
@@ -93,7 +95,9 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
         val sgf = game.root.sgf()
         val id = "hist-${fingerprint(source.name + '\n' + sgf)}"
         val info = historicalMetadata(game, JSONObject().put("attribution", attribution))
-        val values = fields(source, info).apply { put("id", id); put("sgf", sgf); put("offline", true) }
+        val values = fields(source, info).apply {
+            put("id", id); put("sgf", sgf); put("offline", true); put("annotations", game.annotationText())
+        }
         return db.insertWithOnConflict("games", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
     }
 
@@ -138,22 +142,89 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
         }
     }
 
-    fun update(entry: LibraryGame, overlay: JSONObject, metadata: JSONObject) {
+    fun update(entry: LibraryGame, overlay: JSONObject, metadata: JSONObject, reindex: Boolean = false) {
         val values = fields(entry.source, metadata, overlay.optString("title")).apply {
             put("favorite", overlay.optBoolean("favorite"))
             put("mine", overlay.optBoolean("mine"))
             put("offline", entry.id.startsWith("hist-") || overlay.has("sgf"))
         }
+        val document = overlay.optString("sgf")
+        if (reindex) {
+            if (document.isNotEmpty()) values.put("annotations", StudyGame(readSgf(document).single()).annotationText())
+            else values.putNull("annotations")
+        }
         writableDatabase.update("games", values, "id = ?", arrayOf(entry.id))
     }
 
-    fun query(filter: HistoricalFilter, offset: Int): List<LibraryGame> {
+    fun backfillAnnotations(overlay: (String) -> String?, unreadable: () -> Unit) {
+        val db = writableDatabase
+        // Backfill a bounded batch of IDs at a time. Large SGFs never enter this cursor.
+        var after = ""
+        while (true) {
+            val ids = db.rawQuery("SELECT id FROM games WHERE annotations IS NULL AND offline = 1 AND id > ? ORDER BY id LIMIT 64",
+                arrayOf(after)).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+            if (ids.isEmpty()) return
+            for (id in ids) {
+                val annotations = try {
+                    (overlay(id) ?: content(id))?.let { StudyGame(readSgf(it).single()).annotationText() }.orEmpty()
+                } catch (_: Exception) {
+                    unreadable()
+                    continue
+                }
+                db.execSQL("UPDATE games SET annotations = ? WHERE id = ? AND annotations IS NULL", arrayOf(annotations, id))
+            }
+            after = ids.last()
+        }
+    }
+
+    fun query(filter: HistoricalFilter, offset: Int, limit: Int = LIBRARY_PAGE + 1,
+              identities: Set<String> = emptySet(), unreadable: () -> Unit = {}): List<LibraryGame> =
+        select(filter, if (limit < 0) null else "$offset, $limit", identities).use { cursor ->
+            buildList { while (cursor.moveToNext()) row(cursor, unreadable)?.let(::add) }
+        }
+
+    fun byIds(filter: HistoricalFilter, ids: Set<String>, unreadable: () -> Unit): List<LibraryGame> =
+        select(filter, null, emptySet(), ids).use { cursor ->
+            buildList { while (cursor.moveToNext()) row(cursor, unreadable)?.let(::add) }
+        }
+
+    fun <T> ordered(filter: HistoricalFilter, unreadable: () -> Unit, collect: (Iterator<LibraryGame>) -> T): T =
+        select(filter, null, emptySet()).use { cursor ->
+            collect(generateSequence {
+                while (cursor.moveToNext()) row(cursor, unreadable)?.let { return@generateSequence it }
+                null
+            }.iterator())
+        }
+
+    private fun row(cursor: Cursor, unreadable: () -> Unit): LibraryGame? = try {
+        val info = JSONObject(cursor.getString(2))
+        val overlay = JSONObject().put("title", cursor.getString(4))
+            .put("favorite", cursor.getInt(5) != 0).put("mine", cursor.getInt(6) != 0)
+        LibraryGame(cursor.getString(0), LibrarySource.valueOf(cursor.getString(1)), info, null,
+            overlay = overlay, indexedOffline = cursor.getInt(3) != 0)
+    } catch (_: Exception) {
+        unreadable()
+        null
+    }
+
+    private fun select(filter: HistoricalFilter, limit: String?, identities: Set<String>, ids: Set<String> = emptySet()): Cursor {
         val clauses = mutableListOf<String>()
         val args = mutableListOf<String>()
         fun condition(sql: String, value: String) { clauses.add(sql); args.add(value) }
         filter.source?.let { condition("source = ?", it.name) }
         filter.collection?.let { condition("instr(groupset, ?) > 0", "|$it|") }
-        if (filter.search.isNotBlank()) condition("instr(search, ?) > 0", folded(filter.search))
+        if (filter.search.isNotBlank()) {
+            clauses.add("(instr(search, ?) > 0 OR instr(annotations, ?) > 0)")
+            repeat(2) { args.add(folded(filter.search)) }
+        }
+        if (identities.isNotEmpty()) {
+            clauses.add("identity IN (${identities.joinToString { "?" }})")
+            args.addAll(identities)
+        }
+        if (ids.isNotEmpty()) {
+            clauses.add("id IN (${ids.joinToString { "?" }})")
+            args.addAll(ids)
+        }
         if (filter.player.isNotBlank()) condition("instr(players, ?) > 0", folded(filter.player))
         if (filter.event.isNotBlank()) condition("instr(event, ?) > 0", folded(filter.event))
         if (filter.period.isNotBlank()) condition("instr(date, ?) = 1", filter.period)
@@ -169,16 +240,15 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
         }
         val order = when (filter.sort) {
             "Oldest first" -> "date ASC"; "Title" -> "title COLLATE NOCASE"; "Source" -> "source, date DESC"
-            "Board size" -> "size ASC"; "Comments" -> "comments DESC"; "AI coverage" -> "analysis DESC"
+            "Board size" -> "size ASC"; "Comments" -> "comments DESC"; "AI coverage" -> "CASE analysis WHEN 'Complete AI' THEN 0 WHEN 'Partial AI' THEN 1 ELSE 2 END"
             "Favorites" -> "favorite DESC"; else -> "date DESC"
         }
         val where = clauses.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
-        return readableDatabase.query("games", arrayOf("id", "source", "info", "offline"), where, args.toTypedArray(),
-            null, null, "$order, id", "$offset, ${LIBRARY_PAGE + 1}").use { cursor ->
-            buildList {
-                while (cursor.moveToNext()) add(LibraryGame(cursor.getString(0), LibrarySource.valueOf(cursor.getString(1)),
-                    JSONObject(cursor.getString(2)), null, indexedOffline = cursor.getInt(3) != 0))
-            }
-        }
+        return readableDatabase.query("games", arrayOf("id", "source", "info", "offline", "title", "favorite", "mine"),
+            where, args.toTypedArray(), null, null, "$order, id", limit)
     }
 }
+
+private fun StudyGame.annotationText(): String = root.flow().flatMap { node ->
+    sequenceOf("C", "GC", "N", NOTE).flatMap { node.values(it).asSequence() }
+}.filter(String::isNotBlank).joinToString("\n") { folded(it) }

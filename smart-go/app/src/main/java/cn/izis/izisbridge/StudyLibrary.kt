@@ -77,10 +77,29 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         require(id.matches(Regex("(?:izis-(?:desktop|cloud)-[0-9a-f]{32}|(?:sgf|hist|cwi)-[0-9a-f]{64}|ogs-[0-9]+|josekipedia)")))
         return AtomicFile(File(directory, "$id.json"))
     }
-    private fun read(file: AtomicFile) = try { JSONObject(file.readFully().toString(Charsets.UTF_8)) }
+    private fun cursorFile(id: String): AtomicFile {
+        file(id)
+        return AtomicFile(File(directory, "$id.cursor"))
+    }
+
+    private fun withCursor(id: String, overlay: JSONObject): JSONObject {
+        val cursor = runCatching { read(cursorFile(id)) }.getOrNull()
+        cursor?.optJSONArray("position")?.let { overlay.put("position", it) }
+        if (cursor?.has("positionKey") == true) overlay.put("positionKey", cursor.getString("positionKey"))
+        return overlay
+    }
+
+    fun saveCursor(entry: LibraryGame, path: List<Int>, node: StudyNode? = null) {
+        val cursor = JSONArray(path)
+        val key = node?.let(::reviewPositionKey)
+        write(cursorFile(entry.id), JSONObject().put("position", cursor).put("positionKey", key))
+        entry.overlay.put("position", cursor).put("positionKey", key)
+    }
+
+    @Synchronized private fun read(file: AtomicFile) = try { JSONObject(file.readFully().toString(Charsets.UTF_8)) }
         catch (_: java.io.FileNotFoundException) { JSONObject() }
 
-    private fun write(file: AtomicFile, value: JSONObject) {
+    @Synchronized private fun write(file: AtomicFile, value: JSONObject) {
         val out = file.startWrite()
         try { out.write(value.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(out) }
         catch (failure: Exception) { file.failWrite(out); throw failure }
@@ -101,11 +120,11 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         val local = old.all().mapNotNull { record ->
             recordOrSkip(onUnreadable) {
                 val id = "izis-${record.getString("profile")}-${record.getString("id")}"
-                val properties = overlay(id, onUnreadable)
+                val properties = withCursor(id, overlay(id, onUnreadable))
                 val base = record.optString("sgf")
                 val edited = properties.optString("sgf")
                 val game = if (base.isNotEmpty() && edited.isNotEmpty() && base != edited) {
-                    val merged = reconcileGame(base, edited, savedPath(properties))
+                    val merged = reconcileGame(base, edited, savedPath(properties), properties.optString("positionKey"))
                     if (merged != null) {
                         properties.put("position", JSONArray(merged.second))
                         merged.first
@@ -131,7 +150,7 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
             .filter { it.startsWith("sgf-") || it.startsWith("ogs-") }.toSet()
         return local + (saved + remote.keys).mapNotNull { id ->
             recordOrSkip(onUnreadable) {
-                val overlay = read(file(id))
+                val overlay = withCursor(id, read(file(id)))
                 val metadata = remote[id] ?: overlay.optJSONObject("metadata") ?: return@recordOrSkip null
                 val game = parse(id, overlay.optString("sgf"))
                 val source = if (id.startsWith("ogs-")) LibrarySource.OGS else LibrarySource.valueOf(overlay.getString("source"))
@@ -165,7 +184,49 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
     }
 
     fun indexed(filter: HistoricalFilter, offset: Int, onUnreadable: () -> Unit = {}) = historical.query(filter, offset).map {
-        it.copy(overlay = overlay(it.id, onUnreadable))
+        hydrated(it, onUnreadable)
+    }
+
+    private fun hydrated(record: LibraryGame, unreadable: () -> Unit): LibraryGame {
+        val personal = overlay(record.id, unreadable)
+        record.overlay.keys().forEach { if (!personal.has(it)) personal.put(it, record.overlay.get(it)) }
+        return record.copy(overlay = withCursor(record.id, personal))
+    }
+
+    fun page(filter: HistoricalFilter, page: Int, local: List<LibraryGame>, includeIndex: Boolean,
+             unreadable: () -> Unit): List<List<LibraryGame>> {
+        val comparator = libraryOrder(filter.sort)
+        val matching = local.filter { it.matches(filter.search) }
+        val sorted = matching.sortedWith(comparator)
+        fun merge(indexed: Iterator<LibraryGame>): List<String> {
+            var index = 0
+            var next = if (indexed.hasNext()) indexed.next() else null
+            val groups = linkedSetOf<String>()
+            val limit = (page + 1) * LIBRARY_PAGE + 1
+            while (groups.size < limit && (index < sorted.size || next != null)) {
+                val localRecord = sorted.getOrNull(index)
+                val fromIndex = next
+                val entry = if (fromIndex != null && (localRecord == null || comparator.compare(fromIndex, localRecord) <= 0)) {
+                    next = if (indexed.hasNext()) indexed.next() else null
+                    fromIndex
+                } else sorted[index++]
+                groups.add(entry.groupKey())
+            }
+            return groups.drop(page * LIBRARY_PAGE)
+        }
+
+        if (includeIndex && filter.search.isNotBlank())
+            historical.backfillAnnotations({ read(file(it)).optString("sgf").takeIf(String::isNotEmpty) }, unreadable)
+        val keys = if (includeIndex) historical.ordered(filter, unreadable, ::merge) else merge(emptyList<LibraryGame>().iterator())
+        val identities = keys.filterNot { '-' in it }.toSet()
+        val ids = keys.toSet()
+        val indexedVersions = if (includeIndex && identities.isNotEmpty())
+            historical.query(filter, 0, -1, identities, unreadable) else emptyList()
+        val indexedSingles = if (includeIndex && keys.any { '-' in it })
+            historical.byIds(filter, ids.filter { '-' in it }.toSet(), unreadable) else emptyList()
+        val groups = (matching.filter { it.groupKey() in ids } + (indexedVersions + indexedSingles).map { hydrated(it, unreadable) })
+            .groupBy { it.groupKey() }
+        return keys.mapNotNull { groups[it]?.sortedWith(comparator) }
     }
 
     fun materialized(entry: LibraryGame): LibraryGame? {
@@ -186,7 +247,7 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
     }
 
     fun study(): LibraryGame {
-        val overlay = read(file("josekipedia"))
+        val overlay = withCursor("josekipedia", read(file("josekipedia")))
         val root = parse("josekipedia", overlay.optString("sgf")) ?: StudyGame(StudyNode().apply {
             this["GM"] = "1"; this["FF"] = "4"; this["SZ"] = "19"; this["GN"] = "Josekipedia"
             this["SO"] = "https://www.josekipedia.com/"; this[JOSEKI] = "1"
@@ -195,7 +256,13 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
     }
 
     fun update(entry: LibraryGame, key: String, value: Any) {
-        val data = read(file(entry.id)).put(key, value)
+        if (key == "position" && value is JSONArray) {
+            saveCursor(entry, (0 until value.length()).map(value::getInt))
+            return
+        }
+        val data = read(file(entry.id))
+        val hadDocument = data.has("sgf")
+        data.put(key, value)
         if (entry.id.startsWith("cwi-") && key in listOf("favorite", "title", "mine", "keep", "sgf")) {
             if (key in listOf("title", "mine", "sgf")) data.put("personal", true)
             if (data.optBoolean("personal") || data.optBoolean("favorite") || data.optBoolean("keep")) {
@@ -213,7 +280,7 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         write(file(entry.id), data)
         entry.overlay.put(key, value)
         if (data.has("sgf")) entry.overlay.put("sgf", data.getString("sgf")) else entry.overlay.remove("sgf")
-        if (entry.indexed && key != "position") historical.update(entry, data, info)
+        if (entry.indexed) historical.update(entry, data, info, hadDocument != data.has("sgf") || key == "sgf")
         if (entry.legacy != null) when (key) {
             "title" -> old.rename(entry.legacy, value as String)
             "favorite" -> old.favorite(entry.legacy, value as Boolean)
@@ -229,6 +296,23 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
     }
 }
 
+private fun LibraryGame.groupKey() = identity.ifBlank { id }
+
+private fun libraryOrder(sort: String): Comparator<LibraryGame> {
+    fun asciiLower(text: String) = text.map { if (it in 'A'..'Z') it.lowercaseChar() else it }.joinToString("")
+    val base = when (sort) {
+        "Oldest first" -> compareBy<LibraryGame> { it.date }
+        "Title" -> compareBy { asciiLower(it.title) }
+        "Source" -> compareBy<LibraryGame> { it.source.name }.thenByDescending { it.date }
+        "Board size" -> compareBy { it.size }
+        "Comments" -> compareByDescending { it.comments }
+        "AI coverage" -> compareBy { listOf("Complete AI", "Partial AI", "").indexOf(it.analysis) }
+        "Favorites" -> compareByDescending { it.favorite }
+        else -> compareByDescending<LibraryGame> { it.date }.thenByDescending { it.legacy?.optLong("saved_at") ?: 0L }
+    }
+    return base.thenBy { it.id }
+}
+
 internal fun savedPath(entry: LibraryGame) = savedPath(entry.overlay)
 
 private fun savedPath(overlay: JSONObject): List<Int> = overlay.optJSONArray("position")?.let { path ->
@@ -236,13 +320,17 @@ private fun savedPath(overlay: JSONObject): List<Int> = overlay.optJSONArray("po
 }.orEmpty()
 
 
-internal fun reconcileGame(source: String, personal: String, cursor: List<Int>): Pair<StudyGame, List<Int>>? {
+private val reviewPositionProperties = listOf("B", "W", "AB", "AW", "AE", "PL")
+
+private fun positionProperties(node: StudyNode) = reviewPositionProperties.map { node.values(it).sorted() }
+
+private fun reviewPositionKey(node: StudyNode) = fingerprint(JSONArray(node.ancestors().map(::positionProperties)).toString())
+
+internal fun reconcileGame(source: String, personal: String, cursor: List<Int>, cursorKey: String = ""): Pair<StudyGame, List<Int>>? {
     val current = StudyGame(readSgf(source).single())
     val previous = StudyGame(readSgf(personal).single())
-    val positionProperties = listOf("B", "W", "AB", "AW", "AE", "PL")
-    fun key(node: StudyNode) = positionProperties.map { node.values(it).sorted() }
     if (current.size != previous.size || current.komi != previous.komi || current.rules != previous.rules ||
-        current.root["HA"] != previous.root["HA"] || key(current.root) != key(previous.root)) return null
+        current.root["HA"] != previous.root["HA"] || positionProperties(current.root) != positionProperties(previous.root)) return null
 
     val sourceResult = current.root.properties["RE"]
     val saved = previous.node(cursor)
@@ -260,10 +348,10 @@ internal fun reconcileGame(source: String, personal: String, cursor: List<Int>):
                 property == NOTE || property !in fresh.properties -> fresh.properties[property] = values
             }
         }
-        val candidates = fresh.children.groupBy(::key)
-        val oldCounts = old.children.groupingBy(::key).eachCount()
+        val candidates = fresh.children.groupBy(::positionProperties)
+        val oldCounts = old.children.groupingBy(::positionProperties).eachCount()
         for (child in old.children) {
-            val signature = key(child)
+            val signature = positionProperties(child)
             val same = candidates[signature]?.singleOrNull()?.takeIf {
                 oldCounts[signature] == 1 && child[PERSONAL].isEmpty()
             }
@@ -273,5 +361,14 @@ internal fun reconcileGame(source: String, personal: String, cursor: List<Int>):
         }
     }
     if (sourceResult == null) current.root.properties.remove("RE")
+    if (cursorKey.isNotEmpty()) {
+        val samePath = current.node(cursor)
+        if (reviewPositionKey(samePath) == cursorKey) return current to cursor
+        val matches = current.root.flow().filter { node ->
+            node.ancestors().size == cursor.size + 1 && reviewPositionKey(node) == cursorKey
+        }.take(2).toList()
+        if (matches.size == 1) return current to matches.single().path()
+        if (reviewPositionKey(destination) != cursorKey) destination = current.root
+    }
     return current to destination.path()
 }

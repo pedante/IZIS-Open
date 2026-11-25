@@ -16,7 +16,7 @@ class StudyDeviceTest {
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
     private val input = File(target.filesDir, "study-test-fixtures")
 
-    private fun isolated(test: (StudyLibrary) -> Unit) {
+    private fun isolated(test: (StudyLibrary, File) -> Unit) {
         val prefix = UUID.randomUUID().toString()
         val directory = File(target.cacheDir, prefix)
         val context = object : ContextWrapper(target) {
@@ -25,7 +25,7 @@ class StudyDeviceTest {
                 target.getSharedPreferences("$prefix-$name", mode)
         }
         val library = StudyLibrary(context, GameStore(context))
-        try { test(library) }
+        try { test(library, directory) }
         finally {
             library.historical.close()
             directory.deleteRecursively()
@@ -34,7 +34,77 @@ class StudyDeviceTest {
         }
     }
 
-    @Test fun liveHistoricalRecordsKeepSourceVersionsAndOfflineEdits() = isolated { library ->
+    @Test fun cursorMovesDoNotRewriteTheAnnotatedDocument() = isolated { library, directory ->
+        val annotation = "save once ".repeat(10_000)
+        library.import("(;SZ[9]C[$annotation];B[ee];W[cc])".toByteArray(), LibrarySource.SGF, true)
+        // The same APK measures the pre-upgrade implementation with its older method signature.
+        fun records(): List<*> {
+            val method = StudyLibrary::class.java.declaredMethods.first { it.name == "all" }
+            val args = if (method.parameterCount == 0) emptyArray<Any>() else arrayOf<Any>({})
+            return method.invoke(library, *args) as List<*>
+        }
+        val entry = records().single() as LibraryGame
+        val document = File(directory, "study-library/${entry.id}.json")
+        val before = document.readBytes()
+        val originalTime = document.lastModified()
+        val review = StudyReview(entry, library)
+        val start = System.nanoTime()
+        repeat(100) { review.go(review.game.root.children.single()); review.go(review.game.root) }
+        review.go(review.game.root.children.single())
+        val latency = (System.nanoTime() - start) / 1_000_000
+        val cursor = File(directory, "study-library/${entry.id}.cursor")
+        android.util.Log.i("SmartGo07Perf", "201 transitions ${latency}ms, document ${before.size} → ${document.length()} bytes, cursor ${cursor.length()} bytes")
+        assertArrayEquals(before, document.readBytes())
+        assertEquals(originalTime, document.lastModified())
+        assertTrue(cursor.length() in 1..140)
+        assertEquals(listOf(0), savedPath(records().single() as LibraryGame))
+    }
+
+    @Test fun groupsSourceVersionsBeforePagingAndSearchesOfflineNotes() = isolated { library, _ ->
+        val moves = (0..11).joinToString("") { i -> ";${if (i % 2 == 0) "B" else "W"}[${'a' + i % 9}${'a' + i / 9}]" }
+        val first = "(;SZ[9]GN[Same newer]DT[2003]$moves;B[ee])"
+        val last = "(;SZ[9]GN[Same older]DT[1998]$moves(;B[ee]C[Unique archive nested])(;B[ff]))"
+        library.import(first.toByteArray(), LibrarySource.ELF, false)
+        library.import(last.toByteArray(), LibrarySource.GOGOD, false)
+        repeat(42) { i ->
+            library.import("(;SZ[9]DT[2001]GN[Archive $i];B[ee])".toByteArray(), LibrarySource.CWI, false)
+        }
+        library.import("(;SZ[9]GN[Personal]DT[2002];B[ee])".toByteArray(), LibrarySource.SGF, true)
+        val local = library.all()
+        val firstPage = library.page(HistoricalFilter(), 0, local, true) { fail("Unexpected read failure") }
+        val nextPage = library.page(HistoricalFilter(), 1, local, true) { fail("Unexpected read failure") }
+        assertEquals(listOf("Same newer", "Same older"), firstPage.first().map { it.title })
+        assertEquals("Personal", firstPage[1].single().title)
+        assertEquals(firstPage.last().single().id, nextPage.first().single().id)
+        assertEquals(4, nextPage.size)
+        val found = library.page(HistoricalFilter(search = "unique archive nested"), 0, local, true) {}.single().single()
+        val reopened = requireNotNull(library.materialized(found))
+        val review = StudyReview(reopened, library)
+        review.note("Café review annotation")
+        assertEquals(found.id, library.page(HistoricalFilter(search = "café review"), 0, local, true) {}.single().single().id)
+        val overlay = requireNotNull(library.materialized(library.indexed(HistoricalFilter(search = "café review"), 0).single()))
+        assertEquals("Café review annotation", overlay.game!!.root[NOTE])
+    }
+
+    @Test fun rejectsAggregateExpandedBytesIncludingSkippedFiles() {
+        val bytes = java.io.ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(ZipEntry("ignored.txt"))
+            zip.write(ByteArray(20))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("record.sgf"))
+            zip.write("(;SZ[9])".toByteArray())
+            zip.closeEntry()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            readHistoricalArchive(bytes.toByteArray().inputStream(), {}, expandedLimit = 24) { fail("Budget exceeded") }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            readHistoricalArchive(bytes.toByteArray().inputStream(), {}, memberLimit = 1) { fail("Too many entries") }
+        }
+    }
+
+    @Test fun liveHistoricalRecordsKeepSourceVersionsAndOfflineEdits() = isolated { library, _ ->
         val directory = File(input, "historical")
         val cwi = File(directory, "cwi.sgf")
         val elf = File(directory, "elf.sgf")
@@ -74,7 +144,7 @@ class StudyDeviceTest {
         assertTrue(analyzed.root.flow().count { it.children.size > 1 } > 50)
     }
 
-    @Test fun archiveImportIsAtomicOnCancellationAndKeepsDistinctAnnotations() = isolated { library ->
+    @Test fun archiveImportIsAtomicOnCancellationAndKeepsDistinctAnnotations() = isolated { library, _ ->
         val bytes = java.io.ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->
             for ((file, sgf) in listOf("one.sgf" to "(;SZ[9]PB[Player A]PW[Player B]DT[1943-02]EV[Title];B[ee])",
@@ -96,7 +166,7 @@ class StudyDeviceTest {
         assertEquals(1, rows.count { it.comments })
     }
 
-    @Test fun publishedCwiTarImportsWithPagedOfflineResults() = isolated { library ->
+    @Test fun publishedCwiTarImportsWithPagedOfflineResults() = isolated { library, _ ->
         val archive = File(input, "historical/go_seigen.tgz")
         assumeTrue(archive.isFile)
         val result = archive.inputStream().use {
@@ -111,7 +181,7 @@ class StudyDeviceTest {
         assertTrue(library.materialized(first.first())!!.offline)
     }
 
-    @Test fun discardingAnAiContinuationReturnsToTheSelectedDraft() = isolated { library ->
+    @Test fun discardingAnAiContinuationReturnsToTheSelectedDraft() = isolated { library, _ ->
         library.import("(;SZ[9];B[ee];W[dd])".toByteArray(), LibrarySource.SGF, true)
         val r = StudyReview(library.all().single(), library)
         val root = r.node
@@ -131,7 +201,7 @@ class StudyDeviceTest {
         assertEquals(3, StudyReview(library.all().single(), library).children.size)
     }
 
-    @Test fun activeReviewLineAndAiUndoPreserveTheRecordedBranch() = isolated { library ->
+    @Test fun activeReviewLineAndAiUndoPreserveTheRecordedBranch() = isolated { library, _ ->
         library.import("(;SZ[9];B[ee](;W[dd];B[cc])(;W[de];B[cd]))".toByteArray(), LibrarySource.SGF, true)
         val review = StudyReview(library.all().single(), library)
         val fork = review.children.single()
@@ -156,7 +226,7 @@ class StudyDeviceTest {
         assertNull(review.temporary)
     }
 
-    @Test fun elfLibraryReviewPersistenceAndPhysicalUndo() = isolated { library ->
+    @Test fun elfLibraryReviewPersistenceAndPhysicalUndo() = isolated { library, _ ->
         val file = File(input, "elf.sgf")
         assumeTrue(file.isFile)
         val bytes = file.readBytes()
@@ -221,7 +291,7 @@ class StudyDeviceTest {
         assertTrue(exported.elf)
     }
 
-    @Test fun everyDownloadedJosekiContinuationAndOccupancyCorrection() = isolated { library ->
+    @Test fun everyDownloadedJosekiContinuationAndOccupancyCorrection() = isolated { library, _ ->
         val directory = File(input, "josekipedia")
         val start = File(directory, "69108.json")
         assumeTrue(start.isFile)
