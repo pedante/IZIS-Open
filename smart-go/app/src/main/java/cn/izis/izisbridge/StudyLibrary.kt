@@ -102,17 +102,6 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
             val id = "izis-${record.getString("profile")}-${record.getString("id")}"
             val properties = read(file(id))
             val game = parse(id, properties.optString("sgf", record.optString("sgf")))
-            val history = readWinrateHistory(record.optJSONObject("winrate_history"))
-            if (game != null && history.isNotEmpty()) {
-                var move = 0
-                for (node in game.main()) {
-                    if (game.move(node) != null) move++
-                    val winrate = history[move] ?: continue
-                    if (!hasRecordedAnalysis(game, node)) node.append(EVALUATION, JSONObject()
-                        .put("engine", if (record.optString("provider") == "kifubara") "Kifubara KataGo" else "KataGo")
-                        .put("rootInfo", JSONObject().put("winrate", winrate)).toString())
-                }
-            }
             if (!properties.has("title")) properties.put("title", old.title(record))
             if (!properties.has("favorite")) properties.put("favorite", old.favorite(record))
             LibraryGame(id, LibrarySource.IZIS, record, game, record, properties)

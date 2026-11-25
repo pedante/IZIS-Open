@@ -12,6 +12,7 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
     var id = UUID.randomUUID().toString().replace("-", "")
     val moves = mutableListOf<GoMove>()
     private val positions = mutableListOf(IntArray(size * size))
+    private val evaluations = mutableMapOf<IntArray, JSONObject>()
     private val prisoners = mutableListOf(0)
     val board: IntArray get() = positions.last().copyOf()
     val next: Int get() = if (moves.isEmpty()) 1 else 3 - moves.last().color
@@ -55,7 +56,7 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
     fun undo(count: Int = 1) {
         repeat(count.coerceAtMost(moves.size)) {
             moves.removeAt(moves.lastIndex)
-            positions.removeAt(positions.lastIndex)
+            evaluations.remove(positions.removeAt(positions.lastIndex))
             prisoners.removeAt(prisoners.lastIndex)
         }
         winrates.keys.removeAll { it > moves.size }
@@ -95,21 +96,37 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
         out.append("C[${rules.sgf} scoring.${if (moves.isEmpty()) " " + escape(feedback) else ""}]")
         val opponent = if (provider == "kifubara") "Kifubara KataGo" else "Read19 KataGo"
         out.append("PB[${if (human == 1) "Human" else opponent}]PW[${if (human == 2) "Human" else opponent}]")
+        fun appendEvaluation(position: IntArray) {
+            evaluations[position]?.let { out.append("$EVALUATION[${escape(it.toString())}]") }
+        }
+        appendEvaluation(positions.first())
         result?.let { out.append("RE[${escape(it)}]") }
-        for (move in moves) {
+        for ((index, move) in moves.withIndex()) {
             out.append(";${if (move.color == 1) "B" else "W"}[")
             move.point?.let { out.append('a' + it % size).append('a' + size - 1 - it / size) }
             out.append("]")
+            appendEvaluation(positions[index + 1])
         }
         if (feedback.isNotEmpty() && moves.isNotEmpty()) out.append("C[${escape(feedback)}]")
         return out.append(")").toString()
     }
+    internal fun rememberEvaluation(result: JSONObject, settings: JSONObject) {
+        val root = result.optJSONObject("rootInfo") ?: return
+        val value = root.optDouble("winrate")
+        if (value !in 0.0..1.0) return
+        winrates[moves.size] = value
+        val engine = if (provider == "kifubara") "Kifubara" else "Read19"
+        evaluations[positions.last()] = JSONObject().put("engine", engine).put("rootInfo", root)
+            .put("model", result.optString("model").takeIf { it.isNotEmpty() }).put("settings", settings)
+    }
+
     internal val winrates = mutableMapOf<Int, Double>()
 
     fun json(): JSONObject = JSONObject().put("id", id).put("size", size).put("human", human).put("teaching", teaching)
         .put("komi", komi).put("rules", rules.sgf).put("score", finalScore?.json() ?: JSONObject.NULL)
         .put("winrate_history", JSONObject(winrates.mapKeys { it.key.toString() }))
-        .put("moves", JSONArray(moves.map { listOf(it.color, it.point) }))
+        .put("initial_evaluation", evaluations[positions.first()])
+        .put("moves", JSONArray(moves.mapIndexed { i, move -> listOf(move.color, move.point, evaluations[positions[i + 1]]) }))
         .put("provider", provider).put("playingVisits", playingVisits).put("result", result ?: JSONObject.NULL).put("threshold", threshold).put("feedback", feedback).put("sgf", sgf())
 
     companion object {
@@ -121,10 +138,12 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
             game.id = id
             game.provider = value.optString("provider", "cloud")
             game.playingVisits = value.optInt("playingVisits", 64).takeIf { it in listOf(16, 64) } ?: 64
+            value.optJSONObject("initial_evaluation")?.let { game.evaluations[game.positions.first()] = it }
             val moves = value.getJSONArray("moves")
             for (i in 0 until moves.length()) {
                 val m = moves.getJSONArray(i)
                 game.play(if (m.isNull(1)) null else m.getInt(1), m.getInt(0))
+                m.optJSONObject(2)?.let { game.evaluations[game.positions.last()] = it }
             }
             game.winrates.putAll(readWinrateHistory(value.optJSONObject("winrate_history"))
                 .filterKeys { it <= game.moves.size })

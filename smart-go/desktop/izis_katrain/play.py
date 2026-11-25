@@ -1,5 +1,6 @@
 """Bounded analysis and provisional teaching moves for touchscreen games."""
 
+import json
 from collections import OrderedDict
 from copy import deepcopy
 import copy
@@ -54,8 +55,16 @@ def teaching_decision(loss, threshold, original_loss):
     return "keep" if loss < original_loss else "retry"
 
 
+def _desktop_recorded(value):
+    try:
+        return json.loads(value).get("recordOrigin") == "smartgo-desktop"
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
 class TouchPlay:
     def __init__(self, app):
+        self.evaluation_revision = 0
         self.app = app
         self.options = None
         self.visits = 64
@@ -106,6 +115,21 @@ class TouchPlay:
             winrate = result["rootInfo"].get("winrate")
             if profile is None and isinstance(winrate, (int, float)) and 0 <= winrate <= 1:
                 node.smartgo_winrate = winrate
+                summary = {
+                    "engine": "KaTrain · KataGo",
+                    "rootInfo": result["rootInfo"],
+                    "settings": {"maxVisits": visits, "komi": node.komi, "rules": str(node.ruleset),
+                                 "reportAnalysisWinratesAs": "BLACK"},
+                    "recordOrigin": "smartgo-desktop",
+                }
+                model = result.get("model") or getattr(self.app.engine, "config", {}).get("model")
+                if model:
+                    from pathlib import Path
+                    summary["model"] = Path(model).name
+                old = node.get_list_property("IZISAI", [])
+                retained = [value for value in old if not _desktop_recorded(value)]
+                node.set_property("IZISAI", retained + [json.dumps(summary, ensure_ascii=False)])
+                self.evaluation_revision += 1
             self.cache[key] = result
             while len(self.cache) > 32:
                 self.cache.popitem(last=False)

@@ -8,6 +8,12 @@ internal enum class StudyEngine(val label: String, val credential: String) {
     LOCAL("Local KataGo", "desktop"), READ19("Read19", "cloud"), KIFUBARA("Kifubara", "kifubara")
 }
 
+internal fun analysisSettings(query: JSONObject) = JSONObject().apply {
+    for (key in listOf("rules", "komi", "maxVisits", "humanRank", "reportAnalysisWinratesAs")) {
+        if (query.has(key)) put(key, query.get(key))
+    }
+}
+
 internal data class StudyEvaluation(val engine: String, val result: JSONObject) {
     fun text(): String = buildList {
         add(engine)
@@ -54,11 +60,20 @@ internal fun elfStats(node: StudyNode): Pair<Double, Int>? = elfComment.matchEnt
 }
 
 internal fun hasRecordedAnalysis(game: StudyGame, node: StudyNode): Boolean =
-    listOf(EVALUATION, "LZ", "KT").any { node[it].isNotBlank() } ||
+    node.values(EVALUATION).any { savedEvaluation(it) != null } || listOf("LZ", "KT").any { node[it].isNotBlank() } ||
         game.elf && (elfStats(node) != null || node.children.any { elfStats(it) != null })
 
+private fun savedEvaluation(value: String): JSONObject? {
+    val result = runCatching { JSONObject(value) }.getOrNull() ?: return null
+    val root = result.optJSONObject("rootInfo")
+    // The 0.6 Library synthesized this shape from a depth-only chart.
+    if (result.length() == 2 && result.optString("engine") in listOf("KataGo", "Kifubara KataGo") &&
+        root?.length() == 1 && root.has("winrate")) return null
+    return result
+}
+
 internal fun recordedAnalysis(game: StudyGame, node: StudyNode): List<StudyEvaluation> = buildList {
-    for (json in node.values(EVALUATION)) runCatching { JSONObject(json) }.getOrNull()?.let {
+    for (json in node.values(EVALUATION)) savedEvaluation(json)?.let {
         add(StudyEvaluation(it.optString("engine", "Recorded KataGo"), it))
     }
     if (game.elf) {
@@ -153,6 +168,7 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
             completed(result.map {
                 it.remove("id")
                 it.put("engine", engine.label)
+                it.put("settings", analysisSettings(request))
                 StudyEvaluation(engine.label, it)
             })
         }

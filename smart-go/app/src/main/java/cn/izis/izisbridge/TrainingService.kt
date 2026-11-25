@@ -1077,19 +1077,13 @@ class TrainingService : Service() {
         val key = "$profile:$query"
         cache[key]?.let {
             if (forPlay) playAnalysis = it else analysis = it
-            rememberWinrate(it)
+            game?.rememberEvaluation(it, analysisSettings(query))
             return
         }
         if (queryId != null) return
         queryRevision = revision
         requestKey = key
         queryId = remote.analyze(query)
-    }
-
-    private fun rememberWinrate(result: JSONObject) {
-        val current = game ?: return
-        val black = result.optJSONObject("rootInfo")?.optDouble("winrate") ?: return
-        if (black in 0.0..1.0) current.winrates[current.moves.size] = black
     }
 
     private fun advanceCloud() {
@@ -1134,7 +1128,8 @@ class TrainingService : Service() {
             if (matchesPlay) failedRevision = revision
             notice = "Analysis unavailable. Check the provider status and retry."
         } else {
-            if (matchesGeneral || matchesPlay) rememberWinrate(value)
+            if (matchesGeneral || matchesPlay)
+                game?.rememberEvaluation(value, analysisSettings(analysisQuery(matchesPlay)))
             if (matchesGeneral) analysis = value
             if (matchesPlay) playAnalysis = value
             val current = game ?: return

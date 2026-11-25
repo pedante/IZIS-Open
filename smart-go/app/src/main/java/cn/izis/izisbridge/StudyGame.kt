@@ -48,12 +48,32 @@ private fun sgfText(value: String): String = buildString {
 }
 
 internal fun readSgf(bytes: ByteArray): List<StudyNode> {
-    val probe = bytes.toString(Charsets.ISO_8859_1)
-    val declared = Regex("""CA\s*\[([A-Za-z0-9_.-]+)]""").find(probe)?.groupValues?.get(1)
-    val decoded = if (declared != null) bytes.toString(Charset.forName(declared))
-        else bytes.toString(Charsets.UTF_8).let { if ('\uFFFD' in it) probe else it }
-    return readSgf(decoded.removePrefix("\uFEFF"))
+    // Preserve bytes through the lexical pass so CA is read at the root of each tree.
+    val input = bytes.toString(Charsets.ISO_8859_1).removePrefix("\u00ef\u00bb\u00bf")
+    return readSgf(input).onEach { root ->
+        val declared = root["CA"]
+        val charset = if (declared.isNotEmpty()) Charset.forName(declared) else {
+            // Keep compatibility with unlabelled UTF-8 files and the FF[4] Latin-1 default.
+            if (root.flow().all { node ->
+                node.properties.values.flatten().all { value ->
+                    runCatching { decodeSgfValue(value, Charsets.UTF_8) }.isSuccess
+                }
+            }) Charsets.UTF_8 else Charsets.ISO_8859_1
+        }
+        if (charset != Charsets.ISO_8859_1) {
+            root.flow().forEach { node ->
+                node.properties.replaceAll { _, values -> values.map { decodeSgfValue(it, charset) } }
+            }
+        }
+    }
 }
+
+private fun decodeSgfValue(value: String, charset: Charset): String =
+    try {
+        charset.newDecoder().decode(java.nio.ByteBuffer.wrap(value.toByteArray(Charsets.ISO_8859_1))).toString()
+    } catch (e: java.nio.charset.CharacterCodingException) {
+        throw IllegalArgumentException("SGF text does not match ${charset.name()}", e)
+    }
 
 // FF[4] collection syntax with a stack for branch boundaries. No property is flattened.
 internal fun readSgf(text: String): List<StudyNode> {

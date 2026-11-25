@@ -76,6 +76,7 @@ class DesktopSession:
         self.last_analysis = None
         self.review = False
         self.final_score = None
+        self.legacy_analysis = None
         self.save_error = False
         self.test_status = "Not requested"
         self.test_started = 0
@@ -103,14 +104,15 @@ class DesktopSession:
             self.game, self.game_id = game, uuid.uuid4().hex
             self.signature = None
             self.final_score = None
+            self.legacy_analysis = None
         node = game.current_node
         path = []
         cursor = node
         while cursor.parent:
-            path.append(cursor.parent.children.index(cursor))
+            path.append(cursor.parent.ordered_children.index(cursor))
             cursor = cursor.parent
         path.reverse()
-        signature = (id(game), tuple(path), game.end_result)
+        signature = (id(game), tuple(path), game.end_result, self.play.evaluation_revision)
         self.last_analysis = getattr(self.app.engine, "last_analysis_response", None)
         if signature != self.signature:
             if not self.review:
@@ -124,6 +126,8 @@ class DesktopSession:
                 "players": {c: {"player_type": p.player_type, "player_subtype": p.player_subtype}
                             for c, p in self.app.players_info.items()},
             }
+            if self.legacy_analysis is not None:
+                record["legacy_analysis"] = self.legacy_analysis
             if self.final_score is not None:
                 record["score"] = self.final_score
             if self.play.options:
@@ -546,11 +550,18 @@ class DesktopSession:
                 node = app.game.root
                 for index in record["path"]:
                     node = node.children[index]
-                history = record.get("winrate_history", {})
-                for ancestor in node.nodes_from_root:
-                    winrate = history.get(str(ancestor.depth))
-                    if type(winrate) in (int, float) and 0 <= winrate <= 1:
-                        ancestor.smartgo_winrate = winrate
+                self.legacy_analysis = record.get("legacy_analysis")
+                if self.legacy_analysis is None and record.get("winrate_history"):
+                    self.legacy_analysis = {"path": record["path"], "winrate_history": record["winrate_history"]}
+                for item in app.game.root.nodes_in_tree:
+                    for value in item.get_list_property("IZISAI", []):
+                        try:
+                            data = json.loads(value)
+                            winrate = data["rootInfo"]["winrate"]
+                            if data.get("recordOrigin") == "smartgo-desktop" and type(winrate) in (int, float) and 0 <= winrate <= 1:
+                                item.smartgo_winrate = winrate
+                        except (ValueError, KeyError, TypeError):
+                            continue
                 app.game.set_current_node(node)
                 node.end_state = record["result"]
                 for c, settings in record["players"].items():

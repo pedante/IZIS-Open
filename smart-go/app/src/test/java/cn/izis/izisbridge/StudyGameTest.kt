@@ -7,6 +7,38 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class StudyGameTest {
+    @Test fun preservesNodeEvaluationsWithoutDisplayingLegacyDepthOnlyValues() {
+        val game = StudyGame(readSgf("""(;SZ[9](;B[aa]IZISAI[{"engine":"KataGo","rootInfo":{"winrate":0.91}}])(;B[ii]IZISAI[{"engine":"KaTrain","rootInfo":{"winrate":0.91},"settings":{"maxVisits":8}}]))""").single())
+        assertTrue(recordedAnalysis(game, game.root.children.first()).isEmpty())
+        assertEquals(0.91, recordedAnalysis(game, game.root.children.last()).single()
+            .result.getJSONObject("rootInfo").getDouble("winrate"), 0.001)
+        assertTrue(game.root.sgf().contains("0.91"))
+
+        val live = GoGame(9)
+        live.play(0)
+        live.rememberEvaluation(JSONObject("""{"rootInfo":{"winrate":0.91}}"""), JSONObject().put("maxVisits", 8))
+        val resumed = GoGame.restore(live.json())
+        assertTrue(resumed.sgf().contains("0.91"))
+        resumed.undo()
+        resumed.play(80)
+        assertTrue(!resumed.sgf().contains("0.91"))
+    }
+
+    @Test fun readsRootCharsetPerTreeAndPreservesUnknownAndComposedProperties() {
+        val utf = "(;FF[4]XCA[US-ASCII]C[café]CA[UTF-8]AB[aa][bb]LB[aa:A\\:B](;W[cc]TR[bb])(;W[dd](;B[ee]C[枝])(;B[ff])))"
+        val latin = "(;FF[4]C[élève]CA[ISO-8859-1])".toByteArray(Charsets.ISO_8859_1)
+        val (one, two) = readSgf(utf.toByteArray() + latin)
+        assertEquals("café", one["C"])
+        assertEquals("élève", two["C"])
+        assertEquals("US-ASCII", one["XCA"])
+        assertEquals(listOf("aa", "bb"), one.values("AB"))
+        assertEquals(listOf("aa:A\\:B"), one.properties["LB"])
+        assertEquals("bb", one.children.first()["TR"])
+        assertEquals("枝", one.children.last().children.first()["C"])
+        assertEquals(one.sgf(), readSgf(one.sgf().toByteArray()).single().sgf())
+        assertTrue(runCatching { readSgf("(;CA[UTF-8]C[é])".toByteArray(Charsets.ISO_8859_1)) }.isFailure)
+    }
+
     @Test fun rankedAnalysisCandidatesKeepScreenAndBoardColorsAligned() {
         val game = StudyGame(readSgf("(;SZ[9]AW[aa]PL[W])").single())
         val result = JSONObject("""{"moveInfos":[{"move":"A9"},{"move":"E5","winrate":0.3,"visits":50},
