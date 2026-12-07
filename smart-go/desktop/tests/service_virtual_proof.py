@@ -57,6 +57,7 @@ def exercise():
             root = KaTrainSGF.parse_sgf(Path(elf).read_text())
             original = call("status")["game_id"], state["depth"]
             assert call("study_capabilities")["local"]
+            expected = int(os.environ.get("IZIS_ELF_EXPECTED_POSITIONS", "326"))
             moves = []
             position = root
             count = 0
@@ -75,12 +76,14 @@ def exercise():
                 assert "result" in reply, (count, reply)
                 result = reply["result"]
                 assert result["rootInfo"]["visits"] and len(result["ownership"]) == 361 and len(result["policy"]) == 362
+                assert result["turnNumber"] == len(moves)
                 assert isinstance(result.get("moveInfos"), list)
                 count += 1
                 position = position.children[0] if position.children else None
-                if count % 50 == 0:
+                if count == 1 or count % 25 == 0:
                     print(f"ELF review: {count} positions", flush=True)
-            assert count > 200 and (call("status")["game_id"], state["depth"]) == original
+            assert count == expected, (count, expected)
+            assert (call("status")["game_id"], state["depth"]) == original
             passed(f"Full ELF game on the new paired study endpoint: {count} KataGo positions, main game unchanged")
             job = str(uuid.uuid4())
             assert call("study_analyze", job=job, query=query)["pending"]
@@ -155,7 +158,8 @@ def exercise():
         passed('Reconnect and saved-history preservation')
         if os.environ.get('SMARTGO_ANDROID_PROOF') == '1':
             import subprocess
-            adb = ['/opt/android-sdk/platform-tools/adb', '-s', 'emulator-5580']
+            adb = [os.environ.get('IZIS_TEST_ADB', '/opt/android-sdk/platform-tools/adb'),
+                   '-s', os.environ.get('IZIS_TEST_ADB_SERIAL', 'emulator-5580')]
             assert subprocess.check_output(adb + ['shell', 'getprop', 'ro.kernel.qemu'], text=True).strip() == '1'
             config = dict(host='10.0.2.2', port=control_port, **pairing)
             fixture_file = runtime / 'desktop-proof.json'
@@ -163,9 +167,18 @@ def exercise():
             subprocess.run(adb + ['push', str(fixture_file), '/data/local/tmp/smartgo-proof.json'], check=True, capture_output=True)
             subprocess.run(adb + ['shell', 'run-as', 'cn.izis.local.smartgo.dev', 'cp', '/data/local/tmp/smartgo-proof.json', 'files/desktop-proof.json'], check=True, capture_output=True)
             try:
-                result = subprocess.run(adb + ['shell', 'am', 'instrument', '-w', '-r', '-e', 'desktopProof', 'true', '-e', 'class', 'cn.izis.izisbridge.DesktopDeviceTest,cn.izis.izisbridge.ServiceGameplayTest', 'cn.izis.local.smartgo.dev.test/androidx.test.runner.AndroidJUnitRunner'], capture_output=True, text=True, timeout=600)
+                paired = ','.join((
+                    'cn.izis.izisbridge.DesktopDeviceTest',
+                    'cn.izis.izisbridge.ServiceGameplayTest#desktopAutomaticMoves',
+                    'cn.izis.izisbridge.ServiceGameplayTest#richServiceSensorConfirmationAndRealOpponent',
+                ))
+                result = subprocess.run(
+                    adb + ['shell', 'am', 'instrument', '-w', '-r', '-e', 'desktopProof', 'true',
+                           '-e', 'class', paired, 'cn.izis.local.smartgo.dev.test/androidx.test.runner.AndroidJUnitRunner'],
+                    capture_output=True, text=True, timeout=600,
+                )
                 (runtime / 'android-desktop-proof.log').write_text(result.stdout + result.stderr)
-                assert 'OK (5 tests)' in result.stdout, 'Android desktop proof failed; see log'
+                assert result.returncode == 0 and 'OK (3 tests)' in result.stdout, 'Android desktop proof failed; see log'
                 passed('API25 production DesktopConnection: pinned TLS, proposal, real AI and save')
             finally:
                 subprocess.run(adb + ['shell', 'run-as', 'cn.izis.local.smartgo.dev', 'rm', 'files/desktop-proof.json'], capture_output=True)

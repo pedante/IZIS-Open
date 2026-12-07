@@ -1,0 +1,19 @@
+ctan-04.sgf 0 PASS: EUC-KR, 1 trees, 23 nodes
+ctan-07.sgf 0 PASS: UTF-8, 1 trees, 23 nodes
+ctan-11.sgf 0 PASS: GB2312, 1 trees, 23 nodes
+fox-00.sgf 0 PASS: UTF-8, 1 trees, 152 nodes
+fox-01.sgf 0 PASS: UTF-8, 1 trees, 37 nodes
+fox-02.sgf 0 PASS: UTF-8, 1 trees, 114 nodes
+fox-03.sgf 0 PASS: UTF-8, 1 trees, 107 nodes
+ctan-04.sgf-UTF-8 0 PASS: UTF-8, 1 trees, 23 nodes
+ctan-04.sgf-MS949 0 PASS: MS949, 1 trees, 23 nodes
+ctan-07.sgf-EUC-JP 0 PASS: EUC-JP, 1 trees, 23 nodes
+ctan-07.sgf-Shift_JIS 2 REJECT: Unexpected SGF token at character 285
+ctan-07.sgf-windows-31j 2 REJECT: Unexpected SGF token at character 287
+ctan-11.sgf-GBK 0 PASS: GBK, 1 trees, 23 nodes
+ctan-11.sgf-GB18030 0 PASS: GB18030, 1 trees, 23 nodes
+ctan-11.sgf Big5 not representable 'big5' codec can't encode character '\u76d8' in position 58: illegal multibyte sequence
+Shift_JIS 表 955c delimiter-Shift_JIS-34920.sgf 3 MISMATCH: declared charset yields 2 parsed nodes, raw-byte parser yields 1
+Shift_JIS ゾ 835d delimiter-Shift_JIS-12478.sgf 2 REJECT: Unexpected SGF token at character 30
+Big5 許 b35c delimiter-Big5-35377.sgf 3 MISMATCH: declared charset yields 2 parsed nodes, raw-byte parser yields 1
+GBK 乗 815c delimiter-GBK-20055.sgf 3 MISMATCH: declared charset yields 2 parsed nodes, raw-byte parser yields 1

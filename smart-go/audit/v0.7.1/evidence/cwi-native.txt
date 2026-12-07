@@ -1,0 +1,10 @@
+Signed 0.7.1, API 25, 480x854 at 160 dpi
+Original file selected directly through Historical Sources. The first native run was interrupted by emulator shutdown, then showed an empty Library after boot.
+Rerun submitted at 09:54:57 local. It returned to Historical Library shortly after 10:01.
+Committed offline CWI records: 97,833. SQLite quick_check: ok.
+Search: first 10-game match Go versus Kitani. Opened Go Seigen vs Kitani Minoru, April 1933, then move 1 of 193.
+PSS before import: 22,750 KiB. Maximum sampled import PSS: 59,201 KiB (176 samples).
+After commit, database: 327,720,960 bytes; WAL: 891,592,752 bytes.
+Original games.tgz after import: db152b33686b755f5174f5313c70fa90289d4459e73238b15a2cf056f8397578
+Original published-shift-jis.sgf after import: 04bb3a122d16d35c5cbb8694193c899ffe6141d9c440342c5eb26fe5eef5aec9
+Both source hashes matched the copies staged before import.

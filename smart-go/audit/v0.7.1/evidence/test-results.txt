@@ -1,0 +1,34 @@
+Android JVM: 50 passed, 1 skipped (opt-in Read19 network test).
+Android lint: 0 errors, 51 warnings.
+Android API 25 core run excluding the separately run full archive: 26 passed, 4 skipped, 144.258 s.
+Core skips: pinnedTlsControlsExistingKatrain, desktopAutomaticMoves, richServiceSensorConfirmationAndRealOpponent (paired opt-ins), targetedOffAfterBatch (physical opt-in).
+Android full CWI: passed, 284.588 s including cancellation and Library checks.
+Android standalone multibyte charset test: passed.
+Desktop pytest: 64 passed.
+
+Working-tree AI-02 probe:
+PASS: A cannot time out B, B expires at its own deadline, cancelled C cannot deliver into D, and D finishes once.
+
+Real desktop proof:
+PASS: Full ELF game on the new paired study endpoint: 326 KataGo positions, main game unchanged
+PASS: Study analysis cancellation
+PASS: Chinese rules and custom komi, authenticated local KataGo analysis, and shared KaTrain cache
+PASS: Physical proposal accepted without old equality gate
+PASS: Real KataGo opponent move and placement confirmation
+PASS: Rejected wrong-color proposal and correction
+PASS: Capture removal, duplicate suppression and stale rejection
+PASS: Reconnect and saved-history preservation
+
+Original combined paired and standalone Android batch:
+PASS pinnedTlsControlsExistingKatrain
+PASS desktopAutomaticMoves
+PASS richServiceSensorConfirmationAndRealOpponent
+FAIL standaloneAutomaticMoves (sensor-driven move count did not settle, ServiceGameplayTest.kt:179)
+FAIL standaloneAnalysisFixtureUsesSameServiceAndSensors (proposal did not settle, ServiceGameplayTest.kt:157)
+Both standalone scenarios passed in the regular Android suite.
+
+Final dedicated paired run: 3 passed in 145.480 s.
+PASS pinnedTlsControlsExistingKatrain
+PASS desktopAutomaticMoves
+PASS richServiceSensorConfirmationAndRealOpponent
+Distinct Android cases across the regular, archive and paired runs: 30 passed, 1 physical-only skip.

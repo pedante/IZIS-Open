@@ -1,0 +1,10 @@
+Audited source checkpoint: f45c778
+0.7.0 APK SHA-256: 0804af6fca7db008cc2eb656426d6945847364f429686e644e7c2d56e88b4900
+0.7.1 APK SHA-256: 324c8ed87354c2cc6c2ece814e4403358bee8d235b0cf8f3b6c5beb4b9752ec5
+Both APK signer SHA-256: c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc
+API 25 disposable emulator: adb install -r succeeded
+Application ID: cn.izis.local.smartgo.dev
+Installed version: 0.7.1, versionCode 13
+Prior disposable Library JSON before and after the upgrade:
+ed4932d14dbc744e5acfeb248c945f75d7d11225fcc51e4ff8776b491643804b
+The saved favorite still appeared in My Games.

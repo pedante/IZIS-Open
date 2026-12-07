@@ -49,25 +49,48 @@ private fun sgfText(value: String): String = buildString {
     }
 }
 
-internal fun readSgf(bytes: ByteArray): List<StudyNode> {
-    // Preserve bytes through the lexical pass so CA is read at the root of each tree.
-    val input = bytes.toString(Charsets.ISO_8859_1).removePrefix("\u00ef\u00bb\u00bf")
-    return readSgf(input).onEach { root ->
-        val declared = root["CA"]
-        val charset = if (declared.isNotEmpty()) Charset.forName(declared) else {
-            // Keep compatibility with unlabelled UTF-8 files and the FF[4] Latin-1 default.
-            if (root.flow().all { node ->
-                node.properties.values.flatten().all { value ->
-                    runCatching { decodeSgfValue(value, Charsets.UTF_8) }.isSuccess
-                }
-            }) Charsets.UTF_8 else Charsets.ISO_8859_1
-        }
-        if (charset != Charsets.ISO_8859_1) {
-            root.flow().forEach { node ->
-                node.properties.replaceAll { _, values -> values.map { decodeSgfValue(it, charset) } }
-            }
+internal fun readSgf(bytes: ByteArray): List<StudyNode> =
+    SgfParser(bytes.toString(Charsets.ISO_8859_1).removePrefix("\u00ef\u00bb\u00bf"), encoded = true).read()
+
+internal fun readSgf(text: String): List<StudyNode> = SgfParser(text, encoded = false).read()
+
+// Only the framings that can contain an ASCII escape or closing bracket as a trail byte differ.
+private enum class SgfFraming {
+    ASCII, SHIFT_JIS, CHINESE, GB18030;
+
+    fun width(text: String, offset: Int): Int {
+        val lead = text[offset].code
+        return when (this) {
+            ASCII -> 1
+            SHIFT_JIS -> if (lead in 0x81..0x9f || lead in 0xe0..0xfc) 2 else 1
+            CHINESE -> if (lead in 0x81..0xfe) 2 else 1
+            GB18030 -> if (lead !in 0x81..0xfe) 1 else if (text.getOrNull(offset + 1) in '0'..'9') 4 else 2
         }
     }
+
+    companion object {
+        fun of(charset: Charset) = when (charset.name().uppercase(java.util.Locale.ROOT)) {
+            "SHIFT_JIS", "WINDOWS-31J", "X-SJIS_0213", "X-MS932_0213", "X-IBM943", "X-IBM943C" -> SHIFT_JIS
+            "BIG5", "BIG5-HKSCS", "X-BIG5-HKSCS-2001", "X-MS950-HKSCS", "X-MS950-HKSCS-XP",
+            "X-WINDOWS-950", "X-IBM950", "GBK" -> CHINESE
+            "GB18030" -> GB18030
+            else -> ASCII
+        }
+    }
+}
+
+private fun sgfCharset(name: String): Charset {
+    val charset = if (name.length in 1..64) runCatching { Charset.forName(name) }.getOrNull() else null
+    requireNotNull(charset) { "Unsupported SGF charset: ${name.take(64)}" }
+    val delimiters = "();[]\\CA"
+    val safeFraming = SgfFraming.of(charset) != SgfFraming.ASCII ||
+        charset.name().uppercase(java.util.Locale.ROOT) in setOf("UTF-8", "EUC-JP", "EUC-KR", "X-EUC-JP-LINUX",
+            "X-EUC-JP-OPEN", "X-EUC-TW", "EUC-TW", "X-WINDOWS-949", "WINDOWS-949", "GB2312") ||
+        charset.canEncode() && charset.newEncoder().maxBytesPerChar() == 1f
+    require(safeFraming && delimiters.toByteArray(charset).contentEquals(delimiters.toByteArray(Charsets.US_ASCII))) {
+        "Unsupported SGF charset: ${name.take(64)}"
+    }
+    return charset
 }
 
 private fun decodeSgfValue(value: String, charset: Charset): String =
@@ -77,57 +100,127 @@ private fun decodeSgfValue(value: String, charset: Charset): String =
         throw IllegalArgumentException("SGF text does not match ${charset.name()}", e)
     }
 
-// FF[4] collection syntax with a stack for branch boundaries. No property is flattened.
-internal fun readSgf(text: String): List<StudyNode> {
-    val roots = mutableListOf<StudyNode>()
-    val branches = mutableListOf<StudyNode?>()
-    var node: StudyNode? = null
-    var index = 0
-    var token = ' '
-    fun skip() { while (text.getOrNull(index)?.isWhitespace() == true) index++ }
-    while (index < text.length) {
-        skip()
-        val next = text.getOrNull(index++) ?: break
-        when (next) {
-            '(' -> {
-                require(branches.isEmpty() || token in ";)") { "SGF variation has no parent" }
-                branches.add(node)
-            }
-            ')' -> {
-                require(branches.isNotEmpty() && token in ";)") { "Empty or unbalanced SGF tree" }
-                node = branches.removeAt(branches.lastIndex)
-            }
-            ';' -> {
-                require(branches.isNotEmpty() && token != ')') { "Invalid SGF node" }
-                val current = node?.add() ?: StudyNode().also(roots::add)
-                while (true) {
-                    skip()
-                    val start = index
-                    while (text.getOrNull(index) in 'A'..'Z') index++
-                    if (index == start) break
-                    val key = text.substring(start, index)
-                    val values = mutableListOf<String>()
-                    skip()
-                    while (text.getOrNull(index) == '[') {
-                        val valueStart = ++index
-                        while (index < text.length && text[index] != ']') {
-                            if (text[index++] == '\\') index++
-                        }
-                        require(text.getOrNull(index) == ']') { "Unclosed SGF property $key" }
-                        values.add(text.substring(valueStart, index++))
-                        skip()
-                    }
-                    require(values.isNotEmpty()) { "Missing SGF value for $key" }
-                    current.properties[key] = current.properties[key].orEmpty() + values
-                }
-                node = current
-            }
-            else -> throw IllegalArgumentException("Unexpected SGF token at character $index")
-        }
-        token = next
+private fun decodeSgfTree(root: StudyNode, declared: Charset?) {
+    val charset = declared ?: run {
+        // Keep compatibility with unlabelled UTF-8 files and the FF[4] Latin-1 default.
+        val utf8 = root.flow().all { node -> node.properties.values.flatten().all { value ->
+            value.all { it.code < 128 } || runCatching { decodeSgfValue(value, Charsets.UTF_8) }.isSuccess
+        } }
+        if (utf8) Charsets.UTF_8 else Charsets.ISO_8859_1
     }
-    require(branches.isEmpty() && roots.isNotEmpty()) { "Incomplete SGF collection" }
-    return roots
+    if (charset == Charsets.ISO_8859_1) return
+    root.flow().forEach { node ->
+        node.properties.replaceAll { _, values -> values.map { value ->
+            if (value.all { it.code < 128 }) value else decodeSgfValue(value, charset)
+        } }
+    }
+}
+
+private class SgfParser(private val text: String, private val encoded: Boolean) {
+    private var index = 0
+
+    private fun skip() { while (text.getOrNull(index)?.isWhitespace() == true) index++ }
+
+    // With no destination, scan only far enough to find a root CA property.
+    private fun properties(framing: SgfFraming, destination: MutableMap<String, List<String>>? = null): String? {
+        while (true) {
+            skip()
+            val start = index
+            while (text.getOrNull(index) in 'A'..'Z') index++
+            if (index == start) return null
+            val key = text.substring(start, index)
+            val values = destination?.let { mutableListOf<String>() }
+            skip()
+            require(text.getOrNull(index) == '[') { "Missing SGF value for $key" }
+            while (text.getOrNull(index) == '[') {
+                val valueStart = ++index
+                while (index < text.length && text[index] != ']') {
+                    if (text[index] == '\\') index++
+                    if (index < text.length) index += framing.width(text, index)
+                }
+                require(text.getOrNull(index) == ']') { "Unclosed SGF property $key" }
+                if (destination == null && key == "CA") return sgfText(text.substring(valueStart, index++)).trim()
+                values?.add(text.substring(valueStart, index))
+                index++
+                skip()
+            }
+            if (destination != null && values != null) destination[key] = destination[key]?.plus(values) ?: values
+        }
+    }
+
+    private fun encoding(): Charset? {
+        val start = index
+        try {
+            fun declaration(framing: SgfFraming): String? {
+                index = start
+                skip()
+                return if (text.getOrNull(index) == ';') { index++; properties(framing) } else null
+            }
+
+            val plain = runCatching { declaration(SgfFraming.ASCII) }
+            val plainEnd = index.coerceAtMost(text.length)
+            val name = plain.getOrNull()
+            if ((start until plainEnd).none { text[it].code >= 128 }) return plain.getOrThrow()?.let(::sgfCharset)
+
+            // CA may follow text in the root. Only accept a declaration reached using its own framing.
+            val matching = SgfFraming.entries.mapNotNull { framing ->
+                val candidate = if (framing == SgfFraming.ASCII) name else
+                    runCatching { declaration(framing) }.getOrNull()
+                candidate?.let { runCatching { sgfCharset(it) }.getOrNull() }
+                    ?.takeIf { SgfFraming.of(it) == framing }
+            }
+            require(matching.size <= 1) { "Ambiguous SGF charset declaration" }
+            return matching.singleOrNull() ?: plain.getOrThrow()?.let(::sgfCharset)
+        } finally {
+            index = start
+        }
+    }
+
+    // FF[4] collection syntax with a stack for branch boundaries. No property is flattened.
+    fun read(): List<StudyNode> {
+        val roots = mutableListOf<StudyNode>()
+        val branches = mutableListOf<StudyNode?>()
+        var node: StudyNode? = null
+        var token = ' '
+        var charset: Charset? = null
+        var framing = SgfFraming.ASCII
+        while (index < text.length) {
+            skip()
+            val next = text.getOrNull(index++) ?: break
+            when (next) {
+                '(' -> {
+                    require(branches.isEmpty() || token in ";)") { "SGF variation has no parent" }
+                    if (encoded && branches.isEmpty()) {
+                        charset = encoding()
+                        framing = charset?.let(SgfFraming::of) ?: SgfFraming.ASCII
+                    }
+                    branches.add(node)
+                }
+                ')' -> {
+                    require(branches.isNotEmpty() && token in ";)") { "Empty or unbalanced SGF tree" }
+                    node = branches.removeAt(branches.lastIndex)
+                    if (encoded && branches.isEmpty()) {
+                        val root = roots.last()
+                        if (charset != null || "CA" in root.properties) {
+                            require(root.properties["CA"]?.size == 1 &&
+                                charset == Charset.forName(root["CA"].trim())) { "Conflicting SGF charset declarations" }
+                        }
+                        decodeSgfTree(root, charset)
+                    }
+                }
+                ';' -> {
+                    require(branches.isNotEmpty() && token != ')') { "Invalid SGF node" }
+                    val current = node?.add() ?: StudyNode().also(roots::add)
+                    properties(framing, current.properties)
+                    node = current
+                }
+                else -> throw IllegalArgumentException("Unexpected SGF token at character $index")
+            }
+            token = next
+        }
+        require(branches.isEmpty() && roots.isNotEmpty()) { "Incomplete SGF collection" }
+        return roots
+    }
 }
 
 internal fun StudyNode.sgf(exclude: StudyNode? = null): String = sgf(setOfNotNull(exclude))

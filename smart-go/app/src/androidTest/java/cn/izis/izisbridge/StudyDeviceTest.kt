@@ -7,6 +7,7 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.nio.charset.Charset
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
@@ -179,6 +180,80 @@ class StudyDeviceTest {
         assertEquals(LIBRARY_PAGE + 1, first.size)
         assertEquals(first.last().id, second.first().id)
         assertTrue(library.materialized(first.first())!!.offline)
+    }
+
+    @Test fun androidCharsetsKeepMultibyteDelimitersInsideValues() {
+        val samples = listOf("Shift_JIS" to "表ゾ", "windows-31j" to "表ゾ①", "Big5" to "許",
+            "GBK" to "乗", "GB18030" to "乗𠀀", "EUC-JP" to "日本語", "EUC-KR" to "한글", "MS949" to "똠")
+        val bytes = samples.fold(byteArrayOf()) { collection, (name, value) ->
+            val charset = Charset.forName(name)
+            val sgf = "(;C[$value]CA[$name]XX[unknown];B[aa])"
+            assertTrue(name, charset.newEncoder().canEncode(sgf))
+            collection + sgf.toByteArray(charset)
+        }
+        val roots = readSgf(bytes)
+        assertEquals(samples.size, roots.size)
+        for ((root, sample) in roots.zip(samples)) {
+            assertEquals(2, root.flow().count())
+            assertEquals(sample.second, root["C"])
+            assertEquals("unknown", root["XX"])
+            assertEquals(listOf(0), root.children.single().path())
+            assertEquals("aa", root.children.single()["B"])
+        }
+    }
+
+    @Test fun completeOriginalCwiArchiveImportsAndOpensFromLibrary() = isolated { library, directory ->
+        val archive = File(input, "historical/games.tgz")
+        assumeTrue("Place the public CWI games.tgz in study-test-fixtures/historical", archive.isFile)
+        val filter = HistoricalFilter(source = LibrarySource.CWI, flag = "Offline")
+        var checked = 0
+        assertThrows(CancellationException::class.java) {
+            archive.inputStream().use {
+                library.historical.importArchive(LibrarySource.CWI, it, "CWI",
+                    { if (checked >= 1_000) throw CancellationException() }, { count -> checked = count })
+            }
+        }
+        assertEquals(1_000, checked)
+        assertTrue(library.indexed(filter, 0).isEmpty())
+
+        val runtime = Runtime.getRuntime()
+        val baselinePss = android.os.Debug.getPss()
+        var peakPss = baselinePss
+        var peakHeap = 0L
+        val start = android.os.SystemClock.elapsedRealtime()
+        val imported = archive.inputStream().use {
+            library.historical.importArchive(LibrarySource.CWI, it, "Andries Brouwer / CWI", {}) { count ->
+                checked = count
+                if (count % 1_000 == 0) {
+                    peakPss = maxOf(peakPss, android.os.Debug.getPss())
+                    peakHeap = maxOf(peakHeap, runtime.totalMemory() - runtime.freeMemory())
+                }
+            }
+        }
+        val elapsed = android.os.SystemClock.elapsedRealtime() - start
+        assertEquals(99_043, checked)
+        assertEquals(ArchiveResult(97_833, 20, 1_190), imported)
+        library.historical.readableDatabase.rawQuery("SELECT count(*) FROM games WHERE source = 'CWI'", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(imported.added, it.getInt(0))
+        }
+        android.util.Log.i("SmartGoCwi", "checked=$checked added=${imported.added} duplicates=${imported.existing} " +
+            "invalid=${imported.skipped} elapsedMs=$elapsed baselinePssKiB=$baselinePss peakPssKiB=$peakPss " +
+            "peakManagedHeapBytes=$peakHeap maxManagedHeapBytes=${runtime.maxMemory()} " +
+            "databaseBytes=${File(directory, "historical-index.db").length()}")
+
+        val firstPage = library.page(filter, 0, library.all(), true) { fail("Unexpected Library read failure") }
+        assertEquals(LIBRARY_PAGE + 1, firstPage.size)
+        val search = filter.copy(search = "kitani", period = "1933-04", event = "First 10-game match Go versus Kitani")
+        val matches = library.page(search, 0, emptyList(), true) { fail("Unexpected search failure") }
+        val hit = matches.flatten().filter { it.meta("PB") == "Go Seigen" && it.meta("PW") == "Kitani Minoru" }
+            .mapNotNull(library::materialized).first { it.game?.root?.get("RO") == "Game 1" }
+        val review = StudyReview(hit, library)
+        val move = review.game.root.children.single()
+        assertEquals("pd", move["B"])
+        review.go(move)
+        assertEquals(1, review.position.count)
+        android.util.Log.i("SmartGoCwi", "opened=${hit.title} event=${hit.meta("EV")} firstMove=${move["B"]}")
     }
 
     @Test fun discardingAnAiContinuationReturnsToTheSelectedDraft() = isolated { library, _ ->

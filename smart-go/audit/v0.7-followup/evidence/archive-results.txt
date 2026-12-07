@@ -1,0 +1,8 @@
+Archive | Tar members | SGF files | Expanded tar bytes | Largest SGF bytes | Signed-source reader result
+alphago.tgz | 245 | 221 | 962,560 | 26,745 | PASS: 221 SGF members
+cwi.tgz | 103,583 | 99,043 | 233,420,800 | 26,745 | REJECT: Archive contains too many entries (95623 SGF callbacks before rejection)
+dosaku.tgz | 158 | 156 | 348,160 | 2,065 | PASS: 156 SGF members
+go_seigen.tgz | 894 | 891 | 2,048,000 | 2,798 | PASS: 891 SGF members
+jowa.tgz | 299 | 297 | 645,120 | 2,292 | PASS: 297 SGF members
+shusaku.tgz | 473 | 470 | 1,085,440 | 2,226 | PASS: 470 SGF members
+cwi-sgf-only.zip | 99,043 | 99,043 | 138,092,580 | 26,745 | PASS: 99043 SGF members

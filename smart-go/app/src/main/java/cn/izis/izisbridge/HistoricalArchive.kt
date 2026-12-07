@@ -7,7 +7,7 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
 internal fun readHistoricalArchive(input: InputStream, cancelled: () -> Unit,
-                                   expandedLimit: Long = 512L * 1024 * 1024, memberLimit: Int = 100_000,
+                                   expandedLimit: Long = 512L * 1024 * 1024, memberLimit: Int = 200_000,
                                    game: (ByteArray) -> Unit) {
     var expanded = 0L
     var members = 0

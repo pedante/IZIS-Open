@@ -1,4 +1,4 @@
-# Smart Go 0.7.0
+# Smart Go 0.7.1
 
 Smart Go runs on the IZIS touchscreen. For **Local Computer** games it sends board observations over paired TLS to the desktop companion. The companion keeps game history and runs a local KataGo process. Read19 and Kifubara can connect directly for KataGo games and study. The Android app talks to the installed IZIS launcher for sensors, buttons and LEDs.
 
@@ -14,7 +14,9 @@ adb -s "$SERIAL" install --no-streaming -r app/build/outputs/apk/debug/app-debug
 adb -s "$SERIAL" shell am start -n cn.izis.local.smartgo.dev/cn.izis.izisbridge.MainActivity
 ```
 
-The APK supports API 25, version code 12 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go 0.7.0**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
+The APK supports API 25, version code 13 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go 0.7.1**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
+
+The [targeted regression and fixture commands](audit/v0.7.1/VERIFICATION.md) cover international SGFs, the full public CWI archive, and the 0.7 analysis workflow.
 
 ## Run the desktop companion
 
@@ -75,7 +77,7 @@ Open **Library → Historical → Sources**. CWI player and tournament browsing 
 
 - **ELF OpenGo** downloads one annotated game by GoGoD ID. Review identifies the recorded ELF evaluations separately from new engine analysis. [SmartGo single-game download](https://smartgo.com/gogod.html)
 - **Kifubara** opens the catalog in a browser. Import an individually downloaded SGF to keep it in the Library. Hosted review and configured Kifubara engine analysis are available from Review. [Kifubara catalog](https://kifubara.app/games) · [Documented import API](https://kifubara.app/docs/import)
-- **Archive import** accepts CWI ZIP or `.tar.gz` files and user-provided GoGoD ZIP files. Use CWI’s `.tar.gz` option if choosing between published archive formats. Import reports progress and supports cancellation. The Library stores imported records locally and reads their SGFs on demand. The app package contains no historical game collection. [CWI archive formats](https://homepages.cwi.nl/~aeb/go/games/games/index.html) · [GoGoD collection and rights](https://gogodonline.co.uk/)
+- **Archive import** accepts CWI ZIP or `.tar.gz` files, including the original `games.tgz`, and user-provided GoGoD ZIP files. The limits are 200,000 entries, 512 MiB expanded per archive and 12 MiB per SGF. Import reports progress and supports cancellation. The Library stores imported records locally and reads their SGFs on demand. The app package contains no historical game collection. [CWI archive formats](https://homepages.cwi.nl/~aeb/go/games/games/index.html) · [GoGoD collection and rights](https://gogodonline.co.uk/)
 
 ## Test without hardware
 
