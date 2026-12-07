@@ -94,6 +94,7 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState); outState.putString("page", page); outState.putString("exportId", exportId)
         studyUi.saveImport(outState)
     }
+    internal lateinit var dock: LinearLayout
     internal fun dp(v: Int) = (resources.displayMetrics.density * v).toInt()
     internal fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
     internal fun text(value: String, parent: LinearLayout = body): TextView = TextView(this).apply {
@@ -119,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         else -> "Home"
     }
 
-    private fun shape(fill: Int, edge: Int = fill, radius: Int = 12) = GradientDrawable().apply {
+    private fun shape(fill: Int, edge: Int = fill, radius: Int = 8) = GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()
         setColor(fill)
         if (edge != fill) setStroke(dp(1).coerceAtLeast(1), edge)
@@ -134,7 +135,7 @@ class MainActivity : AppCompatActivity() {
         control.background = RippleDrawable(ColorStateList.valueOf(0x2877938c), shape(fill, edge), null)
         control.isAllCaps = false
         control.isSelected = selected
-        control.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        control.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         control.minimumHeight = dp(48)
         control.minHeight = dp(48)
         control.minimumWidth = 0
@@ -190,7 +191,7 @@ class MainActivity : AppCompatActivity() {
             bar.addView(arrow, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
         val label = TextView(this).apply {
-            text = value; textSize = 25f; setTextColor(palette.text); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            text = value; textSize = 25f; setTextColor(palette.text); setTypeface(Typeface.SERIF, Typeface.NORMAL)
             setPadding(if (back == null) 0 else dp(9), 0, 0, 0)
         }
         bar.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
@@ -260,6 +261,8 @@ class MainActivity : AppCompatActivity() {
         }
         body = column().apply { setPadding(0, dp(6), 0, dp(6)) }
         root.addView(ScrollView(this).apply { isFillViewport = true; addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        dock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(dock, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
         if (s == null) { text("Opening Smart Go…"); return }
@@ -277,20 +280,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun home(s: TrainingService) {
-        body.gravity = Gravity.CENTER_HORIZONTAL
-        space(body, 45)
-        val illustration = GoBoardView(this).apply {
+        space(body, 20)
+        val masthead = row()
+        text("Smart Go", masthead).apply {
+            typeface = Typeface.SERIF
+            textSize = 42f
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        masthead.addView(GoBoardView(this).apply {
             size = 9
-            expected = IntArray(81).also { stones ->
-                listOf(56, 48, 49, 59, 30).forEach { stones[it] = 1 }
-                listOf(57, 50, 40, 41, 24).forEach { stones[it] = 2 }
+            expected = IntArray(81).also {
+                for (p in listOf(56, 48, 49, 59, 30)) it[p] = 1
+                for (p in listOf(57, 50, 40, 41, 24)) it[p] = 2
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        body.addView(illustration, LinearLayout.LayoutParams(dp(164), dp(164)))
-        space(body, 29)
-        text("Smart Go").apply { textSize = 41f; setTypeface(Typeface.DEFAULT, Typeface.BOLD); gravity = Gravity.CENTER }
-        space(body, 35)
+        }, LinearLayout.LayoutParams(dp(88), dp(88)))
+        space(body, 24)
+        text("Play").apply { textSize = 23f; typeface = Typeface.SERIF }
         button("New Game") { newGame(s) }.apply { style(this, primary = true); minHeight = dp(58); textSize = 19f }
         s.latestUnfinished()?.let { record ->
             space(body, 10)
@@ -306,14 +312,19 @@ class MainActivity : AppCompatActivity() {
                 s.resumeSaved(record) { ok -> if (ok) go("Match") else showNotice(s) }
             }.apply { minHeight = dp(64); gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(16), 0, dp(10), 0) }
         }
-        space(body, 23)
-        row(body).also { links ->
-            rowButton(links, "⚙  Settings") { go("Settings") }
-            rowButton(links, "Connections") { go("Connections") }
-        }
+        space(body, 16)
+        text("Library").apply { textSize = 23f; typeface = Typeface.SERIF }
         row().also {
-            rowButton(it, "Library") { go("Library") }
-            rowButton(it, "Study") { go("Study") }
+            for (name in listOf("My Games", "Historical", "Favorites"))
+                rowButton(it, name) { studyUi.openCollection(name) }
+        }
+        space(body, 16)
+        text("Study").apply { textSize = 23f; typeface = Typeface.SERIF }
+        button("Josekipedia") { go("Study") }
+        space(body, 24)
+        row().also {
+            rowButton(it, "Settings") { go("Settings") }
+            rowButton(it, "Connections") { go("Connections") }
         }
     }
 
@@ -337,8 +348,8 @@ class MainActivity : AppCompatActivity() {
         }
         button("Physical board help") { help() }
         body.addView(CheckBox(this).apply { text = "Submit stable human moves automatically"; isChecked = s.automaticMoves; setOnCheckedChangeListener { _, value -> s.setAutomaticMoves(value) } })
-        button("Confirm physical move") { s.confirmPhysicalMove() }
-        button("Retry save") { s.retrySave() }
+        if (!s.automaticMoves) button("Confirm physical move") { s.confirmPhysicalMove() }
+        if (s.storageError) button("Retry save") { s.retrySave() }
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         text("Analysis behavior")
         val behavior = spinner(listOf("On demand", "After each move"), body)
@@ -361,6 +372,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun connections(s: TrainingService) {
+        text(if (s.hardware.active) "Physical board connected" else "Physical board unavailable · touchscreen available")
         for ((_, name, status) in providers(s)) {
             val card = column().apply { background = shape(palette.surface, palette.border) }
             body.addView(card)
@@ -392,21 +404,6 @@ class MainActivity : AppCompatActivity() {
         space(body, 13)
         text("Enter on IZIS").setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         for ((id, name, _) in providers(s)) button(name) {
-            fun open() {
-                when (id) {
-                    "desktop" -> desktopDialog(s)
-                    "cloud" -> credentialDialog(s)
-                    "kifubara" -> {
-                        val fields = column()
-                        text("Copy your personal KataGo WebSocket URL from your Kifubara account.", fields)
-                        val url = field("Personal WSS URL", fields, true)
-                        form("Kifubara · Experimental", fields) {
-                            s.configureKifubara(url.text.toString())
-                            url.text.clear()
-                        }
-                    }
-                }
-            }
             val connected = when (id) {
                 "desktop" -> s.desktopConnected
                 "cloud" -> s.cloud.connected
@@ -415,11 +412,27 @@ class MainActivity : AppCompatActivity() {
             if (connected) AlertDialog.Builder(this).setTitle("Disconnect $name?")
                 .setMessage("Your saved game will be available when you reconnect.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Disconnect") { _, _ ->
-                    s.disconnect { if (page == "Configure connections" && !isFinishing && !isDestroyed) safe { open() } }
+                    s.disconnect { if (page == "Configure connections" && !isFinishing && !isDestroyed) safe { configureProvider(s, id) } }
                 }.show()
-            else open()
+            else configureProvider(s, id)
         }
         button("Local setup instructions") { localComputerHelp() }
+    }
+
+    internal fun configureProvider(s: TrainingService, id: String) {
+        when (id) {
+            "desktop" -> desktopDialog(s)
+            "cloud" -> credentialDialog(s)
+            "kifubara" -> {
+                val fields = column()
+                text("Copy your personal KataGo WebSocket URL from your Kifubara account.", fields)
+                val url = field("Personal WSS URL", fields, true)
+                form("Kifubara · Experimental", fields) {
+                    s.configureKifubara(url.text.toString())
+                    url.text.clear()
+                }
+            }
+        }
     }
 
     private fun connectionDetails(s: TrainingService) {
@@ -526,8 +539,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun field(label: String, parent: LinearLayout, secret: Boolean = false, value: String = ""): EditText {
-        text(label, parent)
+        val caption = text(label, parent)
         return EditText(this).apply {
+            id = View.generateViewId()
+            caption.labelFor = id
             setSingleLine(true); setText(value); minHeight = dp(48)
             inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -611,13 +626,12 @@ class MainActivity : AppCompatActivity() {
             statusView = gameStatus()
             teachingAlert = text("").apply { textSize = 14f; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
             keepMove = button("Keep my move") { s.keepTeachingMove() }
-            space(body, 10)
-            row().also {
+            row(dock).also {
                 moveButtons.add(rowButton(it, "Undo") { s.action("undo") })
                 moveButtons.add(rowButton(it, "Pass") { s.action("pass") })
                 moveButtons.add(rowButton(it, "Resign", dangerous = true) { resign(s) })
             }
-            resultButton = button("Score game") { if (s.finishedGame) go("Result") else scoring(s) }
+            resultButton = button("Score game", dock) { if (s.finishedGame) go("Result") else scoring(s) }
         } else {
             val graphPanel = column().apply {
                 background = shape(palette.surface, palette.border)
@@ -628,7 +642,7 @@ class MainActivity : AppCompatActivity() {
             winrateGraph = WinrateGraph(this, palette.jade, palette.muted).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            graphPanel.addView(winrateGraph, LinearLayout.LayoutParams(-1, dp(38)))
+            graphPanel.addView(winrateGraph, LinearLayout.LayoutParams(-1, dp(68)))
             space(body, 6)
             val report = column().apply { background = shape(palette.surface, palette.border) }
             body.addView(report)
@@ -752,7 +766,8 @@ class MainActivity : AppCompatActivity() {
         val preferredRules = if (provider == "desktop") GameRules.JAPANESE else GameRules.CHINESE
         var rules = GameRules.read(uiPrefs.getString("v05.rules", preferredRules.sgf) ?: preferredRules.sgf)
         var komi = uiPrefs.getString("v05.komi", null)?.toDoubleOrNull() ?: rules.defaultKomi
-        var strength = "full"
+        var advanced = false
+        var strength = uiPrefs.getString("v08.strength", "full") ?: "full"
         var rank = uiPrefs.getString("v05.rank", "7k") ?: "7k"
         var ranked = uiPrefs.getBoolean("v05.ranked", true)
         var teaching = uiPrefs.getBoolean("v05.teaching", false)
@@ -804,13 +819,14 @@ class MainActivity : AppCompatActivity() {
             row(fields).also {
                 rowButton(it, "Local Computer", 1.55f, 13f, local) { provider = "desktop"; draw() }
                 rowButton(it, "Read19", 1f, 13f, provider == "cloud") { provider = "cloud"; draw() }
-                rowButton(it, if (provider == "kifubara") "Kifubara ▾" else "More ▾", 1.05f, 13f, provider == "kifubara") {
+                rowButton(it, if (provider == "kifubara") "Kifubara ▾" else "Kifubara ▾", 1.05f, 13f, provider == "kifubara") {
                     AlertDialog.Builder(this).setTitle("More providers")
                         .setItems(arrayOf("Kifubara · Experimental", "Manage connections")) { _, i ->
                             if (i == 0) { provider = "kifubara"; draw() } else { dialog.dismiss(); go("Connections") }
                         }.show()
                 }
             }
+            if (s.credentials.get(provider).isNullOrBlank()) button("Set up ${if (local) "Local Computer" else if (provider == "cloud") "Read19" else "Kifubara"}", fields) { configureProvider(s, provider) }
             if (local) {
                 heading("Engine")
                 row(fields).also {
@@ -867,6 +883,8 @@ class MainActivity : AppCompatActivity() {
                     rowButton(it, title, selected = color == key) { color = key; draw() }
                 }
             }
+            button((if (advanced) "Hide options" else "Game options") + "  ·  ${rules.sgf}  ·  Komi ${formatPoints(komi)}", fields) { advanced = !advanced; draw() }
+            if (!advanced) return
             heading("Rules and komi")
             row(fields).also {
                 GameRules.values().forEach { candidate ->
@@ -913,7 +931,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 s.startAgainst(provider, size, color, useTeaching, "ai:default", options, depth) { ok ->
                     if (ok) {
-                        uiPrefs.edit().putString("v05.engine", engine).putString("v05.rank", rank)
+                        uiPrefs.edit().putString("v08.strength", strength).putString("v05.engine", engine).putString("v05.rank", rank)
                             .putBoolean("v05.ranked", ranked).putBoolean("v05.teaching", teaching)
                             .putString("v04.threshold", threshold.toString()).putString("v05.rules", rules.sgf)
                             .putString("v05.komi", komi.toString()).apply()
@@ -1203,23 +1221,22 @@ class MainActivity : AppCompatActivity() {
                 s.finishedGame -> "Game finished"
                 s.desktop?.optBoolean("teaching_evaluating") == true && !s.remoteGame -> "Checking move…"
                 captureCount > 0 -> "Remove $captureCount captured " + if (captureCount == 1) "stone" else "stones"
+                screen.size < 19 && s.hardware.observed?.withIndex()?.any { (i, stone) ->
+                    val inset = (19 - screen.size) / 2
+                    stone != 0 && (i % 19 !in inset until inset + screen.size || i / 19 !in inset until inset + screen.size)
+                } == true -> "Remove stones outside the ${screen.size}×${screen.size} playing area"
                 physical == null -> "Waiting for the board"
                 s.twoPasses && !s.position.differs() -> "Both players passed"
                 s.notice.isNotBlank() -> s.notice
                 s.checkingPhysicalMove -> "Checking your move…"
                 s.position.differs() && s.pendingPrisoners(screen.size).isNotEmpty() -> "Checking move…"
                 s.position.differs() -> {
-                    val outside = (0 until screen.size * screen.size).map { BoardPosition.fullPoint(it, screen.size) }.toSet()
-                    if (s.position.observed?.indices?.any { it !in outside && s.position.observed!![it] != 0 } == true)
-                        "Remove stones outside the playing area"
-                    else {
-                        val humanColor = screen.human.takeIf {
-                            !s.twoPasses && next == if (it == 1) "B" else "W"
-                        }
-                        val guidance = s.position.guidance(screen.size, humanColor, s.automaticMoves)
-                        val extra = guidance.lineSequence().count { it.startsWith("Remove extra stone") }
-                        if (extra > 1) "Remove $extra marked stones" else guidance.lineSequence().firstOrNull().orEmpty()
+                    val humanColor = screen.human.takeIf {
+                        !s.twoPasses && next == if (it == 1) "B" else "W"
                     }
+                    val guidance = s.position.guidance(screen.size, humanColor, s.automaticMoves)
+                    val extra = guidance.lineSequence().count { it.startsWith("Remove extra stone") }
+                    if (extra > 1) "Remove $extra marked stones" else guidance.lineSequence().firstOrNull().orEmpty()
                 }
                 next == (if (screen.human == 1) "W" else "B") -> "Waiting for AI"
                 mode != null -> if (display != null || s.suggestions != null) mode.label else analysisStatus(s, mode.label, false)
@@ -1326,7 +1343,7 @@ class MainActivity : AppCompatActivity() {
                     (if (quality.count { it.independent && it.loss != null } < 2) "One searched move. Try a deeper analysis for comparisons.\n" else "") +
                     "${name(move.point)} · ${move.loss?.let { "%.1f pts lost".format(it) } ?: "No reliable comparison"}\n" + details(move)
             }
-            "Ownership" -> if (ownership == null) analysisStatus(s, "territory estimate", display != null) else {
+            "Ownership" -> if (ownership == null) analysisStatus(s, "ownership estimate", display != null) else {
                 val blackOwned = ownership.count { it.rgb shr 16 and 255 == 0 }
                 val whiteOwned = ownership.size - blackOwned
                 "Estimated control · Empty intersections\nBlack $blackOwned   ·   White $whiteOwned   ·   ${screen.stones.count { it == 0 } - ownership.size} uncertain" +

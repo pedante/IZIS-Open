@@ -1,6 +1,8 @@
-# Smart Go 0.7.1
+# Smart Go 0.8.0
 
 Smart Go runs on the IZIS touchscreen. For **Local Computer** games it sends board observations over paired TLS to the desktop companion. The companion keeps game history and runs a local KataGo process. Read19 and Kifubara can connect directly for KataGo games and study. The Android app talks to the installed IZIS launcher for sensors, buttons and LEDs.
+
+[Redesign and navigation](audit/v0.8.0/DESIGN.md) · [Visual comparisons](audit/v0.8.0/VISUAL_COMPARISONS.md) · [Installation and board acceptance](audit/v0.8.0/BOARD_ACCEPTANCE.md)
 
 ## Build and install Android
 
@@ -14,7 +16,7 @@ adb -s "$SERIAL" install --no-streaming -r app/build/outputs/apk/debug/app-debug
 adb -s "$SERIAL" shell am start -n cn.izis.local.smartgo.dev/cn.izis.izisbridge.MainActivity
 ```
 
-The APK supports API 25, version code 13 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go 0.7.1**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
+The APK supports API 25, version code 14 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
 
 The [targeted regression and fixture commands](audit/v0.7.1/VERIFICATION.md) cover international SGFs, the full public CWI archive, and the 0.7 analysis workflow.
 

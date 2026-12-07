@@ -153,7 +153,7 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
             self.board_link = PhysicalBoard(size)
             self.izis = Synchronizer(self, self.board_link, debounce=0.6)
             from kivy.uix.button import Button
-            self.connect_button = Button(text="Connect Izis", size_hint=(1, None), height=40)
+            self.connect_button = Button(text="Connect IZIS board", size_hint=(1, None), height=40)
             self.connect_button.bind(on_release=lambda *_: self("izis_connection"))
             self.board_controls.parent.add_widget(self.connect_button)
             from kivy.uix.label import Label
@@ -193,15 +193,15 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
             else:
                 self.board_link.start()
             Clock.schedule_once(lambda dt: setattr(self.connect_button, "text",
-                                "Disconnect Izis" if self.board_link.active else "Connect Izis"), 0)
+                                "Disconnect IZIS board" if self.board_link.active else "Connect IZIS board"), 0)
             self.izis.refresh()
 
         def _do_izis_tick(self):
+            label = f"IZIS {'connected' if self.board_link.active and self.board_link.board is not None else 'disconnected'}"
+            engine = 'ready' if self.engine and self.engine.check_alive() else 'unavailable'
+            self.izis_status.text = f"{label}  ·  KataGo {engine}"
             if self.touch:
                 self.disabled = self.touch.leased
-                label = f"IZIS {'connected' if self.board_link.active and self.board_link.board is not None else 'disconnected'}"
-                engine = 'ready' if self.engine and self.engine.check_alive() else 'unavailable'
-                self.izis_status.text = f"{label}  ·  KataGo {engine}"
                 if self.touch.save_error:
                     try:
                         self.touch.capture()

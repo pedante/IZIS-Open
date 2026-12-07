@@ -12,15 +12,21 @@ internal class WinrateGraph(context: Context, private val line: Int, private val
 
     override fun onDraw(canvas: Canvas) {
         val margin = 6f * resources.displayMetrics.density
-        val w = (width - 2 * margin).coerceAtLeast(0f)
-        val h = (height - 2 * margin).coerceAtLeast(0f)
+        val left = margin * 6
+        val w = (width - left - margin).coerceAtLeast(0f)
+        val h = (height - 3 * margin).coerceAtLeast(0f)
         val end = maxOf(move, samples.keys.maxOrNull() ?: 0, 1)
-        fun x(at: Int) = margin + w * at / end
-        fun y(probability: Double) = margin + h * (1 - probability).toFloat()
+        fun x(at: Int) = left + w * at / end
+        fun y(probability: Double) = margin * 1.5f + h * (1 - probability).toFloat()
         paint.color = guide
         paint.strokeWidth = 1f
-        canvas.drawLine(margin, y(.5), margin + w, y(.5), paint)
-        canvas.drawLine(x(move), margin, x(move), margin + h, paint)
+        paint.textSize = margin * 1.8f
+        for (probability in listOf(0.0, .5, 1.0)) {
+            val y = y(probability)
+            canvas.drawText("${(probability * 100).toInt()}%", 0f, y - (paint.ascent() + paint.descent()) / 2, paint)
+            canvas.drawLine(left, y, left + w, y, paint)
+        }
+        canvas.drawLine(x(move), y(1.0), x(move), y(0.0), paint)
         paint.color = line
         paint.strokeWidth = 2 * resources.displayMetrics.density
         for ((at, probability) in samples) {

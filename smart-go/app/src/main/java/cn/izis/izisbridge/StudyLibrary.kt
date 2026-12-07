@@ -217,7 +217,7 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
 
         if (includeIndex && filter.search.isNotBlank())
             historical.backfillAnnotations({ read(file(it)).optString("sgf").takeIf(String::isNotEmpty) }, unreadable)
-        val keys = if (includeIndex) historical.ordered(filter, unreadable, ::merge) else merge(emptyList<LibraryGame>().iterator())
+        val keys = if (includeIndex) historical.ordered(filter, (page + 2) * LIBRARY_PAGE, unreadable, ::merge) else merge(emptyList<LibraryGame>().iterator())
         val identities = keys.filterNot { '-' in it }.toSet()
         val ids = keys.toSet()
         val indexedVersions = if (includeIndex && identities.isNotEmpty())

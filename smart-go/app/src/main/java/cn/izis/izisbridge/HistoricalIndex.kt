@@ -40,7 +40,7 @@ internal fun historicalMetadata(game: StudyGame, initial: JSONObject): JSONObjec
 }
 
 /** Metadata and read-only archive records. Personal changes stay in the existing Library overlay files. */
-internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, File(context.filesDir, "historical-index.db").absolutePath, null, 3) {
+internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, File(context.filesDir, "historical-index.db").absolutePath, null, 4) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -51,11 +51,19 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
             comments INTEGER NOT NULL, analysis TEXT NOT NULL, identity TEXT NOT NULL, annotations TEXT)""")
         db.execSQL("CREATE INDEX games_date ON games(date, id)")
         db.execSQL("CREATE INDEX games_identity ON games(identity)")
+        collectionIndexes(db)
+    }
+
+    private fun collectionIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX games_favorites_date ON games(date DESC, id) WHERE favorite = 1")
+        db.execSQL("CREATE INDEX games_mine_date ON games(date DESC, id) WHERE mine = 1")
+        db.execSQL("CREATE INDEX games_missing_annotations ON games(id) WHERE annotations IS NULL AND offline = 1")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE games ADD COLUMN mine INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 3) db.execSQL("ALTER TABLE games ADD COLUMN annotations TEXT")
+        if (oldVersion < 4) collectionIndexes(db)
     }
 
     private fun fields(source: LibrarySource, info: JSONObject, title: String = ""): ContentValues {
@@ -188,13 +196,23 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
             buildList { while (cursor.moveToNext()) row(cursor, unreadable)?.let(::add) }
         }
 
-    fun <T> ordered(filter: HistoricalFilter, unreadable: () -> Unit, collect: (Iterator<LibraryGame>) -> T): T =
-        select(filter, null, emptySet()).use { cursor ->
-            collect(generateSequence {
-                while (cursor.moveToNext()) row(cursor, unreadable)?.let { return@generateSequence it }
-                null
-            }.iterator())
+    fun <T> ordered(filter: HistoricalFilter, initialLimit: Int, unreadable: () -> Unit,
+                    collect: (Iterator<LibraryGame>) -> T): T {
+        // API 25 SQLiteCursor counts the entire result on its first move. Bound the common case.
+        var limit: String? = initialLimit.toString()
+        while (true) {
+            select(filter, limit, emptySet()).use { cursor ->
+                val records = generateSequence {
+                    while (cursor.moveToNext()) row(cursor, unreadable)?.let { return@generateSequence it }
+                    null
+                }
+                val result = collect(records.iterator())
+                if (limit == null || !cursor.isAfterLast || cursor.count < initialLimit) return result
+            }
+            // Dense duplicate groups or damaged rows may need more candidates to fill this page.
+            limit = null
         }
+    }
 
     private fun row(cursor: Cursor, unreadable: () -> Unit): LibraryGame? = try {
         val info = JSONObject(cursor.getString(2))

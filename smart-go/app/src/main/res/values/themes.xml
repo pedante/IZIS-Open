@@ -1,18 +1,18 @@
 <resources>
     <style name="Theme.IZISBridge" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#9AD9CD</item>
-        <item name="colorAccent">#9AD9CD</item>
-        <item name="colorSurface">#1A252E</item>
-        <item name="android:windowBackground">#111920</item>
-        <item name="android:statusBarColor">#111920</item>
-        <item name="android:navigationBarColor">#111920</item>
+        <item name="colorPrimary">#9CD8B8</item>
+        <item name="colorAccent">#9CD8B8</item>
+        <item name="colorSurface">#202C29</item>
+        <item name="android:windowBackground">#151D1C</item>
+        <item name="android:statusBarColor">#151D1C</item>
+        <item name="android:navigationBarColor">#151D1C</item>
     </style>
     <style name="Theme.IZISBridge.Light" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">#1D6857</item>
-        <item name="colorAccent">#1D6857</item>
-        <item name="colorSurface">#FCFDF9</item>
-        <item name="android:windowBackground">#F1F5F0</item>
-        <item name="android:statusBarColor">#E6EEE7</item>
+        <item name="colorPrimary">#245D44</item>
+        <item name="colorAccent">#245D44</item>
+        <item name="colorSurface">#FFFCF5</item>
+        <item name="android:windowBackground">#F6F2E9</item>
+        <item name="android:statusBarColor">#F6F2E9</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">#1D2E29</item>
     </style>

@@ -10,6 +10,15 @@ import kotlin.random.Random
 
 internal data class BoardDot(val point: Int, val color: Int, val rank: Int? = null, val hollow: Boolean = false)
 
+private const val BOARD_COLUMNS = "ABCDEFGHJKLMNOPQRSTUVWXYZ"
+
+internal fun selectedIntersection(coordinate: String, size: Int): Int? {
+    val value = coordinate.trim().uppercase(java.util.Locale.ROOT)
+    val col = BOARD_COLUMNS.indexOf(value.firstOrNull() ?: ' ')
+    val row = value.drop(1).toIntOrNull() ?: return null
+    return if (col in 0 until size && row in 1..size) (row - 1) * size + col else null
+}
+
 class GoBoardView(context: Context) : View(context) {
     var size = 19
     var expected = IntArray(361)
@@ -23,6 +32,11 @@ class GoBoardView(context: Context) : View(context) {
     var lastMove: Int? = null
     var coordinates = false
     var onPoint: ((Int) -> Unit)? = null
+        set(value) {
+            field = value
+            isClickable = value != null
+            isFocusable = value != null
+        }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val stoneColors = arrayOf(
         intArrayOf(0xff474d52.toInt(), 0xff252b31.toInt(), 0xff11171b.toInt()),
@@ -227,11 +241,31 @@ class GoBoardView(context: Context) : View(context) {
             val y = size - 1 - ((event.y - top - edge) / step).roundToInt()
             if (x in 0 until size && y in 0 until size) {
                 action(y * size + x)
-                performClick()
+                super.performClick()
             }
         }
         return true
     }
 
-    override fun performClick(): Boolean { super.performClick(); return true }
+    override fun performClick(): Boolean {
+        super.performClick()
+        val select = onPoint ?: return false
+        val columns = BOARD_COLUMNS.take(size)
+        val input = android.widget.EditText(context).apply {
+            isSingleLine = true
+            hint = "Coordinate, e.g. A1"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        }
+        val dialog = android.app.AlertDialog.Builder(context).setTitle("Select intersection")
+            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Select", null).show()
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val point = selectedIntersection(input.text.toString(), size)
+            if (point == null) input.error = "Use A1 through ${columns.last()}$size. Skip I."
+            else {
+                dialog.dismiss()
+                select(point)
+            }
+        }
+        return true
+    }
 }

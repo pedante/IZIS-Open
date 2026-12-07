@@ -55,7 +55,7 @@ internal fun variationLayout(root: StudyNode, current: StudyNode, concealFuture:
 
 internal class StudyVariationTree(activity: MainActivity, review: StudyReview, layout: VariationLayout,
                                   select: ((StudyNode) -> Unit)?) : FrameLayout(activity) {
-    private val cellSize = activity.dp(46).coerceAtLeast(1)
+    private val cellSize = activity.dp(48).coerceAtLeast(1)
 
     init {
         val graph = Graph(activity, review, layout, select)
