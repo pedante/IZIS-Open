@@ -722,13 +722,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun updatePlayerPanel(panel: LinearLayout, color: Int, active: Boolean, label: String, details: String) {
-        panel.background = shape(if (active) palette.jadeSurface else palette.surface, if (active) palette.jade else palette.border)
-        (panel.getChildAt(0) as TextView).apply {
-            text = if (color == 1) "●  Black" else "○  White"
-            setTextColor(if (active) palette.jade else palette.muted)
+        if (panel.tag != active) {
+            panel.tag = active
+            panel.background = shape(if (active) palette.jadeSurface else palette.surface, if (active) palette.jade else palette.border)
+            (panel.getChildAt(0) as TextView).apply {
+                showText(if (color == 1) "●  Black" else "○  White")
+                setTextColor(if (active) palette.jade else palette.muted)
+            }
         }
-        (panel.getChildAt(1) as TextView).text = label
-        (panel.getChildAt(2) as TextView).text = details
+        (panel.getChildAt(1) as TextView).showText(label)
+        (panel.getChildAt(2) as TextView).showText(details)
+    }
+
+    private fun TextView.showText(value: String) {
+        if (text.toString() != value) text = value
     }
     private fun resign(s: TrainingService) {
         val dialog = AlertDialog.Builder(this).setTitle("Resign this game?")
@@ -1242,9 +1249,9 @@ class MainActivity : AppCompatActivity() {
                 mode != null -> if (display != null || s.suggestions != null) mode.label else analysisStatus(s, mode.label, false)
                 else -> ""
             }
-            statusView?.apply { text = status; visibility = if (status.isEmpty()) View.INVISIBLE else View.VISIBLE }
+            statusView?.apply { showText(status); visibility = if (status.isEmpty()) View.INVISIBLE else View.VISIBLE }
             teachingAlert?.apply {
-                text = s.teachingMessage
+                showText(s.teachingMessage)
                 visibility = if (text.isBlank() || s.desktop?.optBoolean("teaching_evaluating") == true) View.GONE else View.VISIBLE
             }
             keepMove?.visibility = if (s.canKeepTeachingMove) View.VISIBLE else View.GONE
@@ -1254,7 +1261,7 @@ class MainActivity : AppCompatActivity() {
                     (i == 2 || ready && (i != 1 || !s.twoPasses && next == (if (screen.human == 1) "B" else "W")))
             }
             resultButton?.apply {
-                text = if (s.finishedGame) "Game result" else "Score game"
+                showText(if (s.finishedGame) "Game result" else "Score game")
                 visibility = if (s.finishedGame || s.twoPasses) View.VISIBLE else View.GONE
                 isEnabled = s.finishedGame || ready
             }
@@ -1301,21 +1308,21 @@ class MainActivity : AppCompatActivity() {
         val moveNumber = if (s.remoteGame) s.game?.moves?.size ?: 0 else s.desktop?.optInt("depth") ?: 0
         val samples = s.winrateHistory.let { if (black == null) it else it + (moveNumber to black) }
         val currentWinrate = samples[moveNumber]
-        winrateLabel?.text = when {
+        winrateLabel?.showText(when {
             currentWinrate != null -> "Winrate · Black ${pct(currentWinrate)}   White ${pct(1 - currentWinrate)}" +
                 (rootLead?.let { "   ·   $it" } ?: "")
             s.waitingForAnalysis && s.analysisProblem == null -> "Winrate · Waiting for AI…"
             else -> "Winrate · No estimate at move $moveNumber"
-        }
+        })
         winrateGraph?.let { it.samples = samples; it.move = moveNumber; it.invalidate() }
         undoFromAnalysis?.isEnabled = moveNumber > 0 && !s.storageError &&
             s.position.ready(android.os.SystemClock.elapsedRealtime())
         retryAnalysis?.apply {
-            text = if (s.analysisProblem == null) "Analyze position" else "Retry analysis"
+            showText(if (s.analysisProblem == null) "Analyze position" else "Retry analysis")
             visibility = if (display == null && (!s.waitingForAnalysis || s.analysisProblem != null)) View.VISIBLE else View.GONE
             isEnabled = true
         }
-        analysisTitle?.text = if (selected == "Winrate") "Winrate" else mode?.label ?: "Analysis"
+        analysisTitle?.showText(if (selected == "Winrate") "Winrate" else mode?.label ?: "Analysis")
         fun name(point: Int?) = if (point == null) "Pass" else "${"ABCDEFGHJKLMNOPQRST"[point % screen.size]}${point / screen.size + 1}"
         fun details(move: SearchedMove): String = listOfNotNull(
             move.score?.let(::scoreLeadText), move.winrate?.let { "Black ${pct(it)}" }, "${move.visits} visits",
