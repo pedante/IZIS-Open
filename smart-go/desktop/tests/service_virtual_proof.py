@@ -131,8 +131,10 @@ def exercise():
         assert state['depth'] == 2, state['status']
         observe(state['stones']); assert state['ready']
         passed('Real KataGo opponent move and placement confirmation')
-        bad = state['stones'] + [[8, 8, 'W']]; observe(bad)
-        result = call('physical_proposal', point=[8, 8], color='W', physical=grid(bad))
+        occupied = {(x, y) for x, y, _ in state['stones']}
+        point = next([x, y] for x in range(9) for y in range(9) if (x, y) not in occupied)
+        bad = state['stones'] + [[*point, 'W']]; observe(bad)
+        result = call('physical_proposal', point=point, color='W', physical=grid(bad))
         assert not result['proposal']['accepted'] and state['depth'] == 2 and state['correction']['remove']
         passed('Rejected wrong-color proposal and correction')
         observe(state['stones']); done = threading.Event()

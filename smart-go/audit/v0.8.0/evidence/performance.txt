@@ -1,0 +1,15 @@
+--------- beginning of system
+--------- beginning of main
+12-08 08:05:01.673 18229 18245 I SmartGoCwi: checked=99043 added=97833 duplicates=1190 invalid=20 elapsedMs=324987 baselinePssKiB=64644 peakPssKiB=80570 peakManagedHeapBytes=11702560 maxManagedHeapBytes=268435456 databaseBytes=300437504
+12-08 08:05:03.850 18229 18245 I SmartGoCwi: opened=Go Seigen vs Kitani Minoru event=First 10-game match Go versus Kitani firstMove=pd
+12-08 08:05:07.421 18229 18245 I SmartGo07Perf: 201 transitions 503ms, document 100090 → 100090 bytes, cursor 97 bytes
+
+Visible Kitani game, end-to-end seconds 13.36
+light 03-search
+Total frames rendered: 228
+Janky frames: 162 (71.05%)
+50th percentile: 20ms
+90th percentile: 34ms
+95th percentile: 40ms
+99th percentile: 73ms
+PASS archive

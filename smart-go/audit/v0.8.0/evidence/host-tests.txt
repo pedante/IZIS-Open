@@ -1,0 +1,66 @@
+pass BoardCoordinateTest.keyboardCoordinatesFollowBoardOrientation
+pass ClockButtonsTest.onlyWhiteLongPressAndNoDuplicate
+pass ExampleUnitTest.addition_isCorrect
+pass LedControllerTest.stoneGuidanceUsesGreenForBlackAndWhiteForWhite
+pass LedControllerTest.releaseRequiresAlcAndRetriesOnlyOnce
+pass LedControllerTest.openingStudyClearsThePreviousFrameBeforeShowingNewOptions
+pass LedControllerTest.switchingColoredOverlaysLeavesSmallBoardFramesAlone
+pass LedControllerTest.removalCorrectionLightsAnOccupiedPointAtEveryBrightness
+pass LedControllerTest.movesAndSuggestionRemovalLeaveFrameAlone
+pass LedControllerTest.studyRecoversOnlyFromRecognizedCompactSnapshotSizes
+skip LiveRead19Test.realWebSocketAnalysisAndBearerUsageWhenAvailable
+pass PhoneSetupTest.phoneDiscoverySelectsOnlyFoundHostsAndKeepsPairingSeparate
+pass PhoneSetupTest.discoveryUsesTheSelectedInterfaceSubnet
+pass PhoneSetupTest.cancellationExpiryAndExistingPairing
+pass PhoneSetupTest.servesPrivateFormOverTlsAndClosesAfterValidatedSave
+pass PhysicalPositionTest.wrongColorAndCapturedStonesHaveScreenGuidance
+pass PhysicalPositionTest.confirmationStabilityAndReconnect
+pass PhysicalPositionTest.outsideStoneAndMultipleChangesCannotPropose
+pass PhysicalPositionTest.displacedStonesRemainCorrectionsUntilRestored
+pass PhysicalPositionTest.quickReplyAfterPlayingTheOpponentStone
+pass Read19OfflineTest.existingRequestPathAndTimeoutPreserveGame
+pass Read19OfflineTest.offlineCandidatesRemainRecommendationsUntilControllerPlays
+pass SgfEncodingTest.declaredCharsetsPreserveCommentsEscapesUnknownPropertiesAndBranches
+pass SgfEncodingTest.mixedCollectionResetsFramingAndFallbackAtEachTree
+pass SgfEncodingTest.publishedJapaneseTextTranscodesWithoutChangingTheParsedGame
+pass SgfEncodingTest.trailBytesAreNotEscapesOrBrackets
+pass SgfEncodingTest.rejectsMalformedBytesUnsupportedAndConflictingDeclarations
+pass StudyGameTest.preservesNodeEvaluationsWithoutDisplayingLegacyDepthOnlyValues
+pass StudyGameTest.readsRootCharsetPerTreeAndPreservesUnknownAndComposedProperties
+pass StudyGameTest.sgfGrammarPreservesSetupPassAndCustomProperties
+pass StudyGameTest.recordedReplacementAndMarkupAreIndependentOfLiveLegality
+pass StudyGameTest.reviewCaptureTotalsFollowTheSelectedLine
+pass StudyGameTest.variationTreeKeepsMainLineAndNestedAlternativesConnected
+pass StudyGameTest.rankedAnalysisCandidatesKeepScreenAndBoardColorsAligned
+pass StudyGameTest.realElfRecordRoundTripsAllBranchesAndAnalysis
+pass StudyLibraryTest.reconcilesNotesAndPreservesAbandonedAndPersonalVariations
+pass StudyLibraryTest.newestFirstSortsLocalAndOgsGamesFromTheSameDay
+pass TrainingTest.captureSuicideUndoAndSgfRecovery
+pass TrainingTest.fullGridAndReviewedLighting
+pass TrainingTest.candidateRankingUsesProviderOrder
+pass TrainingTest.koCannotBeRecaptured
+pass TrainingTest.teachingUsesBlackPerspectiveForBothPlayers
+pass TrainingTest.physicalCorrectionCannotPlayOrRepeatAiMove
+pass TrainingTest.usageUsesOnlyContractFieldsAndRejectsInvalidCounters
+pass V04AnalysisTest.policyOwnershipAndSearchedQualityUseDifferentFields
+pass V04AnalysisTest.timerActionsAndDebounceAreIndependent
+pass V04AnalysisTest.sparseQualityUsesSearchedScoresAndWinrateFollowsTheSavedPosition
+pass V04AnalysisTest.validatesRanksProviderUrlsAndBrightness
+pass V05GameplayTest.policyPlacesAndPassAreRawProbabilities
+pass V05GameplayTest.chosenRulesAndResultSurviveReplay
+pass V05GameplayTest.earlyPrisonersAndBoardCoordinates
+pass V05GameplayTest.japaneseAgreedSekiEyeIsNeutral
+
+................................................................         [100%]
+64 passed in 5.78s
+
+PASS: A cannot time out B, B expires at its own deadline, cancelled C cannot deliver into D, and D finishes once.
+
+PASS: Full ELF game on the new paired study endpoint: 326 KataGo positions, main game unchanged
+PASS: Study analysis cancellation
+PASS: Chinese rules and custom komi, authenticated local KataGo analysis, and shared KaTrain cache
+PASS: Physical proposal accepted without old equality gate
+PASS: Real KataGo opponent move and placement confirmation
+PASS: Rejected wrong-color proposal and correction
+PASS: Capture removal, duplicate suppression and stale rejection
+PASS: Reconnect and saved-history preservation
