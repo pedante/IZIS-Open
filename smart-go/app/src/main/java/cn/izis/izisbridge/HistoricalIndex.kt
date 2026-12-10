@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
 import android.database.Cursor
+import android.os.CancellationSignal
 import java.io.File
 import java.io.InputStream
 import java.util.Locale
@@ -41,6 +42,9 @@ internal fun historicalMetadata(game: StudyGame, initial: JSONObject): JSONObjec
 
 /** Metadata and read-only archive records. Personal changes stay in the existing Library overlay files. */
 internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, File(context.filesDir, "historical-index.db").absolutePath, null, 4) {
+    @Volatile var upgrading = false
+        private set
+
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -61,9 +65,12 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) db.execSQL("ALTER TABLE games ADD COLUMN mine INTEGER NOT NULL DEFAULT 0")
-        if (oldVersion < 3) db.execSQL("ALTER TABLE games ADD COLUMN annotations TEXT")
-        if (oldVersion < 4) collectionIndexes(db)
+        upgrading = true
+        try {
+            if (oldVersion < 2) db.execSQL("ALTER TABLE games ADD COLUMN mine INTEGER NOT NULL DEFAULT 0")
+            if (oldVersion < 3) db.execSQL("ALTER TABLE games ADD COLUMN annotations TEXT")
+            if (oldVersion < 4) collectionIndexes(db)
+        } finally { upgrading = false }
     }
 
     private fun fields(source: LibrarySource, info: JSONObject, title: String = ""): ContentValues {
@@ -164,15 +171,16 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
         writableDatabase.update("games", values, "id = ?", arrayOf(entry.id))
     }
 
-    fun backfillAnnotations(overlay: (String) -> String?, unreadable: () -> Unit) {
+    fun backfillAnnotations(overlay: (String) -> String?, unreadable: () -> Unit, signal: CancellationSignal?) {
         val db = writableDatabase
         // Backfill a bounded batch of IDs at a time. Large SGFs never enter this cursor.
         var after = ""
         while (true) {
             val ids = db.rawQuery("SELECT id FROM games WHERE annotations IS NULL AND offline = 1 AND id > ? ORDER BY id LIMIT 64",
-                arrayOf(after)).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+                arrayOf(after), signal).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
             if (ids.isEmpty()) return
             for (id in ids) {
+                signal?.throwIfCanceled()
                 val annotations = try {
                     (overlay(id) ?: content(id))?.let { StudyGame(readSgf(it).single()).annotationText() }.orEmpty()
                 } catch (_: Exception) {
@@ -186,24 +194,33 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
     }
 
     fun query(filter: HistoricalFilter, offset: Int, limit: Int = LIBRARY_PAGE + 1,
-              identities: Set<String> = emptySet(), unreadable: () -> Unit = {}): List<LibraryGame> =
-        select(filter, if (limit < 0) null else "$offset, $limit", identities).use { cursor ->
-            buildList { while (cursor.moveToNext()) row(cursor, unreadable)?.let(::add) }
+              identities: Set<String> = emptySet(), signal: CancellationSignal? = null, unreadable: () -> Unit = {}): List<LibraryGame> =
+        select(filter, if (limit < 0) null else "$offset, $limit", identities, signal = signal).use { cursor ->
+            buildList { while (cursor.moveToNext()) {
+                signal?.throwIfCanceled()
+                row(cursor, unreadable)?.let(::add)
+            } }
         }
 
-    fun byIds(filter: HistoricalFilter, ids: Set<String>, unreadable: () -> Unit): List<LibraryGame> =
-        select(filter, null, emptySet(), ids).use { cursor ->
-            buildList { while (cursor.moveToNext()) row(cursor, unreadable)?.let(::add) }
+    fun byIds(filter: HistoricalFilter, ids: Set<String>, signal: CancellationSignal?, unreadable: () -> Unit): List<LibraryGame> =
+        select(filter, null, emptySet(), ids, signal).use { cursor ->
+            buildList { while (cursor.moveToNext()) {
+                signal?.throwIfCanceled()
+                row(cursor, unreadable)?.let(::add)
+            } }
         }
 
-    fun <T> ordered(filter: HistoricalFilter, initialLimit: Int, unreadable: () -> Unit,
+    fun <T> ordered(filter: HistoricalFilter, initialLimit: Int, signal: CancellationSignal?, unreadable: () -> Unit,
                     collect: (Iterator<LibraryGame>) -> T): T {
         // API 25 SQLiteCursor counts the entire result on its first move. Bound the common case.
         var limit: String? = initialLimit.toString()
         while (true) {
-            select(filter, limit, emptySet()).use { cursor ->
+            select(filter, limit, emptySet(), signal = signal).use { cursor ->
                 val records = generateSequence {
-                    while (cursor.moveToNext()) row(cursor, unreadable)?.let { return@generateSequence it }
+                    while (cursor.moveToNext()) {
+                        signal?.throwIfCanceled()
+                        row(cursor, unreadable)?.let { return@generateSequence it }
+                    }
                     null
                 }
                 val result = collect(records.iterator())
@@ -225,7 +242,8 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
         null
     }
 
-    private fun select(filter: HistoricalFilter, limit: String?, identities: Set<String>, ids: Set<String> = emptySet()): Cursor {
+    private fun select(filter: HistoricalFilter, limit: String?, identities: Set<String>, ids: Set<String> = emptySet(),
+                       signal: CancellationSignal? = null): Cursor {
         val clauses = mutableListOf<String>()
         val args = mutableListOf<String>()
         fun condition(sql: String, value: String) { clauses.add(sql); args.add(value) }
@@ -261,9 +279,14 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
             "Board size" -> "size ASC"; "Comments" -> "comments DESC"; "AI coverage" -> "CASE analysis WHEN 'Complete AI' THEN 0 WHEN 'Partial AI' THEN 1 ELSE 2 END"
             "Favorites" -> "favorite DESC"; else -> "date DESC"
         }
-        val where = clauses.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
-        return readableDatabase.query("games", arrayOf("id", "source", "info", "offline", "title", "favorite", "mine"),
-            where, args.toTypedArray(), null, null, "$order, id", limit)
+        signal?.throwIfCanceled()
+        val sql = buildString {
+            append("SELECT id, source, info, offline, title, favorite, mine FROM games")
+            if (clauses.isNotEmpty()) append(clauses.joinToString(" AND ", " WHERE "))
+            append(" ORDER BY $order, id")
+            if (limit != null) append(" LIMIT $limit")
+        }
+        return readableDatabase.rawQuery(sql, args.toTypedArray(), signal)
     }
 }
 

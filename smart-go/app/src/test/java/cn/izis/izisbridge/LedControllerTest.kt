@@ -4,6 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LedControllerTest {
+    @Test fun changingReviewSuggestionsClearsTheOldPatternAndRestoresTurn() {
+        val sent = mutableListOf<String>()
+        val leds = LedController({ assertTrue(LedController.allowed(it)); sent.add(it) }, {})
+        val options = mapOf(181 to LedController.GREEN)
+        leds.display(options, turn = 1, review = true)
+        leds.tick(0)
+        leds.receive("~LOS#")
+        leds.tick(1)
+        leds.display(emptyMap(), turn = 2, review = true)
+        leds.receive("~HSM#")
+        leds.tick(2)
+        leds.receive("~ALC#")
+        leds.tick(3)
+        leds.receive("~LOS#")
+        assertEquals(listOf("~LED11#", LedController.batch(options), "~RGC#", "~LED21#"), sent)
+        leds.cleanup()
+        leds.tick(4)
+        leds.receive("~ALC#")
+        leds.tick(5)
+        assertFalse(leds.clean())
+        leds.receive("~LOS#")
+        assertTrue(leds.clean())
+        assertEquals(listOf("~RGC#", "~LED10#"), sent.takeLast(2))
+    }
+
     @Test fun studyRecoversOnlyFromRecognizedCompactSnapshotSizes() {
         for (size in listOf(81, 169, 225)) assertTrue(BoardPosition.isCompactSnapshot("~SDA${"0".repeat(size)}#"))
         assertFalse(BoardPosition.isCompactSnapshot("~SDA${"0".repeat(361)}#"))

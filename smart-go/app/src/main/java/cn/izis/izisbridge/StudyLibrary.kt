@@ -116,8 +116,9 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         return game
     }
 
-    fun all(onUnreadable: () -> Unit = {}): List<LibraryGame> {
+    fun all(signal: android.os.CancellationSignal? = null, onUnreadable: () -> Unit = {}): List<LibraryGame> {
         val local = old.all().mapNotNull { record ->
+            signal?.throwIfCanceled()
             recordOrSkip(onUnreadable) {
                 val id = "izis-${record.getString("profile")}-${record.getString("id")}"
                 val properties = withCursor(id, overlay(id, onUnreadable))
@@ -140,6 +141,7 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         }
         val online = recordOrSkip(onUnreadable) { read(ogs) }?.optJSONArray("rows") ?: JSONArray()
         val remote = (0 until online.length()).mapNotNull { i ->
+            signal?.throwIfCanceled()
             recordOrSkip(onUnreadable) {
                 val row = online.getJSONObject(i)
                 "ogs-${row.getLong("id")}" to row
@@ -149,6 +151,7 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
             .filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }
             .filter { it.startsWith("sgf-") || it.startsWith("ogs-") }.toSet()
         return local + (saved + remote.keys).mapNotNull { id ->
+            signal?.throwIfCanceled()
             recordOrSkip(onUnreadable) {
                 val overlay = withCursor(id, read(file(id)))
                 val metadata = remote[id] ?: overlay.optJSONObject("metadata") ?: return@recordOrSkip null
@@ -194,9 +197,9 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
     }
 
     fun page(filter: HistoricalFilter, page: Int, local: List<LibraryGame>, includeIndex: Boolean,
-             unreadable: () -> Unit): List<List<LibraryGame>> {
+             signal: android.os.CancellationSignal? = null, unreadable: () -> Unit): List<List<LibraryGame>> {
         val comparator = libraryOrder(filter.sort)
-        val matching = local.filter { it.matches(filter.search) }
+        val matching = local.filter { signal?.throwIfCanceled(); it.matches(filter.search) }
         val sorted = matching.sortedWith(comparator)
         fun merge(indexed: Iterator<LibraryGame>): List<String> {
             var index = 0
@@ -216,15 +219,15 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         }
 
         if (includeIndex && filter.search.isNotBlank())
-            historical.backfillAnnotations({ read(file(it)).optString("sgf").takeIf(String::isNotEmpty) }, unreadable)
-        val keys = if (includeIndex) historical.ordered(filter, (page + 2) * LIBRARY_PAGE, unreadable, ::merge) else merge(emptyList<LibraryGame>().iterator())
+            historical.backfillAnnotations({ read(file(it)).optString("sgf").takeIf(String::isNotEmpty) }, unreadable, signal)
+        val keys = if (includeIndex) historical.ordered(filter, (page + 2) * LIBRARY_PAGE, signal, unreadable, ::merge) else merge(emptyList<LibraryGame>().iterator())
         val identities = keys.filterNot { '-' in it }.toSet()
         val ids = keys.toSet()
         val indexedVersions = if (includeIndex && identities.isNotEmpty())
-            historical.query(filter, 0, -1, identities, unreadable) else emptyList()
+            historical.query(filter, 0, -1, identities, signal, unreadable) else emptyList()
         val indexedSingles = if (includeIndex && keys.any { '-' in it })
-            historical.byIds(filter, ids.filter { '-' in it }.toSet(), unreadable) else emptyList()
-        val groups = (matching.filter { it.groupKey() in ids } + (indexedVersions + indexedSingles).map { hydrated(it, unreadable) })
+            historical.byIds(filter, ids.filter { '-' in it }.toSet(), signal, unreadable) else emptyList()
+        val groups = (matching.filter { it.groupKey() in ids } + (indexedVersions + indexedSingles).map { signal?.throwIfCanceled(); hydrated(it, unreadable) })
             .groupBy { it.groupKey() }
         return keys.mapNotNull { groups[it]?.sortedWith(comparator) }
     }

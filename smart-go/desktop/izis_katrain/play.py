@@ -62,6 +62,14 @@ def _desktop_recorded(value):
         return False
 
 
+OPPONENT_SPEEDS = {
+    "VERY_FAST": (16, 0.35),
+    "FAST": (32, 0.75),
+    "BALANCED": (64, 2.0),
+    "DEEP": (400, 8.0),
+}
+
+
 class TouchPlay:
     def __init__(self, app):
         self.evaluation_revision = 0
@@ -80,6 +88,8 @@ class TouchPlay:
         self.issue = ""
         self.ai_blocked = None
         self.manual = None
+        self.opponent_speed = None
+        self.opponent_budget = None
 
     def reset(self, options):
         app = self.app
@@ -89,17 +99,17 @@ class TouchPlay:
     def configure(self, value):
         self.visits, self.after_each = analysis_options(value)
 
-    def key(self, node, visits, profile=None):
+    def key(self, node, visits, profile=None, max_time=None):
         engine = self.app.engine
         history = tuple((tuple(n.moves), tuple(n.placements)) for n in node.nodes_from_root)
         return (id(engine), engine.query_generation, node.board_size, str(node.ruleset), node.komi,
-                node.initial_player, node.next_player, history, visits, profile)
+                node.initial_player, node.next_player, history, visits, profile, max_time)
 
-    def result(self, node, visits=None, profile=None):
-        return self.cache.get(self.key(node, self.visits if visits is None else visits, profile))
+    def result(self, node, visits=None, profile=None, max_time=None):
+        return self.cache.get(self.key(node, self.visits if visits is None else visits, profile, max_time))
 
-    def request(self, node, visits, profile=None):
-        key = self.key(node, visits, profile)
+    def request(self, node, visits, profile=None, max_time=None, opponent=False):
+        key = self.key(node, visits, profile, max_time)
         if key in self.cache or key in self.failed or self.job:
             return
         marker = object()
@@ -143,11 +153,14 @@ class TouchPlay:
                 self.issue = "Analysis unavailable. Check the engine and retry."
                 self.job = None
 
+        overrides = {"humanSLProfile": profile} if profile else {}
+        if max_time is not None:
+            overrides["maxTime"] = max_time
         try:
             self.app.engine.request_analysis(node, callback=lambda result, partial: self.app("touch_analysis", apply_result, result, partial),
                                              error_callback=lambda result: self.app("touch_analysis", apply_error, result), visits=visits,
                                              report_every=None, ownership=True, smartgo=True,
-                                             extra_settings={"humanSLProfile": profile} if profile else {})
+                                             priority=10 if opponent else 0, extra_settings=overrides)
         except Exception:
             apply_error(None)
 
@@ -174,27 +187,35 @@ class TouchPlay:
             return
         if self.original is not None:
             return
-        if self.manual is node:
-            self.request(node, self.visits)
-        if not ready:
-            return
-        if (self.after_each and node.parent or self.options["threshold"] is not None and self.app.next_player_info.human):
-            self.request(node, self.visits)
-        if self.app.next_player_info.ai and self.ai_blocked is not node:
-            if node.move and node.move.is_pass and node.parent.move and node.parent.move.is_pass:
+        if ready and self.app.next_player_info.ai:
+            if self.ai_blocked is node or node.move and node.move.is_pass and node.parent.move and node.parent.move.is_pass:
                 return
             strength = self.options["strength"]
-            visits = {"human": 2, "limited": 16}.get(strength, 64)
             profile = "rank_" + self.options["rank"] if strength == "human" else None
-            result = self.result(node, visits, profile)
+            if self.opponent_budget is None or self.opponent_budget[0] is not node:
+                if self.job:
+                    return
+                visits, max_time = OPPONENT_SPEEDS.get(self.opponent_speed,
+                    ({"human": 2, "limited": 16}.get(strength, 64), None))
+                self.opponent_budget = node, visits, max_time
+            _, visits, max_time = self.opponent_budget
+            result = self.result(node, visits, profile, max_time)
             if result is None:
-                self.request(node, visits, profile)
+                self.request(node, visits, profile, max_time, opponent=True)
                 return
             try:
                 self.play_ai(game, node, result, profile)
             except Exception:
                 self.ai_blocked = node
                 self.issue = "Selected opponent could not produce a legal move. Check the engine and retry."
+
+            return
+        if self.opponent_budget and self.opponent_budget[0] is not node:
+            self.opponent_budget = None
+        if self.manual is node:
+            self.request(node, self.visits)
+        if ready and (self.after_each and node.parent or self.options["threshold"] is not None and self.app.next_player_info.human):
+            self.request(node, self.visits)
 
     def play_ai(self, game, node, result, profile):
         from katrain.core.ai import generate_ai_move

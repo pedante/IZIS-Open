@@ -1,0 +1,572 @@
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.DesktopDeviceTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=pinnedTlsControlsExistingKatrain
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.DesktopDeviceTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.DesktopDeviceTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=pinnedTlsControlsExistingKatrain
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.DesktopDeviceTest
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: Requires the isolated virtual-board desktop proof
+	at org.junit.Assume.assumeTrue(Assume.java:68)
+	at cn.izis.izisbridge.DesktopDeviceTest.pinnedTlsControlsExistingKatrain(DesktopDeviceTest.kt:17)
+
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.ExampleInstrumentedTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=useAppContext
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ExampleInstrumentedTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=useAppContext
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ExampleInstrumentedTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.GameStoreTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=gameMetadataSurvivesAutosaveAndDeletionRemovesTheRecord
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GameStoreTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=gameMetadataSurvivesAutosaveAndDeletionRemovesTheRecord
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GameStoreTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.GoBoardViewTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=accessibilityClickOpensAKeyboardCoordinatePicker
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GoBoardViewTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=accessibilityClickOpensAKeyboardCoordinatePicker
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GoBoardViewTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=missingSnapshotKeepsAcceptedStonesSolid
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GoBoardViewTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=missingSnapshotKeepsAcceptedStonesSolid
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GoBoardViewTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=extraStoneIsFadedButStillMarkedForRemoval
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GoBoardViewTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=extraStoneIsFadedButStillMarkedForRemoval
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GoBoardViewTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=reviewCandidateMarkersRenderDistinctColorsAroundTheirRanks
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GoBoardViewTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=reviewCandidateMarkersRenderDistinctColorsAroundTheirRanks
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.GoBoardViewTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.PhoneSetupDeviceTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=localDiscoveryAcceptsTheCompanionReply
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.PhoneSetupDeviceTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=localDiscoveryAcceptsTheCompanionReply
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.PhoneSetupDeviceTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=opensSetupFormWithAndroidKeystoreCertificate
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.PhoneSetupDeviceTest
+INSTRUMENTATION_STATUS: current=9
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=opensSetupFormWithAndroidKeystoreCertificate
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.PhoneSetupDeviceTest
+INSTRUMENTATION_STATUS: current=9
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.ServiceGameplayTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=desktopAutomaticMoves
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceGameplayTest
+INSTRUMENTATION_STATUS: current=10
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.ServiceGameplayTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=desktopAutomaticMoves
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceGameplayTest
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+	at org.junit.Assume.assumeThat(Assume.java:106)
+	at org.junit.Assume.assumeTrue(Assume.java:50)
+	at cn.izis.izisbridge.ServiceGameplayTest.desktopAutomaticMoves(ServiceGameplayTest.kt:25)
+
+INSTRUMENTATION_STATUS: current=10
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=richServiceSensorConfirmationAndRealOpponent
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceGameplayTest
+INSTRUMENTATION_STATUS: current=11
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=richServiceSensorConfirmationAndRealOpponent
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceGameplayTest
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+	at org.junit.Assume.assumeThat(Assume.java:106)
+	at org.junit.Assume.assumeTrue(Assume.java:50)
+	at cn.izis.izisbridge.ServiceGameplayTest.richServiceSensorConfirmationAndRealOpponent(ServiceGameplayTest.kt:19)
+
+INSTRUMENTATION_STATUS: current=11
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=standaloneAutomaticMoves
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceGameplayTest
+INSTRUMENTATION_STATUS: current=12
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=standaloneAutomaticMoves
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceGameplayTest
+INSTRUMENTATION_STATUS: current=12
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=standaloneAnalysisFixtureUsesSameServiceAndSensors
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceGameplayTest
+INSTRUMENTATION_STATUS: current=13
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=standaloneAnalysisFixtureUsesSameServiceAndSensors
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceGameplayTest
+INSTRUMENTATION_STATUS: current=13
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.ServiceLifecycleTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=mockValidatesScaledLightsAndRejectsInvalidCommands
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceLifecycleTest
+INSTRUMENTATION_STATUS: current=14
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=mockValidatesScaledLightsAndRejectsInvalidCommands
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceLifecycleTest
+INSTRUMENTATION_STATUS: current=14
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=fullSnapshotsReviewedLightCleanupAndReconnect
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceLifecycleTest
+INSTRUMENTATION_STATUS: current=15
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+Error in fullSnapshotsReviewedLightCleanupAndReconnect(cn.izis.izisbridge.ServiceLifecycleTest):
+java.lang.AssertionError
+	at org.junit.Assert.fail(Assert.java:87)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.junit.Assert.assertTrue(Assert.java:53)
+	at cn.izis.izisbridge.ServiceLifecycleTest.fullSnapshotsReviewedLightCleanupAndReconnect$waitFor(ServiceLifecycleTest.kt:42)
+	at cn.izis.izisbridge.ServiceLifecycleTest.fullSnapshotsReviewedLightCleanupAndReconnect(ServiceLifecycleTest.kt:96)
+
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=fullSnapshotsReviewedLightCleanupAndReconnect
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.ServiceLifecycleTest
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError
+	at org.junit.Assert.fail(Assert.java:87)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.junit.Assert.assertTrue(Assert.java:53)
+	at cn.izis.izisbridge.ServiceLifecycleTest.fullSnapshotsReviewedLightCleanupAndReconnect$waitFor(ServiceLifecycleTest.kt:42)
+	at cn.izis.izisbridge.ServiceLifecycleTest.fullSnapshotsReviewedLightCleanupAndReconnect(ServiceLifecycleTest.kt:96)
+
+INSTRUMENTATION_STATUS: current=15
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.StudyDeviceTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=androidCharsetsKeepMultibyteDelimitersInsideValues
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=16
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=androidCharsetsKeepMultibyteDelimitersInsideValues
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=16
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=rejectsAggregateExpandedBytesIncludingSkippedFiles
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=17
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=rejectsAggregateExpandedBytesIncludingSkippedFiles
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=17
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=everyDownloadedJosekiContinuationAndOccupancyCorrection
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=18
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=everyDownloadedJosekiContinuationAndOccupancyCorrection
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=18
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=groupsSourceVersionsBeforePagingAndSearchesOfflineNotes
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=19
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=groupsSourceVersionsBeforePagingAndSearchesOfflineNotes
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=19
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=archiveImportIsAtomicOnCancellationAndKeepsDistinctAnnotations
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=20
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=archiveImportIsAtomicOnCancellationAndKeepsDistinctAnnotations
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=20
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=liveHistoricalRecordsKeepSourceVersionsAndOfflineEdits
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=21
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=liveHistoricalRecordsKeepSourceVersionsAndOfflineEdits
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=21
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=elfLibraryReviewPersistenceAndPhysicalUndo
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=22
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=elfLibraryReviewPersistenceAndPhysicalUndo
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=22
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=completeOriginalCwiArchiveImportsAndOpensFromLibrary
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=23
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=completeOriginalCwiArchiveImportsAndOpensFromLibrary
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=23
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=24
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+Error in cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable(cn.izis.izisbridge.StudyDeviceTest):
+java.util.NoSuchElementException: List is empty.
+	at kotlin.collections.CollectionsKt___CollectionsKt.single(_Collections.kt:616)
+	at cn.izis.izisbridge.StudyDeviceTest.cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable$lambda$18(StudyDeviceTest.kt:98)
+	at cn.izis.izisbridge.StudyDeviceTest$$ExternalSyntheticLambda33.invoke(D8$$SyntheticClass:0)
+	at cn.izis.izisbridge.StudyDeviceTest.isolated(StudyDeviceTest.kt:29)
+	at cn.izis.izisbridge.StudyDeviceTest.cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable(StudyDeviceTest.kt:90)
+
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: stack=java.util.NoSuchElementException: List is empty.
+	at kotlin.collections.CollectionsKt___CollectionsKt.single(_Collections.kt:616)
+	at cn.izis.izisbridge.StudyDeviceTest.cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable$lambda$18(StudyDeviceTest.kt:98)
+	at cn.izis.izisbridge.StudyDeviceTest$$ExternalSyntheticLambda33.invoke(D8$$SyntheticClass:0)
+	at cn.izis.izisbridge.StudyDeviceTest.isolated(StudyDeviceTest.kt:29)
+	at cn.izis.izisbridge.StudyDeviceTest.cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable(StudyDeviceTest.kt:90)
+
+INSTRUMENTATION_STATUS: current=24
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=discardingAnAiContinuationReturnsToTheSelectedDraft
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=25
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=discardingAnAiContinuationReturnsToTheSelectedDraft
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=25
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=publishedCwiTarImportsWithPagedOfflineResults
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=26
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=publishedCwiTarImportsWithPagedOfflineResults
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=26
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=cursorMovesDoNotRewriteTheAnnotatedDocument
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=27
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+Error in cursorMovesDoNotRewriteTheAnnotatedDocument(cn.izis.izisbridge.StudyDeviceTest):
+java.lang.IllegalArgumentException: Wrong number of arguments; expected 2, got 1
+	at java.lang.reflect.Method.invoke(Native Method)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument$lambda$3$records(StudyDeviceTest.kt:45)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument$lambda$3(StudyDeviceTest.kt:47)
+	at cn.izis.izisbridge.StudyDeviceTest$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+	at cn.izis.izisbridge.StudyDeviceTest.isolated(StudyDeviceTest.kt:29)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument(StudyDeviceTest.kt:38)
+
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=cursorMovesDoNotRewriteTheAnnotatedDocument
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: stack=java.lang.IllegalArgumentException: Wrong number of arguments; expected 2, got 1
+	at java.lang.reflect.Method.invoke(Native Method)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument$lambda$3$records(StudyDeviceTest.kt:45)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument$lambda$3(StudyDeviceTest.kt:47)
+	at cn.izis.izisbridge.StudyDeviceTest$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+	at cn.izis.izisbridge.StudyDeviceTest.isolated(StudyDeviceTest.kt:29)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument(StudyDeviceTest.kt:38)
+
+INSTRUMENTATION_STATUS: current=27
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=activeReviewLineAndAiUndoPreserveTheRecordedBranch
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=28
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=activeReviewLineAndAiUndoPreserveTheRecordedBranch
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.StudyDeviceTest
+INSTRUMENTATION_STATUS: current=28
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.SuggestionLightHardwareTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=targetedOffAfterBatch
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.SuggestionLightHardwareTest
+INSTRUMENTATION_STATUS: current=29
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.SuggestionLightHardwareTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=targetedOffAfterBatch
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.SuggestionLightHardwareTest
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: Requires explicit physicalLights opt-in
+	at org.junit.Assume.assumeTrue(Assume.java:68)
+	at cn.izis.izisbridge.SuggestionLightHardwareTest.targetedOffAfterBatch(SuggestionLightHardwareTest.kt:14)
+
+INSTRUMENTATION_STATUS: current=29
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+cn.izis.izisbridge.TrainingDeviceTest:
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=homeAndProviderDependentSetup
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.TrainingDeviceTest
+INSTRUMENTATION_STATUS: current=30
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=homeAndProviderDependentSetup
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.TrainingDeviceTest
+INSTRUMENTATION_STATUS: current=30
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=keystoreRoundtripReplacementAndAutosaveRecovery
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.TrainingDeviceTest
+INSTRUMENTATION_STATUS: current=31
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=keystoreRoundtripReplacementAndAutosaveRecovery
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.TrainingDeviceTest
+INSTRUMENTATION_STATUS: current=31
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=appearanceAndConnectionsAreAccessibleFromHome
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.TrainingDeviceTest
+INSTRUMENTATION_STATUS: current=32
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=appearanceAndConnectionsAreAccessibleFromHome
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.TrainingDeviceTest
+INSTRUMENTATION_STATUS: current=32
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=savedRead19ProfileRestartsWithoutConnecting
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.TrainingDeviceTest
+INSTRUMENTATION_STATUS: current=33
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: numtests=33
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: test=savedRead19ProfileRestartsWithoutConnecting
+INSTRUMENTATION_STATUS: class=cn.izis.izisbridge.TrainingDeviceTest
+INSTRUMENTATION_STATUS: current=33
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 467.929
+There were 3 failures:
+1) fullSnapshotsReviewedLightCleanupAndReconnect(cn.izis.izisbridge.ServiceLifecycleTest)
+java.lang.AssertionError
+	at org.junit.Assert.fail(Assert.java:87)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.junit.Assert.assertTrue(Assert.java:53)
+	at cn.izis.izisbridge.ServiceLifecycleTest.fullSnapshotsReviewedLightCleanupAndReconnect$waitFor(ServiceLifecycleTest.kt:42)
+	at cn.izis.izisbridge.ServiceLifecycleTest.fullSnapshotsReviewedLightCleanupAndReconnect(ServiceLifecycleTest.kt:96)
+2) cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable(cn.izis.izisbridge.StudyDeviceTest)
+java.util.NoSuchElementException: List is empty.
+	at kotlin.collections.CollectionsKt___CollectionsKt.single(_Collections.kt:616)
+	at cn.izis.izisbridge.StudyDeviceTest.cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable$lambda$18(StudyDeviceTest.kt:98)
+	at cn.izis.izisbridge.StudyDeviceTest$$ExternalSyntheticLambda33.invoke(D8$$SyntheticClass:0)
+	at cn.izis.izisbridge.StudyDeviceTest.isolated(StudyDeviceTest.kt:29)
+	at cn.izis.izisbridge.StudyDeviceTest.cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable(StudyDeviceTest.kt:90)
+3) cursorMovesDoNotRewriteTheAnnotatedDocument(cn.izis.izisbridge.StudyDeviceTest)
+java.lang.IllegalArgumentException: Wrong number of arguments; expected 2, got 1
+	at java.lang.reflect.Method.invoke(Native Method)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument$lambda$3$records(StudyDeviceTest.kt:45)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument$lambda$3(StudyDeviceTest.kt:47)
+	at cn.izis.izisbridge.StudyDeviceTest$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+	at cn.izis.izisbridge.StudyDeviceTest.isolated(StudyDeviceTest.kt:29)
+	at cn.izis.izisbridge.StudyDeviceTest.cursorMovesDoNotRewriteTheAnnotatedDocument(StudyDeviceTest.kt:38)
+
+FAILURES!!!
+Tests run: 33,  Failures: 3
+
+
+INSTRUMENTATION_CODE: -1

@@ -16,6 +16,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.SeekBar
+import androidx.appcompat.widget.SwitchCompat
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
@@ -42,7 +43,15 @@ internal class StudyUi(private val activity: MainActivity) {
     private var eventFilter = ""
     private var cwiCollection: CwiCollection? = null
     private var indexedPage = 0
-    private var listRequest = 0
+    private var pendingSearch: Runnable? = null
+    private var searchSignal: android.os.CancellationSignal? = null
+
+    fun retireSearch() {
+        pendingSearch?.let(handler::removeCallbacks)
+        pendingSearch = null
+        searchSignal?.cancel()
+        searchSignal = null
+    }
     private var cwiCatalog: List<CwiCollection>? = null
     private var sort = "Newest first"
     private var flag = "Any content"
@@ -80,7 +89,7 @@ internal class StudyUi(private val activity: MainActivity) {
         }
     val screenTitle get() = if (takeover == null) "Review" else "Match"
     private data class Takeover(val side: Int, val engine: StudyEngine, val origin: StudyNode, val rank: String? = null,
-                                var settingUp: Boolean = true)
+                                var settingUp: Boolean = true, var failure: String? = null, var speed: OpponentSpeed? = null)
 
     fun render(current: TrainingService) {
         if (service !== current) {
@@ -153,19 +162,37 @@ internal class StudyUi(private val activity: MainActivity) {
         }
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         activity.body.addView(list)
-        activity.text("Searching collection…", list)
-        var scheduledSearch: Runnable? = null
+        var records: List<LibraryGame>? = null
         var readErrors = 0
-        val records by lazy(LazyThreadSafetyMode.NONE) { s.library.all { readErrors++ } }
         fun results() {
-            val token = ++listRequest
+            retireSearch()
+            val signal = android.os.CancellationSignal()
+            searchSignal = signal
+            val editedAt = android.os.SystemClock.elapsedRealtime()
+            fun current() = searchSignal === signal && list.parent === activity.body
+            list.removeAllViews()
+            val status = activity.text("Searching collection…", list)
+            val progress = object : Runnable {
+                override fun run() {
+                    if (!current()) return
+                    status.text = if (s.library.historical.upgrading)
+                        "Updating Library indexes. This only happens once." else "Searching collection…"
+                    handler.postDelayed(this, 250)
+                }
+            }
+            handler.postDelayed(progress, 250)
             val page = indexedPage
             val criteria = HistoricalFilter(search, sourceFilter, cwiCollection?.url, playerFilter, eventFilter,
                 yearFilter.orEmpty(), sizeFilter, flag, sort, favorite = filter == "Favorites", mine = filter == "My Games")
             val tab = filter
             val includeIndex = criteria.source?.historical != false
             fun query(): Pair<List<List<LibraryGame>>, Int> {
-                val local = if (criteria.collection != null) emptyList() else records.filter { record ->
+                signal.throwIfCanceled()
+                val local = if (criteria.collection != null) emptyList() else (records ?: run {
+                    var errors = 0
+                    s.library.all(signal) { errors++ }.also { records = it; readErrors = errors }
+                }).filter { record ->
+                    signal.throwIfCanceled()
                     when (tab) {
                         "My Games" -> record.mine
                         "Favorites" -> record.favorite
@@ -186,11 +213,11 @@ internal class StudyUi(private val activity: MainActivity) {
                         }
                 }
                 var errors = readErrors
-                val groups = s.library.page(criteria, page, local, includeIndex) { errors++ }
+                val groups = s.library.page(criteria, page, local, includeIndex, signal) { errors++ }
                 return groups to errors
             }
             fun show(groups: List<List<LibraryGame>>, errors: Int) {
-                if (token != listRequest || activity.page != "Library" || list.parent !== activity.body) return
+                if (!current()) return
                 list.removeAllViews()
                 if (groups.isNotEmpty()) activity.text("Page ${page + 1}  ·  $tab", list).apply {
                     textSize = 14f
@@ -237,14 +264,31 @@ internal class StudyUi(private val activity: MainActivity) {
                     if (groups.size > LIBRARY_PAGE) activity.rowButton(row, "More games") { indexedPage++; activity.go("Library") }
                 }
             }
-            scheduledSearch?.let(handler::removeCallbacks)
             val task = Runnable {
                 background(::query) { result ->
-                    if (token == listRequest && activity.page == "Library" && list.parent === activity.body)
-                        result.onSuccess { (groups, errors) -> show(groups, errors) }.onFailure(::failure)
+                    handler.removeCallbacks(progress)
+                    if (signal.isCanceled && result.exceptionOrNull() is android.os.OperationCanceledException)
+                        android.util.Log.d("SmartGoLibrary", "Retired obsolete query")
+                    if (current()) {
+                        result.onSuccess { (groups, errors) ->
+                            show(groups, errors)
+                            val observer = list.viewTreeObserver
+                            observer.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+                                private var measured = false
+                                override fun onDraw() {
+                                    if (measured) return
+                                    measured = true
+                                    if (current()) android.util.Log.d("SmartGoLibrary",
+                                        "firstResultDrawMs=${android.os.SystemClock.elapsedRealtime() - editedAt} groups=${groups.size}")
+                                    list.post { if (observer.isAlive) observer.removeOnDrawListener(this) }
+                                }
+                            })
+                            list.invalidate()
+                        }.onFailure { status.text = "Could not load this collection. Change the search or try again."; failure(it) }
+                    }
                 }
             }
-            scheduledSearch = task
+            pendingSearch = task
             handler.postDelayed(task, 120)
         }
         input.doAfterTextChanged { search = it.toString(); indexedPage = 0; results() }
@@ -410,7 +454,7 @@ internal class StudyUi(private val activity: MainActivity) {
             activity.rowButton(row, "Players") { browseCwi(s, false) }
             activity.rowButton(row, "Tournaments") { browseCwi(s, true) }
         }
-        activity.button("CWI archive downloads ↗") { browser(CWI_INDEX) }
+        activity.button("CWI archive website · phone QR") { activity.websiteOnPhone("CWI archive downloads", CWI_INDEX) }
         activity.button("Import CWI ZIP or .tar.gz") { pick(LibrarySource.CWI, archive = true) }
         heading("ELF OpenGo / GoGoD")
         activity.text("Download one annotated GoGoD record by game ID. Recorded ELF analysis is shown in Review.")
@@ -427,17 +471,15 @@ internal class StudyUi(private val activity: MainActivity) {
             }
         }
         heading("Kifubara")
-        activity.text("Browse pro games in your browser. You can import an SGF downloaded there.")
-        activity.button("Browse Kifubara online ↗") { browser(KIFUBARA_GAMES) }
+        activity.text("Browse the external catalog on your phone, then import an SGF here.")
+        activity.button("Kifubara catalog · phone QR") { activity.websiteOnPhone("Kifubara catalog", KIFUBARA_GAMES) }
         activity.button("Import Kifubara SGF") { pick(LibrarySource.KIFUBARA) }
         heading("GoGoD collection")
         activity.text("Import a ZIP of SGFs that you obtained from GoGoD. Imported games are stored on this device.")
-        activity.button("GoGoD website ↗") { browser(GOGOD_HOME) }
+        activity.button("GoGoD website · phone QR") { activity.websiteOnPhone("GoGoD website", GOGOD_HOME) }
         activity.button("Import GoGoD ZIP") { pick(LibrarySource.GOGOD, archive = true) }
         activity.button("Import other historical SGF") { pick(LibrarySource.HISTORICAL) }
     }
-
-    private fun browser(url: String) = activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     private fun browseCwi(s: TrainingService, tournaments: Boolean) {
         fun show(collections: List<CwiCollection>) {
@@ -482,8 +524,8 @@ internal class StudyUi(private val activity: MainActivity) {
 
     private fun cwiFallback(collection: CwiCollection, message: String) {
         AlertDialog.Builder(activity).setTitle(collection.title).setMessage(message)
-            .setNegativeButton("Close", null).setPositiveButton("Open CWI page") { _, _ ->
-                activity.safe { browser(collection.url) }
+            .setNegativeButton("Close", null).setPositiveButton("Phone QR") { _, _ ->
+                activity.safe { activity.websiteOnPhone(collection.title, collection.url) }
             }.show()
     }
 
@@ -689,6 +731,13 @@ internal class StudyUi(private val activity: MainActivity) {
         reviewMenu = activity.menuButton(bar, "Review menu") { anchor ->
             val actions = linkedMapOf<String, () -> Unit>("Board synchronization" to { boardSettings(s, r) })
             if (takeover == null) {
+                if (!r.isJoseki || r.insidePersonalLine) actions["Score position"] = {
+                    val estimate = availableAnalysis(r).firstNotNullOfOrNull { analysis ->
+                        analysis.result.optJSONObject("rootInfo")?.optDouble("scoreLead")?.takeIf(Double::isFinite)
+                            ?.let { "${scoreLeadText(it)} · ${analysis.engine}" }
+                    }
+                    activity.scoreReview(r.game, r.position, estimate)
+                }
                 actions["Play vs AI from here"] = { takeoverSettings(s, r) }
                 actions["Run analysis"] = { analysisActions(r) }
                 if (fullReview != null || analyzer?.busy == true) actions["Cancel analysis"] = { cancelAnalysis(r) }
@@ -699,6 +748,7 @@ internal class StudyUi(private val activity: MainActivity) {
                 actions["Previous comment"] = { comment(r, false) }
                 actions["Next comment"] = { comment(r, true) }
                 if (r.entry.source == LibrarySource.JOSEKIPEDIA) {
+                    actions["Pass"] = { play(r, null) }
                     actions[if (r.node[STUDY_FAVORITE] == "1") "Remove favorite" else "Favorite position"] = {
                         r.favorite(); redraw(r)
                     }
@@ -733,9 +783,24 @@ internal class StudyUi(private val activity: MainActivity) {
         }
     }
 
-    private fun originalComment(r: StudyReview) = listOf(r.node["GC"], r.node["C"].takeUnless {
-        r.game.elf && elfStats(r.node) != null
-    }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
+    private fun originalComment(r: StudyReview): String {
+        val text = listOf(r.node["GC"], r.node["C"].takeUnless {
+            r.game.elf && elfStats(r.node) != null
+        }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
+        if (!r.isJoseki) return text
+        val source = josekiOptions(r, visibleOnly = false)
+        val hidden = r.mode == ReviewMode.GUESS && !r.hint
+        return josekiReference.replace(text) { match ->
+            val coordinate = match.groupValues[1].uppercase(java.util.Locale.ROOT)
+            val point = runCatching { r.game.coordinate(coordinate) }.getOrNull()
+            val number = point?.let { p -> source.firstOrNull { it.move.point == p }?.number }
+            when {
+                number == null -> if (point == null) match.value else coordinate
+                hidden -> "[continuation]"
+                else -> "$number ($coordinate)"
+            }
+        }
+    }
 
     private fun editNote(r: StudyReview) {
         val at = r.node
@@ -764,8 +829,10 @@ internal class StudyUi(private val activity: MainActivity) {
         notesPreview = activity.text("").apply {
             minHeight = activity.dp(48)
             gravity = Gravity.CENTER_VERTICAL
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            if (!r.isJoseki) {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            } else setLineSpacing(activity.dp(3).toFloat(), 1f)
             textSize = 14f
             setTextColor(activity.palette.text)
             setOnClickListener { editNote(r) }
@@ -796,6 +863,10 @@ internal class StudyUi(private val activity: MainActivity) {
             val note = r.node[NOTE]
             val original = originalComment(r)
             text = when {
+                r.isJoseki -> listOfNotNull(
+                    original.takeIf(String::isNotBlank)?.let { "Josekipedia explanation\n$it" },
+                    note.takeIf(String::isNotBlank)?.let { "Personal note\n$it" }
+                ).joinToString("\n\n")
                 note.isNotBlank() -> "Note · $note"
                 original.isNotBlank() -> original
                 else -> ""
@@ -847,8 +918,13 @@ internal class StudyUi(private val activity: MainActivity) {
         verify = null
         showCorrections = null
         if (match == null) {
+            val pages = (r.optionLights.size + REVIEW_OPTION_LEDS - 1) / REVIEW_OPTION_LEDS
+            if (r.physical && pages > 1) lightPage = activity.button("Board lights ${r.ledPage + 1}/$pages", panel) {
+                r.ledPage = (r.ledPage + 1) % pages
+                redraw(r)
+            }
+            if (joseki.isNotEmpty()) josekiSummary(panel, r, joseki)
             if (displayed != null && layers.isNotEmpty()) analysisSummary(panel, r, displayed, layers, candidates)
-            else if (joseki.isNotEmpty()) josekiSummary(panel, r, joseki)
             reviewNavigation(activity.dock, s, r)
             if (r.feedback.startsWith("Josekipedia unavailable") && !josekiBusy)
                 activity.button("Retry Josekipedia", panel) { loadJoseki(r, true) }
@@ -857,10 +933,10 @@ internal class StudyUi(private val activity: MainActivity) {
                 val parent = (fork ?: r.node.ancestors().first { it[PERSONAL].isNotEmpty() }).parent ?: r.game.root
                 navigate(r, parent.children.firstOrNull { it[PERSONAL].isEmpty() } ?: parent)
             }
-            moveSlider(panel, r)
+            if (!r.isJoseki) moveSlider(panel, r)
             activity.row(panel).also { bar ->
                 activity.rowButton(bar, "Analyze") { analysisActions(r) }
-                if (r.children.size > 1 && (r.mode != ReviewMode.GUESS || r.hint))
+                if (!r.isJoseki && r.children.size > 1 && (r.mode != ReviewMode.GUESS || r.hint))
                     activity.rowButton(bar, "Continuations") { branches(r) }
             }
         } else matchControls(activity.dock, r, match)
@@ -878,58 +954,65 @@ internal class StudyUi(private val activity: MainActivity) {
             }
         }
         if (match == null) reviewDetails(panel, r)
-        variationTree(panel, r)
+        if (!r.isJoseki) variationTree(panel, r)
         s.reviewBoard(r) { physicalMove(it) }
         refresh(s)
     }
 
-    private data class JosekiOption(val node: StudyNode, val move: GoMove, val preference: JosekiPreference?)
+    private val josekiReference = Regex("\\[([a-zA-Z]\\d{1,2})\\]")
+    private data class JosekiOption(val node: StudyNode, val move: GoMove, val preference: JosekiPreference?, val number: Int)
 
-    private fun josekiOptions(r: StudyReview): List<JosekiOption> {
-        if (r.entry.source != LibrarySource.JOSEKIPEDIA || r.playingAgainstAi || r.mode == ReviewMode.GUESS && !r.hint) return emptyList()
-        return r.children.filter { it[JOSEKI].isNotEmpty() }.mapNotNull { child ->
-            r.game.move(child)?.let { JosekiOption(child, it, josekiPreference(child)) }
+    private fun josekiOptions(r: StudyReview, visibleOnly: Boolean = true): List<JosekiOption> {
+        if (!r.isJoseki || visibleOnly && (r.playingAgainstAi || r.mode == ReviewMode.GUESS && !r.hint)) return emptyList()
+        return r.children.filter { it[JOSEKI].isNotEmpty() }.mapIndexedNotNull { index, child ->
+            r.game.move(child)?.let { JosekiOption(child, it, josekiPreference(child), index + 1) }
         }
     }
 
     private fun showMarkers(r: StudyReview, candidates: List<StudyCandidate>, ownership: List<AnalysisMark>,
                             joseki: List<JosekiOption>, showingAnalysis: Boolean) {
+        val guide = r.guidedMove
+        val reviewBranches = if (!r.isJoseki && !r.playingAgainstAi && r.insidePersonalLine &&
+            (r.mode != ReviewMode.GUESS || r.hint) && r.pickedCandidate == null) {
+            r.children.mapNotNull(r.game::move).filter { it.point != null }
+                .sortedByDescending { it == guide }
+        } else emptyList()
         val colors = if (showingAnalysis) candidates.mapNotNull { item ->
             item.point?.let { BoardDot(it, item.screenRgb or 0xff000000.toInt(), item.rank) }
         } else joseki.mapNotNull { item ->
-            item.move.point?.let { BoardDot(it, (item.preference?.screenRgb ?: 0x605b69) or 0xff000000.toInt()) }
+            item.move.point?.let { BoardDot(it, (item.preference?.screenRgb ?: 0x605b69) or 0xff000000.toInt(), label = item.number.toString()) }
+        }.ifEmpty {
+            if (showingAnalysis) emptyList() else reviewBranches.map { move ->
+                BoardDot(requireNotNull(move.point), if (move == guide) 0xff1d6857.toInt() else 0xff345a81.toInt(),
+                    hollow = move == guide)
+            }
         }
-        val guide = r.guidedMove
         board?.dots = if (colors.isNotEmpty() || showingAnalysis) colors.distinctBy(BoardDot::point) else {
-            val point = guide?.point
+            val point = guide?.point?.takeUnless { r.isJoseki && r.pickedCandidate == null }
             if (point != null && r.position.board[point] == 0)
                 listOf(BoardDot(point, if (guide.color == 1) 0xff1d6857.toInt() else 0xfff9f6d2.toInt(), hollow = true))
             else emptyList()
         }
         board?.analysisMarks = ownership
-        r.optionOverlayActive = showingAnalysis || joseki.isNotEmpty()
+        r.optionOverlayActive = showingAnalysis || joseki.isNotEmpty() || reviewBranches.isNotEmpty()
         r.optionLights = when {
             ownership.isNotEmpty() -> ownership.groupBy { it.rgb and 255 == 0 }.values.flatMap { marks ->
                 marks.sortedByDescending(AnalysisMark::weight).take(REVIEW_OPTION_LEDS / 2)
             }
             showingAnalysis -> candidates.mapNotNull { item -> item.point?.let { AnalysisMark(it, item.ledRgb, 1.0) } }
+            reviewBranches.isNotEmpty() -> reviewBranches.map { move ->
+                AnalysisMark(requireNotNull(move.point), if (move == guide) stoneLedRgb(move.color) else 0x000005, 1.0)
+            }
             else -> joseki.mapNotNull { item -> item.move.point?.let { AnalysisMark(it, item.preference?.ledRgb ?: 0x030303, 1.0) } }
         }.distinctBy(AnalysisMark::point)
         r.ledPage = r.ledPage.coerceAtMost((r.optionLights.size - 1).coerceAtLeast(0) / REVIEW_OPTION_LEDS)
     }
 
     private fun josekiSummary(panel: LinearLayout, r: StudyReview, options: List<JosekiOption>) {
-        val pages = (r.optionLights.size + REVIEW_OPTION_LEDS - 1) / REVIEW_OPTION_LEDS
-        activity.row(panel).also { bar ->
-            activity.text("${options.size} continuations", bar).textSize = 14f
-            if (r.physical && pages > 1) lightPage = activity.rowButton(bar, "Board lights ${r.ledPage + 1}/$pages", size = 12f) {
-                r.ledPage = (r.ledPage + 1) % pages
-                redraw(r)
-            }
-        }
+        activity.text("${options.size} continuations", panel).textSize = 14f
         val row = choiceStrip(panel)
         for (option in options) {
-            val label = "${r.game.coordinate(option.move.point)} · ${option.preference?.label ?: "Unrated"}"
+            val label = "${option.number} · ${r.game.coordinate(option.move.point)} · ${option.preference?.label ?: "Unrated"}"
             choiceChip(row, label, option.preference?.screenRgb ?: 0x605b69) { navigate(r, option.node) }
         }
     }
@@ -999,6 +1082,31 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private fun reviewNavigation(panel: LinearLayout, s: TrainingService, r: StudyReview) {
+        if (r.isJoseki) {
+            activity.row(panel).also { bar ->
+                activity.rowButton(bar, "‹ Previous") { r.node.parent?.let { navigate(r, it) } }.isEnabled = r.node.parent != null
+                activity.rowButton(bar, "Return to start") { navigate(r, r.game.root) }.isEnabled = r.node !== r.game.root
+                if (r.mode == ReviewMode.GUESS && !r.hint) {
+                    activity.rowButton(bar, "Hint") { r.hint = true; redraw(r) }.isEnabled = r.children.isNotEmpty()
+                } else {
+                    activity.rowButton(bar, "Continuations") { branches(r) }.isEnabled = r.children.isNotEmpty()
+                }
+            }
+            panel.addView(SwitchCompat(activity).apply {
+                minHeight = activity.dp(48)
+                text = if (r.mode == ReviewMode.GUESS) {
+                    if (r.hint) "Guess · hint shown" else "Guess · continuations hidden"
+                } else "Guided · continuations shown"
+                contentDescription = "Guess mode"
+                isChecked = r.mode == ReviewMode.GUESS
+                setOnCheckedChangeListener { _, guess ->
+                    r.mode = if (guess) ReviewMode.GUESS else ReviewMode.GUIDED
+                    r.hint = false
+                    redraw(r)
+                }
+            })
+            return
+        }
         activity.row(panel).also { bar ->
             activity.rowButton(bar, "‹ Previous") { r.node.parent?.let { navigate(r, it) } }.isEnabled = r.node.parent != null
             activity.rowButton(bar, if (r.mode == ReviewMode.GUESS && !r.hint) "Hint" else "Next ›") {
@@ -1057,6 +1165,19 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private fun matchControls(panel: LinearLayout, r: StudyReview, match: Takeover) {
+        activity.text(if (match.engine == StudyEngine.LOCAL)
+            "Smart Go on IZIS runs this variation. The desktop supplies KataGo analysis."
+        else "Smart Go on IZIS runs this variation with ${match.engine.label} analysis.", panel).textSize = 13f
+        if (match.engine == StudyEngine.LOCAL) activity.button(
+            "AI playing speed · ${match.speed?.label ?: "Default"}", panel
+        ) { activity.chooseOpponentSpeed(match.speed?.name) { match.speed = it; redraw(r) } }
+        if (match.failure != null) activity.row(panel).also { bar ->
+            activity.rowButton(bar, "Retry") {
+                if (!r.physical || service?.hardware?.active != true || r.physicalReady) aiTurn(r)
+                else notify("Match the physical board to this position, then retry.")
+            }
+            activity.rowButton(bar, "Connection help") { takeoverConnection(r, match) }
+        }
         activity.row(panel).also { bar ->
             activity.rowButton(bar, "Undo") {
                 analyzer?.close()
@@ -1065,7 +1186,7 @@ internal class StudyUi(private val activity: MainActivity) {
                 aiTurn(r)
             }.isEnabled = r.canUndoAiPlay(match.side, match.origin)
             activity.rowButton(bar, "Pass") { play(r, null) }.isEnabled = !r.inputLocked && r.position.next == match.side
-            activity.rowButton(bar, "End game", dangerous = true) { finishTakeover(r, discard = false) }
+            activity.rowButton(bar, "Return to Review") { finishTakeover(r, discard = false) }
         }
     }
 
@@ -1131,6 +1252,7 @@ internal class StudyUi(private val activity: MainActivity) {
         boardView.physical = if (r.occupancy) null else observed?.let { grid ->
             IntArray(r.position.board.size) { grid[BoardPosition.fullPoint(it, r.game.size)] }
         }
+        boardView.pendingMove = r.pendingMove
         boardView.invalidate()
         lightPage?.visibility = if (s.hardware.active && r.physicalReady) View.VISIBLE else View.GONE
         val input = when {
@@ -1143,23 +1265,24 @@ internal class StudyUi(private val activity: MainActivity) {
             val label = "$positionLabel\n$input  ›"
             if (text.toString() != label) text = label
         }
+        val nextMove = r.guidedMove?.takeIf { !r.isJoseki && r.mode == ReviewMode.GUIDED && match == null }?.let {
+            "Next · ${if (it.color == 1) "Black" else "White"} ${it.point?.let(r.game::coordinate) ?: "passes"}"
+        }
         val instructions = when {
             r.physical && s.hardware.active && r.correctionText.isNotBlank() -> r.correctionText.lineSequence().first()
             r.physical && s.hardware.active && r.physicalMessage.startsWith("Occupancy matches") -> r.physicalMessage
             jobMessage.isNotBlank() -> jobMessage
             josekiBusy -> "Loading Josekipedia continuations…"
             r.feedback.isNotBlank() -> r.feedback
-            r.mode == ReviewMode.GUIDED && match == null && r.guidedMove != null &&
-                (!r.physical || !s.hardware.active || r.physicalReady) -> r.guidedMove!!.let {
-                    "${if (it.color == 1) "Black" else "White"} · ${it.point?.let { point -> "Play ${r.game.coordinate(point)}" } ?: "Pass"}"
-                }
+            nextMove != null -> ""
             r.physical && !s.hardware.active -> ""
             r.physical -> r.physicalMessage.ifBlank { "Waiting for board sensors" }
             else -> ""
         }
         guidance?.apply {
-            if (text.toString() != instructions) text = instructions
-            visibility = if (instructions.isBlank()) View.GONE else View.VISIBLE
+            val label = listOfNotNull(instructions.takeIf(String::isNotBlank), nextMove).joinToString("\n")
+            if (text.toString() != label) text = label
+            visibility = if (label.isBlank()) View.GONE else View.VISIBLE
         }
         verify?.visibility = if (r.physical && r.occupancy && r.physicalMessage.startsWith("Occupancy matches")) View.VISIBLE else View.GONE
         showCorrections?.visibility = if (r.correctionText.lineSequence().count() > 1) View.VISIBLE else View.GONE
@@ -1212,9 +1335,10 @@ internal class StudyUi(private val activity: MainActivity) {
 
     private fun branches(r: StudyReview) {
         val children = r.children.toList()
+        val source = josekiOptions(r).associateBy { it.node }
         choose("Continuations", children.mapIndexed { i, node ->
             val move = r.game.move(node)
-            listOf(if (move == null) "Setup / annotation" else r.game.coordinate(move.point),
+            listOf(if (move == null) "Setup / annotation" else listOfNotNull(source[node]?.number?.toString(), r.game.coordinate(move.point)).joinToString(" · "),
                 if (node[PERSONAL].isNotEmpty()) "Personal"
                 else if (r.entry.source == LibrarySource.JOSEKIPEDIA) "Josekipedia"
                 else if (i == 0) "Original" else "Variation",
@@ -1257,6 +1381,7 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     fun close() {
+        retireSearch()
         analyzer?.close()
         service?.reviewBoard(null)
         io.shutdownNow()
@@ -1271,7 +1396,7 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private fun analysisActions(r: StudyReview) {
-        choose("AI analysis", listOf("Analyze this position", "Review the main line", "Kifubara hosted SGF review")) {
+        choose("AI analysis", listOf("Analyze this position", "Review the main line", "Kifubara hosted SGF review · Experimental")) {
             when (it) {
                 0 -> selectEngine("Analyze this position") { provider -> requestPosition(r, provider) }
                 1 -> selectEngine("Review the main line") { provider -> requestFull(r, provider) }
@@ -1282,7 +1407,7 @@ internal class StudyUi(private val activity: MainActivity) {
 
     private fun hostedReview(r: StudyReview) {
         AlertDialog.Builder(activity).setTitle("Send SGF to Kifubara?")
-            .setMessage("The saved game, including its comments and variations, will be uploaded and opened in your browser.")
+            .setMessage("The saved game, including its comments and variations, will be uploaded to Kifubara. Scan the result link to open it on your phone.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Send SGF") { _, _ -> activity.safe {
                 val sgf = r.savedSgf()
@@ -1292,7 +1417,7 @@ internal class StudyUi(private val activity: MainActivity) {
                     if (review !== r) return@background
                     result.onSuccess { url ->
                         jobMessage = "Hosted review ready"
-                        activity.safe { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        activity.safe { activity.websiteOnPhone("Kifubara hosted review", url) }
                     }.onFailure { jobMessage = it.message ?: "Kifubara upload failed" }
                     redraw(r)
                 }
@@ -1427,6 +1552,34 @@ internal class StudyUi(private val activity: MainActivity) {
         }
     }
 
+    private fun takeoverConnection(r: StudyReview, match: Takeover) {
+        val s = service ?: return
+        fun show(message: String) {
+            if (review !== r || takeover !== match || activity.isFinishing || activity.isDestroyed) return
+            AlertDialog.Builder(activity).setTitle("${match.engine.label} connection").setMessage(message)
+                .setNegativeButton("Close", null)
+                .setPositiveButton("Configure") { _, _ -> activity.safe { activity.configureProvider(s, match.engine.credential) } }
+                .show()
+        }
+        if (match.engine == StudyEngine.LOCAL) s.reviewLocalCapabilities { result ->
+            show(result.fold(
+                { if (it.optBoolean("local")) "The paired companion responded and offers Local KataGo. Try the move again."
+                    else "The paired companion responded. Start Local KataGo there, then retry." },
+                { engineFailure(it) }))
+        } else show(match.failure.orEmpty())
+    }
+
+    private fun engineFailure(error: Throwable): String {
+        val detail = error.message.orEmpty()
+        return when {
+            error is java.net.SocketTimeoutException || detail.contains("timed out", true) ->
+                "The engine did not respond in time. Check its connection and retry."
+            error is java.io.IOException ->
+                "Smart Go could not reach the engine. Check its connection and retry."
+            else -> detail.ifBlank { "The engine could not choose a move. Check its connection and retry." }
+        }
+    }
+
     private fun beginTakeover(r: StudyReview, game: Takeover) {
         r.game.query(r.position, 1)
         if (r.mode == ReviewMode.BROWSE) r.mode = ReviewMode.GUIDED
@@ -1439,16 +1592,22 @@ internal class StudyUi(private val activity: MainActivity) {
 
     private fun aiTurn(r: StudyReview) {
         val game = takeover ?: return
+        if (analyzer?.busy != false) return
+        game.failure = null
         val twoPasses = r.aiGameOver(game.origin)
         if (twoPasses || r.position.next == game.side) {
             r.inputLocked = twoPasses
-            jobMessage = if (twoPasses) "Both players passed. End the game to return to Review." else "Your turn"
+            jobMessage = if (twoPasses) "Both players passed. Return to Review to keep working on this variation." else "Your turn"
             redraw(r)
             return
         }
         val origin = r.node
         val size = r.game.size
-        val query = r.game.query(r.position, if (game.rank == null) 400 else 64)
+        val query = r.game.query(r.position, game.speed?.visits ?: if (game.rank == null) 400 else 64)
+        if (game.engine == StudyEngine.LOCAL) {
+            query.put("opponentMove", true)
+            game.speed?.let { query.put("opponentMaxTime", it.seconds) }
+        }
         if (game.rank != null) query.put("humanRank", game.rank)
         r.inputLocked = true
         jobMessage = "${game.engine.label} is choosing a move…"
@@ -1472,19 +1631,18 @@ internal class StudyUi(private val activity: MainActivity) {
                 val chosen = candidates.firstOrNull { coordinate ->
                     runCatching { r.game.legal(r.position, GoMove(r.position.next, r.game.coordinate(coordinate))) }.isSuccess
                 } ?: error("Engine supplied no legal move")
-                evals[origin] = analysis
                 r.play(r.game.coordinate(chosen), forceVariation = true)
+                evals[origin] = analysis
                 chosen
             }
             result.onSuccess {
                 r.inputLocked = false
                 jobMessage = "${game.engine.label} played $it"
                 val ended = r.aiGameOver(game.origin)
-                if (ended) { jobMessage += "\nBoth players passed. End the game to return to Review."; r.inputLocked = true }
+                if (ended) { jobMessage += "\nBoth players passed. Return to Review to keep working on this variation."; r.inputLocked = true }
             }.onFailure {
-                takeover = null
-                r.inputLocked = false
-                jobMessage = it.message ?: "Engine move failed"
+                game.failure = engineFailure(it)
+                jobMessage = game.failure.orEmpty()
             }
             redraw(r)
         }

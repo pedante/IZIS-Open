@@ -60,7 +60,8 @@ internal fun stoneGroup(size: Int, board: IntArray, start: Int): Set<Int> {
 }
 
 internal fun scorePosition(size: Int, board: IntArray, rules: GameRules, komi: Double,
-    captures: IntArray, dead: Set<Int>, neutral: Set<Int>): GameScore {
+    captures: IntArray, dead: Set<Int>, neutral: Set<Int>, ownership: IntArray = IntArray(board.size)): GameScore {
+    ownership.fill(0)
     require(dead.all { it in board.indices && board[it] != 0 && stoneGroup(size, board, it).all(dead::contains) }) {
         "Mark complete dead groups"
     }
@@ -74,7 +75,11 @@ internal fun scorePosition(size: Int, board: IntArray, rules: GameRules, komi: D
         visited.addAll(region)
         if (region.any(neutral::contains)) continue
         val owners = region.flatMap { neighbors(size, it) }.map { position[it] }.filter { it != 0 }.toSet()
-        if (owners.size == 1) territory[owners.single()] += region.size
+        if (owners.size == 1) {
+            val owner = owners.single()
+            territory[owner] += region.size
+            region.forEach { ownership[it] = owner }
+        }
     }
     fun side(color: Int) = SideScore(position.count { it == color }, territory[color], captures[color],
         dead.count { board[it] == 3 - color }, if (color == 2) komi else 0.0)

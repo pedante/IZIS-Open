@@ -15,6 +15,42 @@ import org.junit.Test
 import java.io.File
 
 class ServiceGameplayTest {
+    @Test fun desktopCaptureGuidanceSurvivesVerificationAndTeaching() {
+        val service = TrainingService()
+        fun field(name: String) = TrainingService::class.java.getDeclaredField(name).apply { isAccessible = true }
+        val before = IntArray(361).apply {
+            this[0] = 2; this[1] = 2; this[19] = 1; this[20] = 1; this[30] = 2
+        }
+        val desktop = JSONObject("""{"next_player":"B","record":{"players":{"B":{"player_type":"player:human"}}}}""")
+        field("desktop").set(service, desktop)
+        field("desktopConnected").setBoolean(service, true)
+        val state = service.position
+        state.accept(before, "capture:1")
+        state.observe(before, 0); state.observe(before, 600)
+        val placed = before.copyOf().apply { this[2] = 1 }
+        state.observe(placed, 700)
+        assertEquals(setOf(0, 1), service.pendingMove(19)?.prisoners)
+        state.submitted(2, 19)
+        field("desktopMoveInFlight").set(service, 2)
+        state.observe(placed.copyOf().apply { this[1] = 0 }, 1700)
+        assertTrue(state.corrections(19, service.pendingMove(19)!!.prisoners).isEmpty())
+        field("desktopMoveInFlight").set(service, null)
+        desktop.put("teaching_evaluating", true).put("teaching_attempt", "C1")
+            .put("teaching_captures", org.json.JSONArray("[[0,0],[1,0]]"))
+        placed[0] = 0; placed[1] = 0; placed[30] = 0
+        state.observe(placed, 3000)
+        val evaluating = service.pendingMove(19)!!
+        assertEquals(mapOf(30 to 2), state.corrections(19, evaluating.prisoners))
+        assertEquals("Place or restore white at M2", state.guidance(19, move = evaluating))
+        desktop.put("teaching_evaluating", false).put("teaching_original", "C1")
+        assertNull(service.pendingMove(19))
+        assertTrue(state.guidance(19).contains("Place or restore white at A1"))
+        assertNull(state.proposal(1, 19, 3600, correction = true, allowRemoved = true))
+        field("desktopConnected").setBoolean(service, false)
+        state.reset()
+        assertNull(service.pendingMove(19))
+    }
+
     @Test fun richServiceSensorConfirmationAndRealOpponent() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("desktopProof") == "true")
         runGame(false)

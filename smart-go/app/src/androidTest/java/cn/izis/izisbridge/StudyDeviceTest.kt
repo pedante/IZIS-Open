@@ -41,7 +41,11 @@ class StudyDeviceTest {
         // The same APK measures the pre-upgrade implementation with its older method signature.
         fun records(): List<*> {
             val method = StudyLibrary::class.java.declaredMethods.first { it.name == "all" }
-            val args = if (method.parameterCount == 0) emptyArray<Any>() else arrayOf<Any>({})
+            val args = when (method.parameterCount) {
+                0 -> emptyArray()
+                1 -> arrayOf({})
+                else -> arrayOf(null, {})
+            }
             return method.invoke(library, *args) as List<*>
         }
         val entry = records().single() as LibraryGame
@@ -85,6 +89,18 @@ class StudyDeviceTest {
         assertEquals(found.id, library.page(HistoricalFilter(search = "café review"), 0, local, true) {}.single().single().id)
         val overlay = requireNotNull(library.materialized(library.indexed(HistoricalFilter(search = "café review"), 0).single()))
         assertEquals("Café review annotation", overlay.game!!.root[NOTE])
+    }
+
+    @Test fun cancelledLibraryQueryLeavesLatestSearchAndCollectionUsable() = isolated { library, _ ->
+        val game = "(;GM[1]FF[4]SZ[9]PB[Kitani]PW[Go Seigen];B[ee]C[reviewed position])"
+        library.import(game.toByteArray(), LibrarySource.CWI, false)
+        val old = android.os.CancellationSignal().apply { cancel() }
+        val obsolete = runCatching { library.page(HistoricalFilter(search = "Ki"), 0, emptyList(), true, old) {} }
+        assertTrue(obsolete.exceptionOrNull() is android.os.OperationCanceledException)
+        val latest = library.page(HistoricalFilter(search = "Kitani"), 0, emptyList(), true) {}
+        val cleared = library.page(HistoricalFilter(), 0, emptyList(), true) {}
+        assertEquals(latest.single().single().id, cleared.single().single().id)
+        assertTrue(library.page(HistoricalFilter(favorite = true), 0, emptyList(), true) {}.isEmpty())
     }
 
     @Test fun rejectsAggregateExpandedBytesIncludingSkippedFiles() {
@@ -366,6 +382,43 @@ class StudyDeviceTest {
         assertTrue(exported.elf)
     }
 
+    @Test fun guidedTakeoverAndJosekiTreatPrisonerRemovalAsPartOfPlacement() = isolated { library, _ ->
+        library.import("(;SZ[9]PL[B]AW[ai][bi][cg]AB[ah][bh];B[ci])".toByteArray(), LibrarySource.SGF, true)
+        val entry = library.all().single()
+        for ((takeover, joseki) in listOf(false to false, true to false, false to true)) {
+            val review = StudyReview(if (joseki) entry.copy(source = LibrarySource.JOSEKIPEDIA) else entry, library)
+            review.go(review.game.root)
+            review.playingAgainstAi = takeover
+            review.routing(true, joseki)
+            if (joseki) review.mode = ReviewMode.GUESS
+            fun full(point: Int) = BoardPosition.fullPoint(point, 9)
+            val physical = IntArray(361)
+            review.position.board.forEachIndexed { p, color -> physical[full(p)] = color }
+            val now = android.os.SystemClock.elapsedRealtime()
+            var moves = 0
+            fun sense(at: Long) = review.sensors(physical, at) { moves++; review.play(it, takeover) }
+            sense(now - 1000); sense(now)
+            if (joseki) { review.confirmColors(); sense(now + 1) }
+            physical[full(2)] = 1
+            physical[full(1)] = 0
+            sense(now + 100)
+            assertEquals("takeover=$takeover, joseki=$joseki", setOf(0, 1), review.pendingMove?.prisoners)
+            assertNull(review.missingStone(physical))
+            assertTrue(review.correctionText.isEmpty())
+            physical[full(0)] = 0
+            physical[full(20)] = 0
+            sense(now + 200); sense(now + 900)
+            assertEquals(0, moves)
+            assertEquals(full(20), review.missingStone(physical))
+            assertEquals("Restore white at C3", review.correctionText)
+            physical[full(20)] = 2
+            sense(now + 1000); sense(now + 1600); sense(now + 2200)
+            assertEquals(1, moves)
+            assertEquals(0, review.position.board[0])
+            assertEquals(0, review.position.board[1])
+        }
+    }
+
     @Test fun everyDownloadedJosekiContinuationAndOccupancyCorrection() = isolated { library, _ ->
         val directory = File(input, "josekipedia")
         val start = File(directory, "69108.json")
@@ -375,7 +428,9 @@ class StudyDeviceTest {
         fun load(node: StudyNode) {
             val raw = JSONObject(File(directory, "${node[JOSEKI]}.json").readText())
             mergeJoseki(node, raw)
-            assertEquals(raw.optJSONArray("_children")?.length() ?: 0, node.children.size)
+            val children = raw.optJSONArray("_children")
+            assertEquals((0 until (children?.length() ?: 0)).map { children!!.getJSONObject(it).getLong("_id").toString() },
+                node.children.map { it[JOSEKI] })
         }
         load(game.root)
         val star = game.root.children.single { it[JOSEKI] == "40" }

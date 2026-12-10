@@ -4,6 +4,94 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhysicalPositionTest {
+    @Test fun placingAndTakingAPrisonerInOneFrameDoesNotAskForRestoration() {
+        val state = PhysicalPosition()
+        val before = IntArray(361).apply { this[0] = 2; this[19] = 1 }
+        state.accept(before, "capture:1")
+        state.observe(before, 0)
+        state.observe(before, 600)
+        state.observe(before.copyOf().apply { this[1] = 1; this[0] = 0 }, 700)
+        val point = state.provisionalPoint(1, 19)!!
+        val move = state.preview(point, 1, 19) { boardAfterMove(19, before, point, 1) }!!
+        assertEquals(setOf(0), move.prisoners)
+        assertEquals("Checking your move…", state.guidance(19, replyColor = 1, move = move))
+        assertTrue(state.corrections(19, move.prisoners).isEmpty())
+        assertNull(state.proposal(1, 19, 700, allowRemoved = true))
+        assertEquals(1, state.proposal(1, 19, 1300, allowRemoved = true))
+    }
+
+    @Test fun captureRemovalsCanContinueInAnyOrderDuringVerification() {
+        val before = IntArray(361).apply {
+            this[0] = 2; this[1] = 2
+            this[19] = 1; this[20] = 1; this[30] = 2
+        }
+        val after = boardAfterMove(19, before, 2, 1)
+        for (order in listOf(listOf(0, 1), listOf(1, 0))) {
+            val state = PhysicalPosition()
+            state.accept(before, "capture:1")
+            state.observe(before, 0); state.observe(before, 600)
+            val physical = before.copyOf().apply { this[2] = 1 }
+            state.observe(physical, 700)
+            assertEquals(2, state.proposal(1, 19, 1300))
+            state.submitted(2, 19)
+            order.forEachIndexed { index, prisoner ->
+                physical[prisoner] = 0
+                state.observe(physical, 1400L + index * 100)
+                val pending = state.preview(2, 1, 19) { after }!!
+                assertEquals(setOf(0, 1), pending.prisoners)
+                assertTrue(state.corrections(19, pending.prisoners).isEmpty())
+                assertTrue(state.matchesMove(1, 19, 2, pending.prisoners))
+            }
+            assertNull(state.proposal(1, 19, 2500, correction = true, allowRemoved = true))
+            // A rejected move returns to the original target even if the request ran slowly.
+            assertTrue(state.guidance(19).contains("Place or restore white at A1"))
+            physical[30] = 0
+            state.observe(physical, 2600)
+            val pending = state.preview(2, 1, 19) { after }!!
+            assertFalse(state.matchesMove(1, 19, 2, pending.prisoners))
+            assertEquals(mapOf(30 to 2), state.corrections(19, pending.prisoners))
+            assertEquals("Place or restore white at M2", state.guidance(19, move = pending))
+            state.reset()
+            physical[30] = 2
+            state.observe(physical, 2800)
+            assertNull(state.proposal(1, 19, 3500, allowRemoved = true))
+            assertTrue(state.guidance(19).contains("Place or restore white at A1"))
+            state.accept(after, "capture:2")
+            state.observe(physical, 3500)
+            assertTrue(state.ready(3500))
+        }
+    }
+
+    @Test fun acceptedCaptureCanWaitForDelayedPrisonerRemoval() {
+        val before = IntArray(361).apply { this[0] = 2; this[19] = 1 }
+        val state = PhysicalPosition()
+        state.accept(before, "capture:1")
+        val placed = before.copyOf().apply { this[1] = 1 }
+        state.observe(placed, 0)
+        state.accept(boardAfterMove(19, before, 1, 1), "capture:2")
+        assertEquals("Remove extra stone at A1", state.guidance(19))
+        assertTrue(state.corrections(19).isEmpty())
+        state.observe(placed.apply { this[0] = 0 }, 900)
+        state.observe(placed, 1500)
+        assertTrue(state.ready(1500))
+    }
+
+    @Test fun immediateReplyCanCaptureAsSoonAsTheOpponentStoneIsObserved() {
+        val state = PhysicalPosition()
+        val before = IntArray(361).apply { this[0] = 2; this[19] = 1 }
+        state.accept(before, "capture:1")
+        state.observe(before, 0); state.observe(before, 600)
+        val opponent = before.copyOf().apply { this[30] = 2 }
+        state.accept(opponent, "capture:2", opponentPoint = 30)
+        val placed = opponent.copyOf().apply { this[1] = 1; this[0] = 0 }
+        state.observe(placed.copyOf().apply { this[30] = 0 }, 700)
+        assertNull(state.provisionalPoint(1, 19))
+        state.observe(placed, 800)
+        val point = state.provisionalPoint(1, 19)!!
+        val move = state.preview(point, 1, 19) { boardAfterMove(19, opponent, point, 1) }!!
+        assertEquals(1, state.proposal(1, 19, 1400, prisoners = move.prisoners))
+    }
+
     @Test fun confirmationStabilityAndReconnect() {
         val state = PhysicalPosition()
         val empty = IntArray(361)

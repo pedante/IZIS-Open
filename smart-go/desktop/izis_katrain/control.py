@@ -161,7 +161,7 @@ class DesktopSession:
             last_captures=[s.coords for s in getattr(self.app.game, "last_capture", ())],
             # The Android client uses this to enable position analysis, including for older saved games.
             smartgo_active=True,
-            analysis_visits=self.play.visits,
+            analysis_visits=self.play.visits, opponent_speed=self.play.opponent_speed,
             position_analysis=self.play.result(node) if self.play.options or self.play.manual is node else None,
             winrate_history=self.winrate_history(node),
             teaching_message=self.play.message or ("Evaluating your move…" if self.play.attempt else ""),
@@ -185,7 +185,7 @@ class DesktopSession:
                 and time.monotonic() - self.app.board_link.changed >= 0.6
                 and time.monotonic() - self.app.board_link.received <= 30),
             controller="touchscreen" if self.leased else "desktop", review=self.review,
-            capabilities={"smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "sizes": [9, 13, 19],
+            capabilities={"smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
                           "difficulty": ["ai:default", "ai:rank"], "thresholds": True},
             thresholds=self.app.config("trainer/eval_thresholds"),
         )
@@ -258,6 +258,16 @@ class DesktopSession:
             self.app.disabled = False
         elif op == "connect_board":
             self.app.board_link.start()
+        elif op == "opponent_speed":
+            from .play import OPPONENT_SPEEDS
+
+            preset = request.get("preset")
+            if (not self.leased or self.owner != client or self.review or self.app.game.end_result
+                    or not self.play.options or not isinstance(preset, str)
+                    or preset not in OPPONENT_SPEEDS or request.get("game_id") != self.game_id
+                    or request.get("controller_epoch") != self.epoch):
+                raise ControlError("Refresh the active Smart Go game before changing playing speed")
+            self.play.opponent_speed = preset
         elif op in ("analyze", "keep_move"):
             node = self.app.game.current_node
             if ((self.review or self.app.game.end_result) and op == "keep_move"
@@ -388,7 +398,14 @@ class DesktopSession:
             if not re.fullmatch(rf"[{columns}][1-9][0-9]?", point) or int(point[1:]) > size:
                 raise ControlError("Invalid study coordinate")
         rank = request.get("query", {}).get("humanRank")
-        overrides = {"reportAnalysisWinratesAs": "BLACK", "maxTime": 30, "wideRootNoise": 0}
+        from .play import OPPONENT_SPEEDS
+
+        opponent = query.get("opponentMove", False)
+        max_time = query.get("opponentMaxTime", 30)
+        if type(opponent) is not bool or "opponentMaxTime" in query and (
+                not opponent or type(max_time) not in (int, float) or (visits, max_time) not in OPPONENT_SPEEDS.values()):
+            raise ControlError("Invalid opponent search budget")
+        overrides = {"reportAnalysisWinratesAs": "BLACK", "maxTime": max_time, "wideRootNoise": 0}
         if rank is not None:
             if not isinstance(rank, str) or not re.fullmatch(r"(?:[1-9]|1[0-9]|20)k|[1-9]d", rank):
                 raise ControlError("Invalid KataGo human rank")
@@ -417,6 +434,7 @@ class DesktopSession:
 
         try:
             engine.send_query(dict(id=query_id, rules=rules, komi=komi, maxVisits=visits, boardXSize=size, boardYSize=size,
+                                   priority=getattr(engine, "base_priority", 0) + 10 if opponent else 0,
                                    initialStones=stones, initialPlayer=query["initialPlayer"], moves=moves,
                                    analyzeTurns=[len(moves)], includePolicy=True, includeOwnership=True,
                                    overrideSettings=overrides), finish, finish)

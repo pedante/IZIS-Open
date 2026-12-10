@@ -112,6 +112,24 @@ class MainActivity : AppCompatActivity() {
     private val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
     internal val palette by lazy { SmartPalette(!uiPrefs.getBoolean("lightMode", false)) }
     internal fun go(pageName: String) { page = pageName; build() }
+    private fun qrBitmap(url: String): Bitmap {
+        val matrix = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, 400, 400)
+        val pixels = IntArray(400 * 400) { if (matrix[it % 400, it / 400]) Color.BLACK else Color.WHITE }
+        return Bitmap.createBitmap(pixels, 400, 400, Bitmap.Config.ARGB_8888)
+    }
+
+    internal fun websiteOnPhone(title: String, url: String) {
+        val content = column()
+        text("Scan with your phone to open this external website.", content)
+        content.addView(ImageView(this).apply {
+            setImageBitmap(qrBitmap(url))
+            contentDescription = "QR code for $title"
+        }, LinearLayout.LayoutParams(-1, dp(230)))
+        text(url, content).setTextIsSelectable(true)
+        AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(content) })
+            .setPositiveButton("Close", null).show()
+    }
+
     private fun parentPage() = when (page) {
         "Configure connections", "Connection details" -> "Connections"
         "Analysis", "Result" -> "Match"
@@ -199,6 +217,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun build() {
+        studyUi.retireSearch()
         val root = column().apply { setBackgroundColor(palette.background) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -228,6 +247,9 @@ class MainActivity : AppCompatActivity() {
                         PopupMenu(this@MainActivity, view).apply {
                             listOf("Home", "New Game", "Library", "Study", "Settings", "Connections").forEach { menu.add(it) }
                             if (screenPosition(s) != null) menu.add("Close game")
+                            if (!s.remoteGame && !s.finishedGame && !s.review &&
+                                s.desktop?.optJSONObject("capabilities")?.optBoolean("opponent_speed") == true)
+                                menu.add("AI playing speed")
                             if (!s.automaticMoves) menu.add("Confirm move")
                             if (!s.finishedGame && !s.review && screenPosition(s)?.rules == GameRules.JAPANESE) {
                                 menu.add("Agree no result")
@@ -238,6 +260,11 @@ class MainActivity : AppCompatActivity() {
                                     when (item.title.toString()) {
                                         "New Game" -> newGame(s)
                                         "Close game" -> s.closeGame { go("Home") }
+                                        "AI playing speed" -> chooseOpponentSpeed(s.desktop?.optString("opponent_speed")) {
+                                            s.desktopCommand("opponent_speed", JSONObject().put("preset", it.name)) { ok ->
+                                                if (!ok) showNotice(s)
+                                            }
+                                        }
                                         "Confirm move" -> s.confirmPhysicalMove()
                                         "Retry save" -> s.retrySave()
                                         "Agree no result" -> AlertDialog.Builder(this@MainActivity)
@@ -426,6 +453,7 @@ class MainActivity : AppCompatActivity() {
             "kifubara" -> {
                 val fields = column()
                 text("Copy your personal KataGo WebSocket URL from your Kifubara account.", fields)
+                button("Kifubara account · phone QR", fields) { websiteOnPhone("Kifubara account", "https://kifubara.app/") }
                 val url = field("Personal WSS URL", fields, true)
                 form("Kifubara · Experimental", fields) {
                     s.configureKifubara(url.text.toString())
@@ -498,9 +526,7 @@ class MainActivity : AppCompatActivity() {
                             try { apply.get(3, TimeUnit.SECONDS) }
                             catch (_: Exception) { apply.cancel(false); false }
                         }, discover = { DesktopConnection.discover(address, network.prefixLength) }).use { server ->
-                            val matrix = QRCodeWriter().encode(server.url, BarcodeFormat.QR_CODE, 400, 400)
-                            val pixels = IntArray(400 * 400) { if (matrix[it % 400, it / 400]) Color.BLACK else Color.WHITE }
-                            val qr = Bitmap.createBitmap(pixels, 400, 400, Bitmap.Config.ARGB_8888)
+                            val qr = qrBitmap(server.url)
                             handler.post {
                                 if (setupDialog !== dialog) server.close()
                                 else {
@@ -558,6 +584,7 @@ class MainActivity : AppCompatActivity() {
     private fun credentialDialog(s: TrainingService) {
         val fields = column()
         text("Paste the analysis key or KaTrain WebSocket URL from your Read19 account.", fields)
+        button("Read19 account · phone QR", fields) { websiteOnPhone("Read19 account", "https://read19.com/") }
         val key = field("Analysis key or WSS URL", fields, true)
         form("Read19", fields) { s.configureCloud(key.text.toString()); key.text.clear() }
     }
@@ -623,7 +650,10 @@ class MainActivity : AppCompatActivity() {
         }
         boardView = gameBoard().apply { if (page == "Analysis") onPoint = { point -> analysisPoint = point; refresh() } }
         if (page == "Match") {
-            statusView = gameStatus()
+            statusView = gameStatus().also { status ->
+                (status.parent as? LinearLayout)?.removeView(status)
+                dock.addView(status)
+            }
             teachingAlert = text("").apply { textSize = 14f; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
             keepMove = button("Keep my move") { s.keepTeachingMove() }
             row(dock).also {
@@ -999,52 +1029,116 @@ class MainActivity : AppCompatActivity() {
             state.optString("result").takeIf { it.isNotBlank() && it != "null" }, score)
     }
 
+    internal fun chooseOpponentSpeed(current: String?, selected: (OpponentSpeed) -> Unit) {
+        val options = OpponentSpeed.entries
+        val checked = options.indexOfFirst { it.name == current }
+        AlertDialog.Builder(this).setTitle("AI playing speed · next search")
+            .setSingleChoiceItems(options.map { "${it.label} · up to ${it.visits} visits" }.toTypedArray(), checked) { dialog, index ->
+                dialog.dismiss()
+                safe { selected(options[index]) }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun scoring(s: TrainingService) {
         val position = screenPosition(s) ?: return
         check(s.twoPasses && s.position.ready(android.os.SystemClock.elapsedRealtime())) {
-            "Match the physical board after both players pass"
+            "Restore the physical board to the final position before scoring."
         }
-        val fields = column()
-        val board = GoBoardView(this).apply { size = position.size; expected = position.stones }
-        fields.addView(board, LinearLayout.LayoutParams(-1, dp(275)))
         val dead = mutableSetOf<Int>()
         val neutral = mutableSetOf<Int>()
+        val feedback = TextView(this).apply {
+            setTextColor(palette.warning)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
+        }
+        val fields = scorePanel(position.size, position.stones, position.rules, position.komi, position.captures, dead, neutral,
+            "Leave the physical stones in place while marking dead groups.", feedback)
+        val scroll = ScrollView(this).apply { addView(fields) }
+        val dialog = AlertDialog.Builder(this).setTitle("${position.rules.sgf} scoring")
+            .setView(scroll)
+            .setNegativeButton("Back", null).setPositiveButton("Confirm score", null).show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            safe {
+                val confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                if (!s.position.ready(android.os.SystemClock.elapsedRealtime())) {
+                    feedback.text = "Put any lifted stones back and remove any extra stones. Mark dead groups on the screen only."
+                    feedback.visibility = View.VISIBLE
+                    scroll.smoothScrollTo(0, 0)
+                    return@safe
+                }
+                feedback.visibility = View.GONE
+                confirm.isEnabled = false
+                try {
+                    s.finishScore(dead, neutral) { ok ->
+                        if (ok) { dialog.dismiss(); go("Result") }
+                        else {
+                            confirm.isEnabled = true
+                            feedback.text = if (s.notice.contains("physical position must match"))
+                                "The computer is still syncing the board. Leave all stones in place, wait a moment, then confirm again."
+                            else s.notice.ifBlank { "The score could not be saved. Try confirming again." }
+                            feedback.visibility = View.VISIBLE
+                            scroll.smoothScrollTo(0, 0)
+                        }
+                    }
+                } catch (e: Exception) { confirm.isEnabled = true; throw e }
+            }
+        }
+    }
+
+    private fun scorePanel(size: Int, stones: IntArray, rules: GameRules, komi: Double, captures: IntArray,
+                           dead: MutableSet<Int>, neutral: MutableSet<Int>, context: String, feedback: TextView? = null): LinearLayout {
+        val fields = column()
+        if (context.isNotBlank()) text(context, fields)
+        if (feedback != null) fields.addView(feedback)
+        val board = GoBoardView(this).apply { this.size = size; expected = stones }
+        fields.addView(board, LinearLayout.LayoutParams(-1, dp(275)))
         val totals = text("", fields)
-        text("Tap dead groups or mark an empty region neutral. Resolve disputed life and death before confirming.", fields).textSize = 13f
+        val territory = IntArray(stones.size)
+        val territoryLabel = text("", fields)
+        text("Tap dead groups to mark them. Tap empty regions to mark them neutral.", fields).textSize = 13f
         fun update() {
-            val score = scorePosition(position.size, position.stones, position.rules, position.komi, position.captures, dead, neutral)
-            totals.text = "Black ${formatPoints(score.black.total(score.rules))}  ·  White ${formatPoints(score.white.total(score.rules))}"
+            val score = scorePosition(size, stones, rules, komi, captures, dead, neutral, territory)
+            totals.text = "Counted score · Black ${formatPoints(score.black.total(score.rules))}  ·  White ${formatPoints(score.white.total(score.rules))}"
+            territoryLabel.text = "Territory · ■ Black ${score.black.territory}   □ White ${score.white.territory}"
+            board.territory = territory
             board.marked = dead; board.neutral = neutral; board.invalidate()
         }
         board.onPoint = { point ->
-            if (position.stones[point] != 0) {
-                val group = stoneGroup(position.size, position.stones, point)
+            if (stones[point] != 0) {
+                val group = stoneGroup(size, stones, point)
                 if (point in dead) {
                     dead.removeAll(group)
                     neutral.clear()
                 } else dead.addAll(group)
             } else {
-                val working = position.stones.copyOf().also { copy -> dead.forEach { copy[it] = 0 } }
-                val region = stoneGroup(position.size, working, point)
+                val working = stones.copyOf().also { copy -> dead.forEach { copy[it] = 0 } }
+                val region = stoneGroup(size, working, point)
                 if (region.any(neutral::contains)) neutral.removeAll(region) else neutral.addAll(region)
             }
             update()
         }
         update()
-        val dialog = AlertDialog.Builder(this).setTitle("${position.rules.sgf} scoring")
-            .setView(ScrollView(this).apply { addView(fields) })
-            .setNegativeButton("Back", null).setPositiveButton("Confirm score", null).show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            safe {
-                val confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                confirm.isEnabled = false
-                try {
-                    s.finishScore(dead, neutral) { ok ->
-                        if (ok) { dialog.dismiss(); go("Result") }
-                        else { confirm.isEnabled = true; showNotice(s) }
-                    }
-                } catch (e: Exception) { confirm.isEnabled = true; throw e }
-            }
+        return fields
+    }
+
+    internal fun scoreReview(game: StudyGame, position: StudyPosition, estimate: String?) {
+        fun show(rules: GameRules) {
+            val recorded = game.root["RE"].ifBlank { "None recorded" }
+            val fields = scorePanel(game.size, position.board, rules, game.komi, position.captures, mutableSetOf(), mutableSetOf(),
+                "Provisional count at move ${position.count} · Komi ${formatPoints(game.komi)}\n" +
+                    "AI-estimated score · ${estimate ?: "Unavailable at this position"}\nOriginal recorded result · $recorded")
+            AlertDialog.Builder(this).setTitle("${rules.sgf} position count")
+                .setView(ScrollView(this).apply { addView(fields) }).setPositiveButton("Close", null).show()
+        }
+        val rules = runCatching { GameRules.read(game.rules.trim()) }.getOrNull()
+        when {
+            rules != null -> show(rules)
+            game.rules.isBlank() -> AlertDialog.Builder(this).setTitle("The SGF does not specify rules")
+                .setItems(GameRules.entries.map { it.sgf }.toTypedArray()) { _, index -> show(GameRules.entries[index]) }
+                .setNegativeButton("Cancel", null).show()
+            else -> AlertDialog.Builder(this).setTitle("Position count unavailable")
+                .setMessage("Smart Go cannot count a position under the recorded ${game.rules} rules.")
+                .setPositiveButton("Close", null).show()
         }
     }
 
@@ -1208,46 +1302,63 @@ class MainActivity : AppCompatActivity() {
         board.size = screen.size
         board.expected = screen.stones
         board.physical = if (s.finishedGame || s.review || s.desktop?.optBoolean("review") == true) null else screen.physical
+        val pending = if (board.physical != null && page == "Match") s.pendingMove(screen.size) else null
+        board.pendingMove = pending
         board.lastMove = screen.lastMove
         board.captures = s.capturePoints(screen.size)
         val display = s.displayAnalysis
         val mode = s.visualization
         val physical = board.physical
         val captureCount = if (physical == null) 0 else board.captures.count { point ->
-            physical[point] != 0 && screen.stones[point] == 0
-        }
+            point != pending?.point && physical[point] != 0 && screen.stones[point] == 0
+        } + pending?.prisoners.orEmpty().count { point -> physical[point] == screen.stones[point] }
         if (page == "Match") {
+            val ready = s.position.ready(android.os.SystemClock.elapsedRealtime())
+            val humanTurn = next == (if (screen.human == 1) "B" else "W")
+            val evaluating = !s.remoteGame && s.desktop?.optBoolean("teaching_evaluating") == true
+            val pendingCorrection = pending?.takeUnless {
+                s.position.matchesMove(if (next == "B") 1 else 2, screen.size, it.point, it.prisoners)
+            }?.let { s.position.guidance(screen.size, move = it).lineSequence().firstOrNull() }
             playerPanels.forEachIndexed { index, panel ->
                 val color = index + 1
-                val active = !s.finishedGame && !s.twoPasses && next == (if (color == 1) "B" else "W")
+                val active = !s.finishedGame && !s.twoPasses && next == (if (color == 1) "B" else "W") &&
+                    (color != screen.human || ready && !evaluating && !s.checkingPhysicalMove && s.notice.isBlank())
                 updatePlayerPanel(panel, color, active, if (color == screen.human) "You" else screen.opponent,
                     "${screen.captures[color]} captures" + if (color == 2) "  ·  Komi ${formatPoints(screen.komi)}" else "")
             }
             val status = when {
                 s.storageError -> s.notice.ifBlank { "Free storage, then retry saving." }
                 s.finishedGame -> "Game finished"
-                s.desktop?.optBoolean("teaching_evaluating") == true && !s.remoteGame -> "Checking move…"
-                captureCount > 0 -> "Remove $captureCount captured " + if (captureCount == 1) "stone" else "stones"
+                s.twoPasses && ready -> "Both players passed. No more moves. Select Score game."
+                s.twoPasses && physical == null -> "Both players passed. Waiting for the board before scoring."
                 screen.size < 19 && s.hardware.observed?.withIndex()?.any { (i, stone) ->
                     val inset = (19 - screen.size) / 2
                     stone != 0 && (i % 19 !in inset until inset + screen.size || i / 19 !in inset until inset + screen.size)
                 } == true -> "Remove stones outside the ${screen.size}×${screen.size} playing area"
                 physical == null -> "Waiting for the board"
-                s.twoPasses && !s.position.differs() -> "Both players passed"
-                s.notice.isNotBlank() -> s.notice
-                s.checkingPhysicalMove -> "Checking your move…"
-                s.position.differs() && s.pendingPrisoners(screen.size).isNotEmpty() -> "Checking move…"
+                !pendingCorrection.isNullOrBlank() -> pendingCorrection
+                captureCount > 0 -> "Remove $captureCount captured " + if (captureCount == 1) "stone" else "stones"
+                evaluating -> "KaTrain is evaluating your move. Leave the stone in place."
+                s.notice.isNotBlank() -> listOfNotNull(s.notice,
+                    s.position.guidance(screen.size, move = pending).lineSequence().firstOrNull()?.takeIf(String::isNotBlank))
+                    .distinct().joinToString("\n")
+                s.checkingPhysicalMove -> if (s.remoteGame) "Checking your move…" else "The desktop companion is checking your move…"
                 s.position.differs() -> {
                     val humanColor = screen.human.takeIf {
                         !s.twoPasses && next == if (it == 1) "B" else "W"
                     }
-                    val guidance = s.position.guidance(screen.size, humanColor, s.automaticMoves)
+                    val guidance = s.position.guidance(screen.size, humanColor, s.automaticMoves, pending)
                     val extra = guidance.lineSequence().count { it.startsWith("Remove extra stone") }
-                    if (extra > 1) "Remove $extra marked stones" else guidance.lineSequence().firstOrNull().orEmpty()
+                    when {
+                        extra > 1 -> "Remove $extra marked stones"
+                        !s.remoteGame && guidance == "Checking your move…" -> "Waiting for the desktop companion to verify this placement…"
+                        else -> guidance.lineSequence().firstOrNull().orEmpty()
+                    }
                 }
-                next == (if (screen.human == 1) "W" else "B") -> "Waiting for AI"
-                mode != null -> if (display != null || s.suggestions != null) mode.label else analysisStatus(s, mode.label, false)
-                else -> ""
+                s.twoPasses -> "Both players passed. Waiting for the final board position."
+                !humanTurn -> "AI is thinking. Leave the stones in place."
+                ready -> "Your turn. Place ${if (screen.human == 1) "Black" else "White"}."
+                else -> "Waiting for the board to settle"
             }
             statusView?.apply { showText(status); visibility = if (status.isEmpty()) View.INVISIBLE else View.VISIBLE }
             teachingAlert?.apply {
@@ -1255,7 +1366,6 @@ class MainActivity : AppCompatActivity() {
                 visibility = if (text.isBlank() || s.desktop?.optBoolean("teaching_evaluating") == true) View.GONE else View.VISIBLE
             }
             keepMove?.visibility = if (s.canKeepTeachingMove) View.VISIBLE else View.GONE
-            val ready = s.position.ready(android.os.SystemClock.elapsedRealtime())
             moveButtons.forEachIndexed { i, button ->
                 button.isEnabled = !s.finishedGame && !s.review && !s.storageError &&
                     (i == 2 || ready && (i != 1 || !s.twoPasses && next == (if (screen.human == 1) "B" else "W")))

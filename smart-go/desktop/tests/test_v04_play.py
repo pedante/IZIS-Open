@@ -89,3 +89,20 @@ def test_strength_capability_and_loss_threshold(system):
     assert teaching_decision(3, 3, None) == "keep"
     assert teaching_decision(3, 3, 3) == "retry"
     assert teaching_decision(None, 3, None) == "unavailable"
+
+
+def test_playing_speed_applies_to_owned_match_without_changing_strength_or_teaching(system, tmp_path):
+    app, _, _, control = session(system, tmp_path)
+    app.engine.query_generation = 1
+    play = control.play
+    play.reset(dict(program="katrain", strength="rank", rank="3d", threshold=3.0))
+    play.visits = 160
+    request(control, "acquire")
+    origin = app.game.current_node
+    with pytest.raises(ControlError, match="Acquire control"):
+        request(control, "opponent_speed", client="other", controller_epoch=control.epoch, preset="DEEP")
+    speed = request(control, "opponent_speed", controller_epoch=control.epoch, preset="VERY_FAST")
+    assert speed["opponent_speed"] == "VERY_FAST"
+    assert speed["analysis_visits"] == play.visits == 160
+    assert play.options["rank"] == "3d" and play.options["threshold"] == 3.0
+    assert app.game.current_node is origin

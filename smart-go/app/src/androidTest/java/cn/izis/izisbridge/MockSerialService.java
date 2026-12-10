@@ -64,7 +64,7 @@ public final class MockSerialService extends Service {
                 writes++; lastCommand = command;
                 history.add(android.os.SystemClock.elapsedRealtime() + "\t" + command);
                 new Handler(Looper.getMainLooper()).post(() -> {
-                    try { if (command.equals("~STA#") || acknowledge) frame(command.equals("~STA#") ? snapshot : command.equals("~RGC#") ? "~ALC#" : command.startsWith("~SHP") ? "~HCS#" : "~HSM#"); }
+                    try { if (command.equals("~STA#") || acknowledge) frame(command.equals("~STA#") ? snapshot : command.equals("~RGC#") ? "~ALC#" : command.startsWith("~SHP") ? "~HCS#" : command.startsWith("~LED") ? "~LOS#" : "~HSM#"); }
                     catch (RemoteException ignored) { }
                 });
             } else {
@@ -77,7 +77,8 @@ public final class MockSerialService extends Service {
     };
 
     static boolean allowed(String command) {
-        if ("~STA#".equals(command) || "~RGC#".equals(command)) return true;
+        if ("~STA#".equals(command) || "~RGC#".equals(command) || "~LED10#".equals(command)
+                || "~LED11#".equals(command) || "~LED21#".equals(command)) return true;
         if (command == null) return false;
         if (SINGLE.matcher(command).matches()) return validPoint(command, 4);
         if (!BATCH.matcher(command).matches()) return false;

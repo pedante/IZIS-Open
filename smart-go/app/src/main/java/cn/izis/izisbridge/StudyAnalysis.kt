@@ -9,7 +9,7 @@ internal enum class StudyEngine(val label: String, val credential: String) {
 }
 
 internal fun analysisSettings(query: JSONObject) = JSONObject().apply {
-    for (key in listOf("rules", "komi", "maxVisits", "humanRank", "reportAnalysisWinratesAs")) {
+    for (key in listOf("rules", "komi", "maxVisits", "humanRank", "reportAnalysisWinratesAs", "opponentMaxTime")) {
         if (query.has(key)) put(key, query.get(key))
     }
 }

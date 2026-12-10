@@ -31,6 +31,8 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     fun isDraft(node: StudyNode) = node.ancestors().any(drafts::contains)
     fun savedSgf() = game.root.sgf(drafts)
     fun persistTree() = library.saveTree(entry, game.root, drafts)
+    val insidePersonalLine get() = insideTemporary || node.ancestors().any { it[PERSONAL].isNotEmpty() }
+    val isJoseki get() = entry.source == LibrarySource.JOSEKIPEDIA
     val children get() = node.children
     val next get() = chosen[node]?.takeIf { it in children } ?: children.firstOrNull()
     private val chosen = mutableMapOf<StudyNode, StudyNode>()
@@ -56,6 +58,8 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     var physicalMessage = ""
         private set
     var correctionText = ""
+        private set
+    var pendingMove: PhysicalMove? = null
         private set
     val observed get() = sync.observed
     var inputLocked = false
@@ -91,6 +95,8 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         sync.accept(sensorTarget, (++turn).toString())
         synchronized = false
         colorConfirmed = false
+        pendingMove = null
+        correctionText = ""
     }
 
     fun go(destination: StudyNode) {
@@ -216,6 +222,24 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         }
         val actual = if (occupancy) IntArray(361) { if (board[it] == 0) 0 else 1 } else board
         sync.observe(actual, now)
+        val color = if (occupancy) 1 else position.next
+        val candidate = if (synchronized && !inputLocked && mode != ReviewMode.BROWSE)
+            sync.provisionalPoint(color, game.size) else null
+        val move = candidate?.let { point ->
+            sync.preview(point, color, game.size) { game.legal(position, GoMove(position.next, point)) }
+        }
+        pendingMove = move
+        if (move != null && sync.matchesMove(color, game.size, move.point, move.prisoners)) {
+            physicalMessage = "Checking your move…"
+            correctionText = ""
+            if (sync.stable(now)) {
+                synchronized = false
+                sync.submitted()
+                allow(move.point)
+            }
+            return
+        }
+        if (move == null && !sync.stable(now)) return
         if (!sync.stable(now)) return
         if (sync.ready(now)) {
             if (occupancy && !colorConfirmed) {
@@ -228,26 +252,17 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
             correctionText = ""
             return
         }
-        if (synchronized && !inputLocked) {
-            val candidate = sync.proposal(if (occupancy) 1 else position.next, game.size, now, allowRemoved = true)
-            if (candidate != null) {
-                val after = runCatching { game.legal(position, GoMove(position.next, candidate)) }.getOrNull()
-                if (after != null && position.board.indices.all { p ->
-                    val full = BoardPosition.fullPoint(p, game.size)
-                    !different(board[full], target[full]) || p == candidate || target[full] != 0 && board[full] == 0 && after[p] == 0
-                }) {
-                    synchronized = false
-                    sync.submitted()
-                    allow(candidate)
-                    return
-                }
-            }
+        if (move == null) {
+            synchronized = false
+            colorConfirmed = false
+            if (occupancy) colorChecks.addAll(target.indices.filter { target[it] != 0 && board[it] == 0 })
         }
-        synchronized = false
-        colorConfirmed = false
-        if (occupancy) colorChecks.addAll(target.indices.filter { target[it] != 0 && board[it] == 0 })
+        val prisoners = move?.prisoners.orEmpty().map { BoardPosition.fullPoint(it, game.size) }.toSet()
+        val placed = move?.let { BoardPosition.fullPoint(it.point, game.size) }
         physicalMessage = "Correct the board to match this position"
-        correctionText = target.indices.filter { different(board[it], target[it]) }.joinToString("\n") { full ->
+        correctionText = target.indices.filter {
+            it != placed && !(it in prisoners && board[it] == 0) && different(board[it], target[it])
+        }.joinToString("\n") { full ->
             val coordinate = fullCoordinate(full)
             when {
                 target[full] == 0 -> "Remove stone at $coordinate"
@@ -258,25 +273,28 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     }
 
     fun lights(hardware: BoardHardware) {
-        if (!physical || !hardware.active) { hardware.display(emptyMap(), 19); return }
-        val board = hardware.observed ?: run { hardware.display(emptyMap(), game.size); return }
+        if (!physical || !hardware.active) { hardware.display(emptyMap(), 19, review = true); return }
+        val board = hardware.observed ?: run { hardware.display(emptyMap(), game.size, review = true); return }
         val difference = target.indices.firstOrNull { different(board[it], target[it]) }
-        val checks = if (occupancy && !colorConfirmed) colorChecks.firstOrNull { board[it] != 0 } else null
         val suggestion = guidedMove
         val guide = IntArray(361)
-        if (physicalReady && !inputLocked && !playingAgainstAi) {
+        if (difference == null && (!occupancy || physicalReady) && !inputLocked && !playingAgainstAi) {
             if (optionOverlayActive && pickedCandidate == null) {
                 optionLights.drop(ledPage * REVIEW_OPTION_LEDS).take(REVIEW_OPTION_LEDS).forEach {
                     guide[BoardPosition.fullPoint(it.point, game.size)] = it.rgb
                 }
-            } else suggestion?.point?.let {
+            } else suggestion?.takeUnless { isJoseki && pickedCandidate == null }?.point?.let {
                 guide[BoardPosition.fullPoint(it, game.size)] = stoneLedRgb(suggestion.color)
             }
         }
-        val point = difference ?: checks
-        hardware.display(emptyMap(), game.size, guide, point?.let {
-            it to if (target[it] == 0) 0x080000 else stoneLedRgb(target[it])
-        })
+        val missing = missingStone(board)
+        hardware.display(emptyMap(), game.size, guide, missing?.let { it to stoneLedRgb(target[it]) },
+            turn = position.next, review = true)
+    }
+
+    internal fun missingStone(board: IntArray): Int? {
+        val prisoners = pendingMove?.prisoners.orEmpty().map { BoardPosition.fullPoint(it, game.size) }.toSet()
+        return target.indices.firstOrNull { target[it] != 0 && board[it] == 0 && it !in prisoners }
     }
 
     private fun different(actual: Int, expected: Int) = if (occupancy) (actual == 0) != (expected == 0) else actual != expected

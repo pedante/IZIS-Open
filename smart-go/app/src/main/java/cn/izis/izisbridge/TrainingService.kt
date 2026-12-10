@@ -18,6 +18,10 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.max
 
+internal enum class OpponentSpeed(val label: String, val visits: Int, val seconds: Double) {
+    VERY_FAST("Very fast", 16, 0.35), FAST("Fast", 32, 0.75), BALANCED("Balanced", 64, 2.0), DEEP("Deep", 400, 8.0)
+}
+
 class TrainingService : Service() {
     inner class LocalBinder : Binder() { val service: TrainingService get() = this@TrainingService }
     private val handler = Handler(Looper.getMainLooper())
@@ -321,7 +325,7 @@ class TrainingService : Service() {
             updateLights()
             changed?.invoke()
             sync.fresh(SystemClock.elapsedRealtime())
-            if (desktopConnected && !desktopBusy && !newGamePending && !endingGame && pollTicks % 2 == 0) {
+            if (desktopConnected && !desktopBusy && !newGamePending && !endingGame && (pollTicks % 2 == 0 || position.differs())) {
                 val board = hardware.observed
                 if (studyReview == null && hardware.active && board != null) desktopCommand("observe", JSONObject()
                     .put("physical", JSONArray(board.toList())).put("stream", stream).put("sequence", ++sensorSequence).put("analysis_options", analysisOptions()))
@@ -462,7 +466,7 @@ class TrainingService : Service() {
 
     }
     fun disconnect(done: () -> Unit = {}) {
-        releasing = true; wantProvider = false; checkingPhysicalMove = false; hardware.stop(); position.reset(); sync.reset()
+        releasing = true; wantProvider = false; desktopMoveInFlight = null; hardware.stop(); position.reset(); sync.reset()
         clearSuggestions(); starting = false
         runningGame = false; cloud.disconnect(); kifubara.disconnect(); queryId = null
         desktopGeneration++
@@ -515,6 +519,7 @@ class TrainingService : Service() {
         val connection = desktopClient ?: run { notice = "Configure desktop pairing first"; changed?.invoke(); completed?.invoke(false); return }
         if (desktopBusy) { notice = "Desktop request in progress"; changed?.invoke(); completed?.invoke(false); return }
         desktopBusy = true
+        val sentAt = SystemClock.elapsedRealtime()
         val version = desktopGeneration
         val request = envelope(op)
         desktop?.let { request.put("revision", it.optInt("revision")).put("game_id", it.optString("game_id")).put("controller_epoch", it.optString("controller_epoch")) }
@@ -552,6 +557,19 @@ class TrainingService : Service() {
                             }
                             val previous = desktop
                             desktop = result
+                            if (op == "physical_proposal") stage("desktop verification",
+                                "delayMs=${SystemClock.elapsedRealtime() - sentAt} accepted=${result.optJSONObject("proposal")?.optBoolean("accepted")}")
+                            val teaching = result.optBoolean("teaching_evaluating")
+                            if ((previous?.optBoolean("teaching_evaluating") == true) != teaching)
+                                stage(if (teaching) "teaching started" else "teaching completed")
+                            if ((op == "observe" || op == "physical_proposal") && previous != null &&
+                                previous.optString("game_id") == result.optString("game_id") &&
+                                previous.optInt("depth") + 1 == result.optInt("depth")) {
+                                val player = previous.optJSONObject("record")?.optJSONObject("players")
+                                    ?.optJSONObject(previous.optString("next_player"))?.optString("player_type")
+                                stage(if (player == "player:ai") "opponent move received" else "human move accepted",
+                                    "depth=${result.optInt("depth")}")
+                            }
                             val mistake = result.optString("teaching_message").takeIf { result.optBoolean("teaching_mistake") }.orEmpty()
                             if (mistake.isNotEmpty() && mistake != markedMistake) {
                                 runCatching {
@@ -580,6 +598,7 @@ class TrainingService : Service() {
                             } else null
                             position.accept(full, result.getString("controller_epoch") + result.getString("game_id") + ":" + result.getInt("revision"), opponentPoint)
                             if (op != "acquire") position.observe(hardware.observed, SystemClock.elapsedRealtime())
+                            if (op == "physical_proposal") desktopMoveInFlight = null
                             updateLights()
                             desktopStatus.apply {
                                 state = if (result.optString("analysis") == "ready") ConnectionState.READY else ConnectionState.CONNECTED
@@ -609,7 +628,7 @@ class TrainingService : Service() {
                 handler.post {
                     if (version != desktopGeneration) { notice = "Request interrupted; reconnect to reconcile its outcome"; completed?.invoke(false); return@post }
                     desktopBusy = false
-                    if (op in listOf("analyze", "delete_game", "library") && e is DesktopCommandRejected) {
+                    if (op in listOf("analyze", "delete_game", "library", "finish", "opponent_speed") && e is DesktopCommandRejected) {
                         if (op == "analyze") generalFailed = true
                         notice = e.message.orEmpty()
                         changed?.invoke(); completed?.invoke(false); return@post
@@ -905,7 +924,7 @@ class TrainingService : Service() {
         saveGame(); if (!storageError) runningGame = true; changed?.invoke()
     }
     fun finishScore(dead: Set<Int>, neutral: Set<Int>, completed: (Boolean) -> Unit) {
-        check(twoPasses && position.ready(SystemClock.elapsedRealtime())) { "Match the physical board after both players pass" }
+        check(twoPasses && position.ready(SystemClock.elapsedRealtime())) { "Restore the physical board to the final position and leave the dead stones in place. Mark them on the screen, then confirm the score." }
         if (remoteGame) {
             check(!review && !storageError)
             game!!.finish(dead, neutral)
@@ -978,6 +997,10 @@ class TrainingService : Service() {
         current.board.forEachIndexed { p, c -> full[BoardPosition.fullPoint(p, current.size)] = c }
         position.accept(full, current.id + ":" + revision, opponentMove?.let { BoardPosition.fullPoint(it, current.size) })
     }
+    private fun stage(event: String, detail: String = "") {
+        android.util.Log.i("SmartGoTiming", "${SystemClock.elapsedRealtime()} $event $detail".trimEnd())
+    }
+
     private fun physical(board: IntArray?) {
         val now = SystemClock.elapsedRealtime()
         studyReview?.let { review ->
@@ -987,7 +1010,10 @@ class TrainingService : Service() {
             changed?.invoke()
             return
         }
-        if (board == null || position.observed?.contentEquals(board) != true) clearSuggestions()
+        if (board == null || position.observed?.contentEquals(board) != true) {
+            clearSuggestions()
+            if (runningGame || desktopConnected) stage(if (board == null) "sensor unavailable" else "sensor placement change")
+        }
         if (finishedGame) { clearSuggestions(); updateLights(); changed?.invoke(); return }
         if (remoteGame) {
             val current = game ?: return
@@ -1013,11 +1039,11 @@ class TrainingService : Service() {
             position.submitted(); notice = "Illegal move; restore the accepted position"; changed?.invoke()
         }
     }
-    var checkingPhysicalMove = false
-        private set
+    private var desktopMoveInFlight: Int? = null
+    val checkingPhysicalMove get() = desktopMoveInFlight != null
 
     fun confirmPhysicalMove() {
-        check(!resumePending && !storageError && hardware.active) { "Wait for a connected board and active game" }
+        check(studyReview == null && !resumePending && !storageError && hardware.active) { "Wait for a connected board and active game" }
         val now = SystemClock.elapsedRealtime()
         if (profile == "desktop") {
             check(desktopConnected && !newGamePending) { "Reconnect and reconcile first" }
@@ -1026,11 +1052,14 @@ class TrainingService : Service() {
             check(state.getJSONObject("record").getJSONObject("players").getJSONObject(state.getString("next_player")).getString("player_type") == "player:human") { "Wait for your turn" }
             val size = state.getJSONArray("board_size").getInt(0)
             val color = state.getString("next_player")
+            val stone = if (color == "B") 1 else 2
             check(!state.optBoolean("teaching_evaluating")) { "Wait for move evaluation" }
             val flagged = movePoint(state.optString("teaching_original"), size)
-            val point = position.proposal(if (color == "B") 1 else 2, size, now, correction = flagged != null, allowRemoved = true)
+            val prisoners = pendingMove(size)?.prisoners.orEmpty()
+            val point = position.proposal(stone, size, now, correction = flagged != null, allowRemoved = true, prisoners = prisoners)
                 ?.takeUnless { it == flagged } ?: error("Wait for one stable valid placement")
-            check(!desktopBusy && state.optBoolean("observation_stable")) { "Wait for desktop sensor synchronization" }
+            check(position.matchesMove(stone, size, point, prisoners)) { "Restore unrelated stones" }
+            check(!checkingPhysicalMove && !desktopBusy && state.optBoolean("observation_stable")) { "Wait for desktop sensor synchronization" }
             val remotePhysical = IntArray(361)
             val reported = state.getJSONArray("physical")
             for (i in 0 until reported.length()) {
@@ -1041,25 +1070,23 @@ class TrainingService : Service() {
                 remotePhysical[y * 19 + x] = if (stone.getString(2) == "B") 1 else 2
             }
             check(remotePhysical.contentEquals(position.observed)) { "Wait for the desktop to receive this placement" }
-            position.submitted()
-            checkingPhysicalMove = true
+            position.submitted(point, size)
+            desktopMoveInFlight = point
+            stage("desktop verification requested")
             desktopCommand("physical_proposal", JSONObject().put("point", JSONArray(listOf(point % size, point / size)))
                 .put("color", color).put("physical", JSONArray(position.observed!!.toList()))) {
-                checkingPhysicalMove = false
+                desktopMoveInFlight = null
                 changed?.invoke()
             }
         } else {
             val current = game ?: error("Start a game")
             check(remote.connected && runningGame && !review && current.result == null && !current.twoPasses && current.next == current.human) { "Wait for your turn" }
-            val point = position.proposal(current.human, current.size, now, allowRemoved = true) ?: error("Wait for one stable valid placement")
+            val predicted = pendingMove(current.size)
+            val point = position.proposal(current.human, current.size, now, allowRemoved = true, prisoners = predicted?.prisoners.orEmpty())
+                ?: error("Wait for one stable valid placement")
             val observed = position.observed!!
-            val predicted = current.after(point)
-            val before = current.board
-            val captures = before.indices.filter { before[it] != 0 && predicted[it] == 0 }
-                .map { BoardPosition.fullPoint(it, current.size) }.toSet()
-            val accepted = position.accepted
-            require(accepted.indices.all { accepted[it] == 0 || observed[it] == accepted[it] ||
-                (it in captures && observed[it] == 0) }) { "Restore unrelated stones" }
+            val move = requireNotNull(predicted) { "Illegal move" }
+            check(position.matchesMove(current.human, current.size, point, move.prisoners)) { "Restore unrelated stones" }
             priorAnalysis = analysis; current.play(point); position.submitted(); positionChanged(completedMove = true)
             physical(observed)
         }
@@ -1149,31 +1176,30 @@ class TrainingService : Service() {
     fun capturePoints(size: Int): Set<Int> = if (remoteGame) game?.lastCaptured().orEmpty()
         else pointsFromDesktop("last_captures", size)
 
-    fun pendingPrisoners(size: Int): Set<Int> {
-        if (!remoteGame) {
-            val state = desktop ?: return emptySet()
-            val placed = movePoint(state.optString("teaching_attempt"), size)
-                ?: movePoint(state.optString("teaching_original"), size)
-            if (placed != null && position.observed?.get(BoardPosition.fullPoint(placed, size)) == (if (nextColor == "B") 1 else 2)) {
-                return pointsFromDesktop("teaching_captures", size)
+    fun pendingMove(size: Int): PhysicalMove? {
+        val color = if (nextColor == "B") 1 else 2
+        if (remoteGame) {
+            val current = game ?: return null
+            if (review || current.next != current.human || current.twoPasses || current.result != null) return null
+            val point = position.provisionalPoint(color, size) ?: return null
+            return position.preview(point, color, size) { current.after(point) }
+        }
+        val state = desktop ?: return null
+        if (!desktopConnected || state.optBoolean("review") || twoPasses || finishedGame) return null
+        val players = state.optJSONObject("record")?.optJSONObject("players")
+        if (players?.optJSONObject(nextColor)?.optString("player_type") != "player:human") return null
+        if (state.optBoolean("teaching_evaluating")) {
+            val point = movePoint(state.optString("teaching_attempt"), size) ?: return null
+            return PhysicalMove(point, pointsFromDesktop("teaching_captures", size)).takeIf {
+                position.observed?.get(BoardPosition.fullPoint(point, size)) == color
             }
         }
-        val color = if (nextColor == "B") 1 else 2
-        val point = position.provisionalPoint(color, size) ?: return emptySet()
-        if (remoteGame) {
-            val current = game ?: return emptySet()
-            if (current.next != current.human || current.twoPasses || current.result != null) return emptySet()
-            val legal = runCatching { current.after(point) }.getOrNull() ?: return emptySet()
-            val before = current.board
-            return before.indices.filterTo(mutableSetOf()) { before[it] != 0 && legal[it] == 0 }
-        }
-        val players = desktop?.optJSONObject("record")?.optJSONObject("players") ?: return emptySet()
-        if (players.optJSONObject(nextColor)?.optString("player_type") != "player:human") return emptySet()
-        val observed = position.observed ?: return emptySet()
-        // Give the desktop rules a chance to check plausible removals before showing correction lights.
-        return (0 until size * size).filterTo(mutableSetOf()) {
-            val full = BoardPosition.fullPoint(it, size)
-            position.accepted[full] == 3 - color && observed[full] == 0
+        val flagged = movePoint(state.optString("teaching_original"), size)
+        val point = desktopMoveInFlight ?: position.provisionalPoint(color, size, correction = flagged != null)
+            ?.takeUnless { it == flagged } ?: return null
+        return position.preview(point, color, size) {
+            val before = IntArray(size * size) { position.accepted[BoardPosition.fullPoint(it, size)] }
+            boardAfterMove(size, before, point, color)
         }
     }
 
@@ -1192,12 +1218,22 @@ class TrainingService : Service() {
         if (foreground) studyReview?.let { it.lights(hardware); return }
         val size = if (remoteGame) game?.size else desktop?.optJSONArray("board_size")?.optInt(0)
         val connected = if (remoteGame) remote.connected else desktopConnected
-        if (!foreground || starting || size == null || finishedGame || review || (profile == "desktop" && desktop?.optBoolean("review") == true)) {
-            hardware.display(emptyMap(), 19)
+        if (finishedGame) {
+            hardware.clearGameLights()
+            return
+        }
+        if (!foreground || starting || size == null || review || (profile == "desktop" && desktop?.optBoolean("review") == true)) {
+            val reason = when {
+                !foreground -> "background"
+                starting -> "new game setup"
+                review || desktop?.optBoolean("review") == true -> "saved game review"
+                else -> "no accepted board state"
+            }
+            hardware.display(emptyMap(), 19, reason = reason)
             return
         }
         if (!connected) {
-            hardware.display(emptyMap(), size)
+            hardware.display(emptyMap(), size, reason = "companion/provider disconnected")
             return
         }
         val pattern = suggestionPreview()
@@ -1211,7 +1247,14 @@ class TrainingService : Service() {
             else marks.sortedByDescending { it.weight }.take(12)
             selected.forEach { pattern[BoardPosition.fullPoint(it.point, size)] = it.rgb }
         }
-        hardware.display(position.corrections(size, pendingPrisoners(size)), size, pattern)
+        val turn = if (twoPasses) 0 else when (nextColor) { "B" -> 1; "W" -> 2; else -> 0 }
+        hardware.display(position.corrections(size, pendingMove(size)?.prisoners.orEmpty()), size, pattern, turn = turn,
+            reason = when {
+                twoPasses -> "both players passed"
+                desktop?.optBoolean("teaching_evaluating") == true && !remoteGame -> "teaching evaluation"
+                position.differs() -> "physical reconciliation"
+                else -> "accepted match position"
+            })
     }
     override fun onTaskRemoved(rootIntent: Intent?) { requestExit() }
     override fun onDestroy() {

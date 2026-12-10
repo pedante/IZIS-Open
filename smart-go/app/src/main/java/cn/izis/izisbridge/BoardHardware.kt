@@ -42,6 +42,15 @@ class BoardHardware(private val context: Context, private val update: (String) -
     private var nextSnapshot = 0L
     private var lastSnapshot = 0L
     private var frameSize = 19
+    private var gameLightsCleared = false
+    private var turnRequest: Pair<Int, String>? = null
+
+    private fun traceTurn(turn: Int, reason: String) {
+        val request = turn to reason
+        if (request == turnRequest) return
+        turnRequest = request
+        diagnostic("turn requested=$turn reason=$reason")
+    }
     private val buttons = ClockButtons()
     private val tick = object : Runnable {
         override fun run() {
@@ -67,7 +76,7 @@ class BoardHardware(private val context: Context, private val update: (String) -
         require(size in listOf(9, 13, 19))
         check(!forward) { "Serial forwarding is prohibited" }
         active = true; stopping = false; nextSnapshot = 0; lastSnapshot = 0; frameSize = 19
-        restoringFullGrid = false
+        restoringFullGrid = false; gameLightsCleared = false; turnRequest = null
         val uncertain = leds?.clean() == false
         leds = LedController({ command -> diagnostic("dispatch $command"); client?.send(command) }, { event ->
             diagnostic(event)
@@ -97,6 +106,7 @@ class BoardHardware(private val context: Context, private val update: (String) -
                 if (!text.startsWith("RX: ")) return
                 val frame = text.removePrefix("RX: ")
                 leds?.receive(frame)
+                if (frame == "~LOS#") diagnostic("ack=$frame")
                 if (restoringFullGrid && frame == "~GBS19#") diagnostic("ack=$frame")
                 if (active) buttons.action(frame, android.os.SystemClock.elapsedRealtime())?.let {
                     if (analyze != null) analyze.invoke(it) else if (it == BoardAnalysis.BEST) whiteLongPress()
@@ -129,29 +139,45 @@ class BoardHardware(private val context: Context, private val update: (String) -
     }
     private fun invalidateSnapshot() {
         observed = null
-        display(emptyMap(), frameSize)
+        if (!gameLightsCleared) display(emptyMap(), frameSize, reason = "sensor snapshot unavailable")
         snapshot(null)
     }
 
     internal fun studyGrid(enabled: Boolean, clear: Boolean) {
         studyGrid = enabled
+        if (enabled) gameLightsCleared = false
         if (clear && active && !stopping) leds?.clearDisplay()
     }
 
+    internal fun clearGameLights() {
+        if (!active || stopping || gameLightsCleared) return
+        gameLightsCleared = true
+        traceTurn(0, "game finished")
+        leds?.clearDisplay()
+    }
+
     var brightness = 6
-    fun display(points: Map<Int, Int>, size: Int, suggestions: IntArray = IntArray(0), correction: Pair<Int, Int>? = null) {
+    fun display(points: Map<Int, Int>, size: Int, suggestions: IntArray = IntArray(0), correction: Pair<Int, Int>? = null,
+                turn: Int = 0, review: Boolean = false, reason: String = if (review) "study position" else "match") {
         if (!active || stopping) return
+        gameLightsCleared = false
         frameSize = size
         val pattern = linkedMapOf<Int, String>()
         BoardPosition.boundary(size).forEachIndexed { p, boundary -> if (boundary) pattern[361 - p] = LedController.color(0x000800, brightness) }
-        val board = observed ?: run { leds?.display(pattern); return }
+        val board = observed ?: run {
+            traceTurn(0, "$reason, no fresh sensor snapshot")
+            leds?.display(pattern)
+            return
+        }
+        traceTurn(turn, reason)
         suggestions.forEachIndexed { p, rgb -> if (rgb != 0 && board[p] == 0) pattern[361 - p] = LedController.color(rgb, brightness) }
         // Guide one missing stone at a time. The screen lists all outstanding corrections.
-        val indicator = (points.entries.firstOrNull { board[BoardPosition.fullPoint(it.key, size)] == 0 } ?: points.entries.firstOrNull())?.let {
+        val indicator = (points.entries.firstOrNull { board[BoardPosition.fullPoint(it.key, size)] == 0 }
+            ?: points.entries.firstOrNull())?.let {
             (361 - BoardPosition.fullPoint(it.key, size)) to LedController.color(stoneLedRgb(it.value), brightness)
         }
-        val reviewIndicator = correction?.let { (point, rgb) -> (361 - point) to LedController.color(rgb, brightness) }
-        leds?.display(pattern, reviewIndicator ?: indicator, allowOccupied = reviewIndicator != null)
+        val reviewIndicator = correction?.takeIf { board[it.first] == 0 }?.let { (point, rgb) -> (361 - point) to LedController.color(rgb, brightness) }
+        leds?.display(pattern, reviewIndicator ?: indicator, turn = turn, review = review)
     }
     fun stop() {
         if (Looper.myLooper() != Looper.getMainLooper()) { main.post { stop() }; return }

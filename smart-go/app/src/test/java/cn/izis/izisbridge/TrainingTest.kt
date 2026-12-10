@@ -5,6 +5,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrainingTest {
+    @Test fun scoreTerritoryMarkersTrackDeadAndNeutralRegions() {
+        val board = intArrayOf(2, 1, 0, 1, 1, 2, 0, 1, 2)
+        val owners = IntArray(board.size)
+        val score = scorePosition(3, board, GameRules.JAPANESE, 6.5,
+            IntArray(3), setOf(0), setOf(6), owners)
+        assertEquals(1, score.black.territory)
+        assertEquals(0, score.white.territory)
+        assertEquals(1, owners[0])
+        assertEquals(0, owners[2])
+        assertEquals(0, owners[6])
+        val rescored = scorePosition(3, board, GameRules.JAPANESE, 6.5,
+            IntArray(3), emptySet(), setOf(2, 6), owners)
+        assertEquals(0, rescored.black.territory)
+        assertTrue(owners.all { it == 0 })
+    }
+
     @Test fun candidateRankingUsesProviderOrder() {
         val moves = rankedMoves(org.json.JSONArray("""[{"move":"A1","order":2},{"move":"C3","order":0},{"move":"B2","order":1}]"""))
         assertEquals(listOf("C3", "B2", "A1"), (0 until moves.length()).map { moves.getJSONObject(it).getString("move") })

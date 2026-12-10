@@ -27,7 +27,7 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         private const val PAD = "001r000g000b000"
         private val slot = Regex("([A-D])([0-9]{3})(r[0-9]{3}g[0-9]{3}b[0-9]{3})")
         @JvmStatic fun allowed(command: String): Boolean {
-            if (command == "~RGC#" || command == "~STA#" || command == "~BOD19#") return true
+            if (command in setOf("~RGC#", "~STA#", "~BOD19#", "~LED10#", "~LED11#", "~LED21#")) return true
             single.matchEntire(command)?.let { return it.groupValues[1].toInt() in 1..361 &&
                 it.groupValues[2] in correctionColors }
             if (command.length != 71 || !command.startsWith("~HOT") || !command.endsWith("#")) return false
@@ -70,22 +70,37 @@ internal class LedController(private val send: (String) -> Unit, private val rep
     private var unknown = false
     private var failed = false
     private var clearAttempts = 0
-    fun display(pattern: Map<Int, String>, indicator: Pair<Int, String>? = null, allowOccupied: Boolean = false) {
+    private var reviewPattern = false
+    private var wantedTurn = 0
+    private var shownTurn = 0
+    private var sentTurn = 0
+    private var turnFailed = false
+    fun display(pattern: Map<Int, String>, indicator: Pair<Int, String>? = null, allowOccupied: Boolean = false,
+                turn: Int = 0, review: Boolean = false) {
+        if (reviewPattern && wanted.any { (point, rgb) -> pattern[point] != rgb }) clearDisplay()
         wanted = pattern
         move = indicator
         showUnderStone = allowOccupied
+        wantedTurn = turn
+        reviewPattern = review
     }
-    fun clean() = !unknown && !failed && shown.isEmpty() && shownMove == null && pending == null
+    fun clean() = !unknown && !failed && shown.isEmpty() && shownMove == null && pending == null &&
+        shownTurn == 0 && !turnFailed
     fun lost(reason: String) {
         failed = true; pending = null; unknown = true
         report("LED cleanup unconfirmed — $reason")
     }
     fun cleanup() {
+        if (pending != null && expected == "~LOS#" && sentTurn != 0) shownTurn = sentTurn
         pending = null
+        turnFailed = false
         clearDisplay()
     }
     fun clearDisplay() {
-        display(emptyMap())
+        wanted = emptyMap()
+        move = null
+        wantedTurn = 0
+        reviewPattern = false
         failed = false
         unknown = true
         clearAttempts = 2
@@ -94,7 +109,11 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         val sent = pending ?: return
         if (frame != expected) return
         when (frame) {
-            "~ALC#" -> { shown.clear(); shownMove = null; unknown = false; clearAttempts = 0 }
+            "~LOS#" -> shownTurn = sentTurn
+            "~ALC#" -> {
+                shown.clear(); shownMove = null; unknown = false; clearAttempts = 0
+                if (shownTurn != 0) shownTurn = -1
+            }
             "~HSM#" -> sent.forEach { (point, rgb) ->
                 if (rgb == OFF) shown.remove(point) else shown[point] = rgb
             }
@@ -111,7 +130,12 @@ internal class LedController(private val send: (String) -> Unit, private val rep
         if (failed) return
         if (pending != null) {
             if (now < deadline) return
-            if (clearAttempts == 0) { lost("missing $expected"); return }
+            if (expected == "~LOS#") {
+                turnFailed = true
+                if (sentTurn != 0) shownTurn = sentTurn
+                pending = null
+                report("Turn indicator acknowledgment missing")
+            } else if (clearAttempts == 0) { lost("missing $expected"); return }
             report("retry missing $expected")
         }
         val next: Map<Int, String>
@@ -121,6 +145,11 @@ internal class LedController(private val send: (String) -> Unit, private val rep
             expected = "~ALC#"
             command = "~RGC#"
             if (clearAttempts > 0) clearAttempts--
+        } else if (!turnFailed && wantedTurn != shownTurn) {
+            next = emptyMap()
+            expected = "~LOS#"
+            sentTurn = wantedTurn
+            command = when (sentTurn) { 1 -> "~LED11#"; 2 -> "~LED21#"; else -> "~LED10#" }
         } else {
             val removedSuggestion = shown.entries.firstOrNull { (point, rgb) -> redOnly(rgb) && point !in wanted }
             val updates = shown.filter { (point, rgb) -> !redOnly(rgb) && point !in wanted }.mapValues { OFF } +

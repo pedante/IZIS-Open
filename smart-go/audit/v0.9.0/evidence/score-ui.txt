@@ -1,0 +1,2 @@
+/tmp/smartgo09-score.json: 1 file pushed, 0 skipped. 4.9 MB/s (224 bytes in 0.000s)
+['Japanese position count', 'Provisional count at move 0 · Komi 6.5\nAI-estimated score · Unavailable at this position\nOriginal recorded result · W+R', 'Counted score · Black 72  ·  White 6.5', 'Territory · ■ Black 72   □ White 0', 'Tap dead groups to mark them. Tap empty regions to mark them neutral.', 'Close']

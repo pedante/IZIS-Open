@@ -8,7 +8,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-internal data class BoardDot(val point: Int, val color: Int, val rank: Int? = null, val hollow: Boolean = false)
+internal data class BoardDot(val point: Int, val color: Int, val rank: Int? = null, val hollow: Boolean = false, val label: String? = null)
 
 private const val BOARD_COLUMNS = "ABCDEFGHJKLMNOPQRSTUVWXYZ"
 
@@ -23,9 +23,11 @@ class GoBoardView(context: Context) : View(context) {
     var size = 19
     var expected = IntArray(361)
     var physical: IntArray? = null
+    var pendingMove: PhysicalMove? = null
     var analysisMarks: List<AnalysisMark> = emptyList()
     internal var dots: List<BoardDot> = emptyList()
     internal var sgfMarks: List<SgfMark> = emptyList()
+    var territory = IntArray(0)
     var marked: Set<Int> = emptySet()
     var neutral: Set<Int> = emptySet()
     var captures: Set<Int> = emptySet()
@@ -123,12 +125,25 @@ class GoBoardView(context: Context) : View(context) {
             canvas.drawCircle(x, y, r, paint)
             if (!black) ring(canvas, x, y, r, Color.argb(a, 101, 77, 52), 1f)
         }
+        for ((point, owner) in territory.withIndex()) {
+            if (owner == 0 || expected[point] != 0) continue
+            val radius = step * .17f
+            val x = x(point); val y = y(point)
+            paint.color = 0xff292722.toInt()
+            canvas.drawRect(x - radius, y - radius, x + radius, y + radius, paint)
+            if (owner == 2) {
+                val inner = radius * .72f
+                paint.color = Color.WHITE
+                canvas.drawRect(x - inner, y - inner, x + inner, y + inner, paint)
+            }
+        }
         val r = step * .46f
         val bounds = RectF()
         for (p in 0 until size * size) {
             val x = x(p); val y = y(p)
-            val wanted = expected.getOrElse(p) { 0 }
-            val actual = physical?.getOrNull(p) ?: wanted
+            val accepted = expected.getOrElse(p) { 0 }
+            val actual = physical?.getOrNull(p) ?: accepted
+            val wanted = if (p == pendingMove?.point || actual == 0 && pendingMove?.prisoners?.contains(p) == true) actual else accepted
             if (actual in 1..2) {
                 paint.color = Color.WHITE
                 if (wanted == 0) paint.alpha = 105
@@ -162,12 +177,12 @@ class GoBoardView(context: Context) : View(context) {
                 paint.color = dot.color
                 canvas.drawCircle(x, y, r, paint)
                 ring(canvas, x, y, r, Color.WHITE, 1f)
-                dot.rank?.let {
+                (dot.label ?: dot.rank?.toString())?.let {
                     paint.color = Color.WHITE
                     paint.textSize = min(step * .53f, 21f)
                     paint.textAlign = Paint.Align.CENTER
                     paint.typeface = Typeface.DEFAULT_BOLD
-                    canvas.drawText(it.toString(), x, y - (paint.ascent() + paint.descent()) / 2, paint)
+                    canvas.drawText(it, x, y - (paint.ascent() + paint.descent()) / 2, paint)
                 }
             }
         }
