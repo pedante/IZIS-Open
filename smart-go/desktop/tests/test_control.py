@@ -216,3 +216,19 @@ def test_study_analysis_isolated_and_cancellable(system, tmp_path):
     request(control, "study_analyze", job=job, query=pos)
     assert request(control, "study_cancel", job=job) == {"cancelled": True}
     assert cancelled == [jobs["query"]["id"]]
+
+
+def test_readiness_waits_for_one_engine_response_without_acquiring_game(system, tmp_path):
+    app, link, sync, control = session(system, tmp_path)
+    sent = []
+    app.engine = SimpleNamespace(config={}, command=[], check_alive=lambda: True, base_priority=0,
+                                 query_generation=0, send_query=lambda *args: sent.append(args))
+    for _ in range(2):
+        assert request(control, "study_capabilities")["starting"]
+    assert len(sent) == 1
+    sent[0][1]({"rootInfo": {"visits": 2}})
+    assert request(control, "study_capabilities")["local"]
+    assert control.owner is None
+    app.engine.check_alive = lambda: False
+    with pytest.raises(ControlError, match="failed to start"):
+        request(control, "study_capabilities")

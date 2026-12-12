@@ -78,3 +78,22 @@ def test_optional_rank_download_failure_keeps_standard_available(tmp_path, monke
         raise ValueError("Offline")
     monkeypatch.setattr(human_model, "install", unavailable)
     assert optional_human_model(tmp_path) is None
+
+
+def test_on_demand_waits_for_authenticated_readiness_and_does_not_run_mutations(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+    from izis_katrain import control, launch
+
+    def serve(callback, directory, port):
+        assert port == 8767
+        move = Future()
+        callback("touch_request", {"op": "pass"}, move, 0)
+        with pytest.raises(control.ControlError):
+            move.result()
+        ready = Future()
+        callback("touch_request", {"op": "study_capabilities"}, ready, 0)
+        assert ready.result() == {"local": True, "starting": True}
+        return "listening"
+
+    monkeypatch.setattr(control, "ControlServer", serve)
+    assert launch.wait_for_board(tmp_path, 8767, False) == "listening"

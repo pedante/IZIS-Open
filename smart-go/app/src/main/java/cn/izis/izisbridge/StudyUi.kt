@@ -95,7 +95,7 @@ internal class StudyUi(private val activity: MainActivity) {
         if (service !== current) {
             analyzer?.close()
             service = current
-            analyzer = StudyAnalysis(handler, current)
+            analyzer = StudyAnalysis(handler, current, activity)
             pendingDocument?.let { (uri, kind) -> pendingDocument = null; importDocument(uri, kind.first, kind.second) }
         }
         board = null
@@ -370,7 +370,7 @@ internal class StudyUi(private val activity: MainActivity) {
             materialize(record) { loaded -> s.library.update(loaded, "keep", true); openDetails(loaded) }
         }
         record.legacy?.takeIf { it.isNull("result") }?.let { legacy ->
-            activity.button("Continue match") { s.resumeSaved(legacy) { ok -> if (ok) activity.go("Match") else activity.showNotice(s) } }
+            activity.button("Continue match") { activity.continueGame(s, legacy) }
         }
         activity.row().also { bar ->
             activity.rowButton(bar, if (record.favorite) "★ Favorite" else "☆ Favorite", selected = record.favorite) {
@@ -425,10 +425,10 @@ internal class StudyUi(private val activity: MainActivity) {
     private fun sourceSettings(s: TrainingService) {
         heading("IZIS Board")
         activity.text("Games saved on this board appear automatically.")
-        activity.button("Refresh desktop games") { s.desktopCommand("library") { ok ->
+        activity.button("Refresh desktop games") { activity.withComputer(s) { s.desktopCommand("library") { ok ->
             sourceStatus = if (ok) "Desktop games refreshed" else s.notice.ifBlank { "Desktop unavailable" }
             if (activity.page == "Library sources") activity.go("Library sources")
-        } }
+        } } }
         heading("OGS")
         activity.text("Link your public game history using the numeric player ID in your OGS profile link.")
         val player = activity.field("OGS player ID", activity.body, value = s.library.ogsPlayer)
@@ -1430,7 +1430,10 @@ internal class StudyUi(private val activity: MainActivity) {
         val configured = providers.map { !s.credentials.get(it.credential).isNullOrBlank() }
         choose(title, providers.mapIndexed { i, p -> if (configured[i]) p.label else "${p.label} · Set up" }) { index ->
             val provider = providers[index]
-            if (configured[index]) { engine = provider; action(provider) }
+            if (provider == StudyEngine.LOCAL) {
+                val position = review?.node
+                activity.withComputer(s) { if (position === review?.node) { engine = provider; action(provider) } }
+            } else if (configured[index]) { engine = provider; action(provider) }
             else activity.configureProvider(s, provider.credential)
         }
     }
@@ -1444,7 +1447,7 @@ internal class StudyUi(private val activity: MainActivity) {
             if (review !== r) return@analyze
             result.onSuccess {
                 if (position in r.game.root.flow()) evals[position] = it
-                r.showAI = true
+                if (r.node === position) r.showAI = true
                 jobMessage = ""
             }.onFailure { jobMessage = it.message ?: "Position analysis failed" }
             redraw(r)

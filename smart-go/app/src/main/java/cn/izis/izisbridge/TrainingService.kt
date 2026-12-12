@@ -56,6 +56,7 @@ class TrainingService : Service() {
         val job = UUID.randomUUID().toString()
         studyIO.execute {
             val result = runCatching {
+                check(!cancelled.get())
                 client.request(envelope("study_analyze").put("job", job).put("query", query))
                 val deadline = SystemClock.elapsedRealtime() + 65_000
                 var response: JSONObject? = null
@@ -281,6 +282,7 @@ class TrainingService : Service() {
     private var releasing = false
     private var wantProvider = false
     private var boardAttempted = false
+    internal var recoverComputer: (() -> Unit)? = null
     private var reconnectAt = 0L
     private var stopping = false
     fun visibility(visible: Boolean) {
@@ -510,7 +512,7 @@ class TrainingService : Service() {
             }
         } else { store.delete(record); completed(true) }
     }
-    private fun envelope(op: String): JSONObject = JSONObject().put("op", op).put("id", UUID.randomUUID().toString()).put("client", clientId)
+    internal fun envelope(op: String): JSONObject = JSONObject().put("op", op).put("id", UUID.randomUUID().toString()).put("client", clientId)
     fun desktopCommand(op: String, extra: JSONObject = JSONObject(), completed: ((Boolean) -> Unit)? = null) {
         if (releasing || !foreground) { completed?.invoke(false); return }
         if (op !in listOf("status", "acquire", "library", "delete_game") && (!desktopConnected || desktop?.has("controller_epoch") != true)) {
@@ -648,6 +650,11 @@ class TrainingService : Service() {
                         else -> message.take(200)
                     }
                     desktopStatus.message = notice; changed?.invoke(); completed?.invoke(false)
+                    if (wantProvider && !starting && !resumePending && gameInProgress && recoverComputer != null &&
+                        (e is java.io.IOException || desktopStatus.state == ConnectionState.AUTH_ERROR)) {
+                        wantProvider = false
+                        recoverComputer?.invoke()
+                    }
                 }
             }
         }

@@ -81,6 +81,7 @@ class DesktopSession:
         self.test_status = "Not requested"
         self.test_started = 0
         self.study_jobs = {}
+        self.warming = None
         from .play import TouchPlay
         self.play = TouchPlay(app)
 
@@ -204,7 +205,22 @@ class DesktopSession:
         if op == "study_capabilities":
             engine = self.app.engine
             local = engine.config.get("backend", "local") == "local"
-            return {"local": local, "human_model": local and "-human-model" in (engine.command or []), "version": "0.6.0"}
+            if local and not engine.check_alive():
+                raise ControlError("KataGo failed to start. Check the engine and model on the computer.")
+            if local and getattr(engine, "last_analysis_response", None) is None:
+                generation = engine.query_generation
+                if self.warming != generation:
+                    self.warming = generation
+
+                    def ready(result, partial=False):
+                        if not partial and result.get("rootInfo", {}).get("visits", 0):
+                            engine.last_analysis_response = time.time()
+
+                    engine.send_query(dict(boardXSize=9, boardYSize=9, moves=[], rules="japanese",
+                                           komi=6.5, maxVisits=2, priority=engine.base_priority + 1), ready, None)
+                return {"local": True, "starting": True}
+            return {"local": local, "human_model": local and "-human-model" in (engine.command or []),
+                    "version": "0.9.2"}
         if op in ("study_analyze", "study_poll", "study_cancel"):
             return self.study_analysis(op, client, request)
         self.capture()

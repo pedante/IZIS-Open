@@ -68,6 +68,12 @@ class MainActivity : AppCompatActivity() {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             service = (binder as TrainingService.LocalBinder).service
+            service!!.recoverComputer = {
+                val current = service
+                if (visible && current != null) withComputer(current) {
+                    if (current.gameInProgress) current.connect()
+                }
+            }
             service!!.changed = { refresh() }; service!!.visibility(visible)
             if (page == "Home" && service!!.gameInProgress) page = "Match"
             else if (page in setOf("Match", "Result") && !service!!.gameInProgress && !service!!.finishedGame) page = "Home"
@@ -336,7 +342,7 @@ class MainActivity : AppCompatActivity() {
                 else -> "Read19"
             }
             button("Continue Game\n$size×$size · ${opponent.trim()}") {
-                s.resumeSaved(record) { ok -> if (ok) go("Match") else showNotice(s) }
+                continueGame(s, record)
             }.apply { minHeight = dp(64); gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(16), 0, dp(10), 0) }
         }
         space(body, 16)
@@ -588,14 +594,14 @@ class MainActivity : AppCompatActivity() {
         val key = field("Analysis key or WSS URL", fields, true)
         form("Read19", fields) { s.configureCloud(key.text.toString()); key.text.clear() }
     }
-    private fun desktopDialog(s: TrainingService) {
+    private fun desktopDialog(s: TrainingService, address: String? = null, paired: () -> Unit = {}) {
         val fields = column()
         val saved = s.credentials.get("desktop")?.let { JSONObject(it) }
         text("Open Android pairing in the desktop companion for the fingerprint and key." +
             if (saved != null) " For the same certificate, you can leave the pairing key blank." else "", fields)
         lateinit var search: Button
-        val host = field("Computer IP / hostname", fields, value = saved?.optString("host").orEmpty())
-        val port = field("Control port", fields, value = (saved?.optInt("port") ?: 8767).toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        val host = field("Computer IP / hostname", fields, value = address ?: saved?.optString("host").orEmpty())
+        val port = field("Control port", fields, value = (if (address != null) 8767 else saved?.optInt("port") ?: 8767).toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
         search = button("Find local computer", fields) {
             val network = setupNetwork()
             search.isEnabled = false
@@ -623,7 +629,7 @@ class MainActivity : AppCompatActivity() {
         form("Local Computer", fields) {
             s.configureFromPhone("desktop", mapOf("host" to host.text.toString().trim(), "port" to port.text.toString().trim(),
                 "fingerprint" to pin.text.toString().trim(), "token" to token.text.toString().trim()))
-            token.text.clear()
+            token.text.clear(); paired()
         }
     }
     private fun help() {
@@ -708,7 +714,12 @@ class MainActivity : AppCompatActivity() {
                     } else rewind()
                 }
             }
-            retryAnalysis = button("Analyze position") { s.analyzePosition() }
+            retryAnalysis = button("Analyze position") {
+                withComputer(s, s.profile == "desktop" && !s.desktopConnected) {
+                    if (s.profile == "desktop" && !s.desktopConnected) s.connect()
+                    s.analyzePosition()
+                }
+            }
         }
     }
 
@@ -965,30 +976,127 @@ class MainActivity : AppCompatActivity() {
                 if (provider == "desktop") localHelp.visibility = View.VISIBLE
                 start.isEnabled = true; dialog.setCancelable(true)
             }
-            try {
-                s.startAgainst(provider, size, color, useTeaching, "ai:default", options, depth) { ok ->
-                    if (ok) {
-                        uiPrefs.edit().putString("v08.strength", strength).putString("v05.engine", engine).putString("v05.rank", rank)
-                            .putBoolean("v05.ranked", ranked).putBoolean("v05.teaching", teaching)
-                            .putString("v04.threshold", threshold.toString()).putString("v05.rules", rules.sgf)
-                            .putString("v05.komi", komi.toString()).apply()
-                        dialog.dismiss(); go("Match")
-                    } else failed(s.notice)
-                }
-            } catch (e: Exception) { failed(e.message.orEmpty()) }
+            withComputer(s, provider == "desktop", { failed("Connection cancelled") }) {
+                try {
+                    s.startAgainst(provider, size, color, useTeaching, "ai:default", options, depth) { ok ->
+                        if (ok) {
+                            uiPrefs.edit().putString("v08.strength", strength).putString("v05.engine", engine).putString("v05.rank", rank)
+                                .putBoolean("v05.ranked", ranked).putBoolean("v05.teaching", teaching)
+                                .putString("v04.threshold", threshold.toString()).putString("v05.rules", rules.sgf)
+                                .putString("v05.komi", komi.toString()).apply()
+                            dialog.dismiss(); go("Match")
+                        } else failed(s.notice)
+                    }
+                } catch (e: Exception) { failed(e.message.orEmpty()) }
+            }
         }
         dialog.show()
         dialog.window?.setLayout(-1, -1)
     }
 
-    private fun localComputerHelp() {
-        AlertDialog.Builder(this).setTitle("Start Local Computer")
-            .setMessage("On the computer, open the Smart Go desktop companion. It starts KataGo automatically. Keep its KaTrain window open and leave the computer on the same network as IZIS.\n\n" +
-                "If you launch from Terminal, run this from smart-go/desktop using your existing Python environment:\n\n" +
-                ".venv/bin/python -m izis_katrain.launch --engine local --size 9 --control-port 8767 --runtime runtime/local-9\n\n" +
-                "Use your usual size and runtime folder to keep your pairing and games. First time? Install the companion using smart-go/README.md and enter the details from its Android pairing window in Connections.")
-            .setPositiveButton("OK", null).show()
+    @Volatile private var localDialog: AlertDialog? = null
+
+    internal fun withComputer(s: TrainingService, local: Boolean = true, cancelled: () -> Unit = {}, run: () -> Unit) {
+        if (!local) { run(); return }
+        if (localDialog != null) { cancelled(); return }
+        val fields = column()
+        val message = text("Connecting to Local Computer…", fields)
+        val choices = column()
+        fields.addView(choices)
+        val dialog = AlertDialog.Builder(this).setTitle("Local KataGo").setView(ScrollView(this).apply { addView(fields) })
+            .setNegativeButton("Cancel", null).create()
+        localDialog = dialog
+        var generation = 0
+        var continued = false
+        dialog.setOnDismissListener {
+            if (localDialog === dialog) localDialog = null
+            if (!continued) cancelled()
+        }
+        dialog.show()
+        fun current() = dialog.isShowing && visible && localDialog === dialog
+        fun attempt(search: Boolean) {
+            val version = ++generation
+            val saved = s.credentials.get("desktop")?.let(::JSONObject)
+            choices.removeAllViews()
+            message.text = if (search || saved == null) "Looking for computers…" else "Connecting to your computer…"
+            val network = runCatching { setupNetwork() }.getOrNull()
+            fun pair(host: String? = null) {
+                if (current()) desktopDialog(s, host) { if (current()) attempt(false) }
+            }
+            thread {
+                fun active() = localDialog === dialog && generation == version
+                var hosts = emptyList<String>()
+                var problem = if (saved == null) "Pairing required." else "Computer unavailable or companion not responding."
+                fun verify(profile: JSONObject): Boolean {
+                    val client = DesktopConnection(profile.getString("host"), profile.getInt("port"),
+                        profile.getString("fingerprint"), profile.getString("token"))
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 60000
+                    while (active()) {
+                        val caps = client.request(s.envelope("study_capabilities"))
+                        if (!caps.optBoolean("starting")) {
+                            check(caps.optBoolean("local")) { "Start the companion with Local KataGo." }
+                            return true
+                        }
+                        check(android.os.SystemClock.elapsedRealtime() < deadline) { "KataGo startup timed out." }
+                        runOnUiThread { if (current()) message.text = "Starting KataGo…" }
+                        Thread.sleep(500)
+                    }
+                    return false
+                }
+                val result = runCatching {
+                    if (!search && saved != null) {
+                        try {
+                            if (verify(saved)) return@runCatching saved
+                        } catch (e: java.io.IOException) {
+                            if (e is javax.net.ssl.SSLException) problem = "Certificate check failed. Verify pairing."
+                            else if (e is java.net.SocketTimeoutException) problem = "Companion not responding."
+                        }
+                    }
+                    if (network != null && active()) hosts = DesktopConnection.discover(network.address as Inet4Address, network.prefixLength)
+                    if (!search && saved != null) for (host in hosts) {
+                        if (!active() || host == saved.optString("host")) continue
+                        val candidate = JSONObject(saved.toString()).put("host", host).put("port", 8767)
+                        if (runCatching { verify(candidate) }.getOrDefault(false)) return@runCatching candidate
+                    }
+                    null
+                }
+                runOnUiThread {
+                    if (!current() || version != generation) return@runOnUiThread
+                    val profile = result.getOrNull()
+                    if (profile != null && saved?.toString() == s.credentials.get("desktop")) {
+                        val failure = runCatching {
+                            if (profile !== saved) s.configureDesktop(profile)
+                        }.exceptionOrNull()
+                        if (failure == null) {
+                            continued = true
+                            localDialog = null
+                            dialog.dismiss()
+                            safe(run)
+                            return@runOnUiThread
+                        }
+                        problem = failure.message.orEmpty()
+                    }
+                    message.text = (result.exceptionOrNull()?.message?.take(180) ?: problem) +
+                        "\nOn the same network, run ./run.sh in smart-go/desktop. Use the fingerprint and key shown on your computer."
+                    hosts.forEach { host -> button("Pair · $host", choices) { pair(host) } }
+                    button("Retry connection", choices) { attempt(false) }
+                    button("Search for computers", choices) { attempt(true) }
+                    button("Installation guide · QR", choices) { localComputerHelp() }
+                    button("Manual pairing", choices) { pair() }
+                }
+            }
+        }
+        attempt(false)
     }
+
+    internal fun continueGame(s: TrainingService, record: JSONObject) {
+        withComputer(s, record.optString("profile") == "desktop") {
+            s.resumeSaved(record) { ok -> if (ok) go("Match") else showNotice(s) }
+        }
+    }
+
+    private fun localComputerHelp() = websiteOnPhone("Install and run Local KataGo",
+        "https://github.com/pedante/IZIS-Open/blob/smart-go-v0.9.2/smart-go/desktop/QUICKSTART.md")
     private data class ScreenPosition(
         val size: Int, val rules: GameRules, val komi: Double, val stones: IntArray, val physical: IntArray?,
         val captures: IntArray, val human: Int, val opponent: String, val lastMove: Int?,
@@ -1506,6 +1614,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onStop() {
         setupDialog?.dismiss()
+        localDialog?.dismiss()
         visible = false; service?.visibility(false); super.onStop()
     }
     private fun handleBack() {
@@ -1516,5 +1625,5 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Exit Smart Go and release the board?")
             .setNegativeButton("Stay", null).setPositiveButton("Exit") { _, _ -> finish() }.show()
     }
-    override fun onDestroy() { studyUi.close(); service?.changed = null; if (isFinishing) startService(Intent(this, TrainingService::class.java).setAction("stop")); if (bound) unbindService(connection); super.onDestroy() }
+    override fun onDestroy() { studyUi.close(); service?.recoverComputer = null; service?.changed = null; if (isFinishing) startService(Intent(this, TrainingService::class.java).setAction("stop")); if (bound) unbindService(connection); super.onDestroy() }
 }
