@@ -419,6 +419,19 @@ class StudyDeviceTest {
         }
     }
 
+    @Test fun sequencePreviewIsIsolatedAndValidatesRepeatedPoints() = isolated { library, _ ->
+        val entry = library.study()
+        val original = entry.game!!.root.sgf()
+        val preview = StudyReview(entry, library, preview = true)
+        val line = preview.sequence(org.json.JSONArray(listOf("D4", "pass", "Q16")))
+        assertEquals(4, line.size)
+        assertEquals(3, preview.position.count)
+        assertTrue(runCatching { preview.sequence(org.json.JSONArray(listOf("D4"))) }.isFailure)
+        preview.go(line.first())
+        assertEquals(0, preview.position.count)
+        assertEquals(original, library.study().game!!.root.sgf())
+    }
+
     @Test fun recommendationsPreservePassOrderAndSeparatePages() = isolated { library, _ ->
         val r = StudyReview(library.study(), library)
         val children = org.json.JSONArray()

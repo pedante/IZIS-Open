@@ -689,6 +689,7 @@ class MainActivity : AppCompatActivity() {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }
             analysisBar = row(report)
+            button("Suggested sequences", report) { studyUi.matchSequences(s) }
             if (s.review || s.desktop?.optBoolean("review") == true) {
                 row().also {
                     rowButton(it, "Previous") { s.reviewStep(-1) }

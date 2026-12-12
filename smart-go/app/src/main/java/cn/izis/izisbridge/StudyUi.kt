@@ -22,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -1056,6 +1057,144 @@ internal class StudyUi(private val activity: MainActivity) {
         }, LinearLayout.LayoutParams(-2, activity.dp(48)).apply { marginEnd = activity.dp(6) })
     }
 
+    fun matchSequences(s: TrainingService) {
+        val data = s.displayAnalysis ?: error("Analyze the current position first")
+        val saved = s.desktop?.optJSONObject("record")
+        val id = if (s.remoteGame) s.game?.id else saved?.getString("id")
+        val record = s.library.all().firstOrNull { it.legacy?.optString("id") == id } ?: error("Save the position first")
+        val game = requireNotNull(record.game)
+        val node = if (s.remoteGame) game.main().drop(s.game!!.moves.size).first()
+            else game.node(saved!!.getJSONArray("path").let { path -> List(path.length()) { path.getInt(it) } })
+        val moves = data.optJSONArray("moveInfos") ?: error("No candidate variations available")
+        val options = (0 until moves.length()).map { moves.getJSONObject(it) }.filter { it.has("pv") }
+        require(options.isNotEmpty()) { "No candidate variations available" }
+        choose("Suggested sequences", options.map { it.getString("move") }) {
+            check(data === s.displayAnalysis || data.toString() == s.displayAnalysis?.toString()) { "Position changed. Select again." }
+            sequence(s, record, game, node, options[it].getJSONArray("pv"), null)
+        }
+    }
+
+    private fun sequence(s: TrainingService, entry: LibraryGame, game: StudyGame, origin: StudyNode,
+                         pv: JSONArray, original: StudyReview?) {
+        val copy = entry.copy(game = game, overlay = JSONObject().put("position", JSONArray(origin.path())))
+        val preview = StudyReview(copy, s.library, preview = true)
+        val line = preview.sequence(pv)
+        val panel = activity.column()
+        val grid = GoBoardView(activity).apply { size = game.size }
+        panel.addView(grid, LinearLayout.LayoutParams(-1, minOf(activity.resources.displayMetrics.widthPixels - activity.dp(48),
+            activity.resources.displayMetrics.heightPixels / 2)))
+        val status = activity.text("", panel)
+        val controls = activity.row(panel)
+        val dialog = AlertDialog.Builder(activity).setTitle("Suggested sequence").setView(ScrollView(activity).apply { addView(panel) })
+            .setNegativeButton("Return", null).create()
+        var automatic = false
+        var delay = 1000L
+        var next = 0L
+        var onBoard = false
+        var index = line.lastIndex
+        lateinit var toggle: Button
+        fun draw() {
+            preview.go(line[index])
+            val numbers = mutableMapOf<Int, Int>()
+            for (i in 1..index) {
+                val move = preview.game.move(line[i])!!
+                move.point?.let { numbers[it] = i }
+            }
+            grid.expected = preview.position.board
+            grid.sgfMarks = numbers.filterKeys { grid.expected[it] != 0 }.map { SgfMark(it.key, "LB", text = it.value.toString()) }
+            grid.invalidate()
+            preview.pickedCandidate = if (onBoard) line.getOrNull(index + 1)?.let { preview.game.move(it)?.point } else null
+            preview.mode = if (preview.pickedCandidate != null) ReviewMode.GUIDED else ReviewMode.BROWSE
+            toggle.text = if (automatic) "Pause" else "Animate"
+            toggle.isEnabled = !onBoard
+        }
+        fun step(delta: Int) {
+            check(!onBoard || delta < 0 || preview.physicalReady &&
+                line.getOrNull(index + 1)?.let { preview.game.move(it)?.point } == null) { "Follow the board lights first" }
+            automatic = false
+            index = (index + delta).coerceIn(0, line.lastIndex)
+            draw()
+        }
+        activity.rowButton(controls, "‹ Prev") { step(-1) }
+        toggle = activity.rowButton(controls, "Animate") {
+            automatic = !automatic
+            if (index == line.lastIndex) index = 0
+            next = android.os.SystemClock.elapsedRealtime() + delay
+            draw()
+        }
+        activity.rowButton(controls, "Next ›") { step(1) }
+        val tools = activity.row(panel)
+        val speed = activity.rowButton(tools, "1×") {}
+        speed.setOnClickListener {
+            delay = when (delay) { 1000L -> 500L; 500L -> 2000L; else -> 1000L }
+            speed.text = "${1000.0 / delay}×"
+        }
+        if (game.size in listOf(9, 13, 19)) activity.rowButton(tools, "Play on board", 2f) {
+            onBoard = true; index = 0; automatic = false
+            preview.routing(true, original?.occupancy == true)
+            draw()
+            s.reviewBoard(preview) { point ->
+                if (dialog.isShowing && preview.pickedCandidate == point) { index++; draw() }
+                else preview.resetSensors()
+            }
+        }
+        val confirm = activity.button("Confirm colors", panel) { preview.confirmColors() }
+        fun keep(save: Boolean) {
+            require(index > 0) { "Advance at least one move" }
+            val target = original ?: StudyReview(copy, s.library)
+            check(target.node.path() == origin.path()) { "Position changed" }
+            for (i in 1..index) target.play(preview.game.move(line[i])!!.point, true)
+            if (save && !target.isDraft(origin)) target.resolve(true)
+            dialog.dismiss()
+            if (original != null) {
+                original.mode = ReviewMode.GUIDED
+                redraw(original)
+            } else if (!save) {
+                review = target
+                this.entry = entry
+                service = s
+                analyzer = StudyAnalysis(handler, s, activity)
+                evals.clear()
+                s.reviewBoard(target) { physicalMove(it) }
+                activity.go("Review")
+            }
+        }
+        activity.button("Continue independently", panel) { keep(false) }
+        if (original?.hasDrafts != true) activity.button("Save personal variation", panel) { keep(true) }
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (automatic && now >= next) {
+                    index++
+                    automatic = index < line.lastIndex
+                    next = now + delay
+                    draw()
+                }
+                val move = preview.game.move(line[index])
+                val name = if (index == 0) "Start" else game.coordinate(move?.point)
+                val guide = if (!onBoard) "" else if (index == line.lastIndex) " · End" else
+                    " · Next " + game.coordinate(preview.pickedCandidate) + "\n" + preview.physicalMessage
+                status.text = "$index / ${line.lastIndex} · $name$guide"
+                confirm.visibility = if (onBoard && preview.physicalMessage.startsWith("Occupancy matches")) View.VISIBLE else View.GONE
+                handler.postDelayed(this, 150)
+            }
+        }
+        dialog.setOnDismissListener {
+            handler.removeCallbacks(ticker)
+            if (s.studyReview === preview) {
+                original?.resetSensors()
+                s.reviewBoard(original) { physicalMove(it) }
+            }
+        }
+        preview.routing(false)
+        s.reviewBoard(preview)
+        draw()
+        dialog.show()
+        dialog.window?.setLayout(-1, -2)
+        ticker.run()
+    }
+
     private fun showCandidate(r: StudyReview, value: StudyEvaluation, candidate: StudyCandidate) {
         val moves = value.result.optJSONArray("moveInfos")
         val move = if (moves == null) null else (0 until moves.length()).asSequence().mapNotNull(moves::optJSONObject)
@@ -1068,6 +1207,12 @@ internal class StudyUi(private val activity: MainActivity) {
         }.joinToString("\n\n")
         val dialog = AlertDialog.Builder(activity).setTitle("${value.engine} · ${candidate.coordinate}")
             .setMessage(message.ifBlank { "Candidate ${candidate.rank}" }).setNegativeButton("Close", null)
+        val origin = r.node
+        if (pv != null && pv.length() > 0) dialog.setNeutralButton("Sequence") { _, _ ->
+            activity.safe {
+                if (review === r && origin === r.node) sequence(requireNotNull(service), r.entry, r.game, origin, pv, r)
+            }
+        }
         if (candidate.point != null && r.physical) dialog.setPositiveButton("Guide this move") { _, _ ->
             r.pickedCandidate = candidate.point
             redraw(r)

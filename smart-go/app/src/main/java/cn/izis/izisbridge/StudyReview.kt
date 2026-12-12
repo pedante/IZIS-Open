@@ -6,7 +6,7 @@ import org.json.JSONArray
 internal enum class ReviewMode(val label: String) { BROWSE("Browse"), GUIDED("Guided"), GUESS("Guess") }
 internal const val REVIEW_OPTION_LEDS = 12
 
-internal class StudyReview(val entry: LibraryGame, private val library: StudyLibrary) {
+internal class StudyReview(val entry: LibraryGame, private val library: StudyLibrary, private val preview: Boolean = false) {
     val game = StudyGame(readSgf(requireNotNull(entry.game).root.sgf()).single())
     var node = game.node(savedPath(entry))
         private set
@@ -118,9 +118,19 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     }
 
     fun remember() {
-        if (!insideTemporary && savedPath(entry) != node.path()) {
+        if (!preview && !insideTemporary && savedPath(entry) != node.path()) {
             library.saveCursor(entry, node.path(), node)
         }
+    }
+
+    fun sequence(pv: org.json.JSONArray): List<StudyNode> {
+        require(preview && pv.length() in 1..500) { "Invalid sequence length" }
+        val line = mutableListOf(node)
+        for (i in 0 until pv.length()) {
+            play(game.coordinate(pv.getString(i)), true)
+            line.add(node)
+        }
+        return line
     }
 
     fun play(point: Int?, forceVariation: Boolean = false) {
