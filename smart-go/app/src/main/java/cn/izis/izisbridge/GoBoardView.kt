@@ -25,6 +25,8 @@ class GoBoardView(context: Context) : View(context) {
     var physical: IntArray? = null
     var pendingMove: PhysicalMove? = null
     var analysisMarks: List<AnalysisMark> = emptyList()
+    internal var region: List<Int>? = null
+        set(value) { field = value; invalidate() }
     internal var reference: Int? = null
         set(value) { field = value; invalidate() }
     internal var dots: List<BoardDot> = emptyList()
@@ -188,6 +190,15 @@ class GoBoardView(context: Context) : View(context) {
                     canvas.drawText(it, x, y - (paint.ascent() + paint.descent()) / 2, paint)
                 }
             }
+        }
+        region?.let { (left, right, bottom, top) ->
+            val start = top * size + left
+            val end = bottom * size + right
+            val margin = step * .45f
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3f
+            paint.color = 0xff075b89.toInt()
+            canvas.drawRect(x(start) - margin, y(start) - margin, x(end) + margin, y(end) + margin, paint)
         }
         drawSgfMarks(canvas)
         reference?.let {

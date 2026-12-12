@@ -1057,14 +1057,109 @@ internal class StudyUi(private val activity: MainActivity) {
         }, LinearLayout.LayoutParams(-2, activity.dp(48)).apply { marginEnd = activity.dp(6) })
     }
 
-    fun matchSequences(s: TrainingService) {
-        val data = s.displayAnalysis ?: error("Analyze the current position first")
+    private fun region(s: TrainingService, entry: LibraryGame, game: StudyGame, origin: StudyNode, original: StudyReview?) {
+        check(analyzer?.busy != true && fullReview == null) { "Finish or cancel the current analysis first" }
+        val copy = entry.copy(game = game, overlay = JSONObject().put("position", JSONArray(origin.path())))
+        val preview = StudyReview(copy, s.library, preview = true)
+        preview.mode = ReviewMode.BROWSE
+        preview.routing(original?.physical ?: (game.size in listOf(9, 13, 19)), original?.occupancy == true)
+        preview.optionOverlayActive = true
+        val local = StudyAnalysis(handler, s, activity)
+        val panel = activity.column()
+        val grid = GoBoardView(activity).apply { size = game.size; expected = preview.position.board }
+        panel.addView(grid, LinearLayout.LayoutParams(-1, minOf(activity.resources.displayMetrics.widthPixels - activity.dp(48),
+            activity.resources.displayMetrics.heightPixels / 2)))
+        val status = activity.text("Tap two opposite corners.", panel)
+        val row = activity.row(panel)
+        val options = activity.column()
+        panel.addView(options)
+        val dialog = AlertDialog.Builder(activity).setTitle("Regional analysis · Local KataGo")
+            .setView(ScrollView(activity).apply { addView(panel) }).setNegativeButton("Clear and return", null).create()
+        var first: Int? = null
+        fun reset() {
+            local.close()
+            preview.optionLights = emptyList()
+            grid.dots = emptyList()
+            grid.invalidate()
+            options.removeAllViews()
+        }
+        val analyze = activity.rowButton(row, "Analyze region") {
+            val selection = grid.region ?: return@rowButton
+            reset()
+            status.text = "Searching inside the rectangle…"
+            val query = preview.game.query(preview.position, s.visits).put("region", JSONArray(selection))
+            activity.withComputer(s, cancelled = { status.text = "Cancelled" }) {
+                if (dialog.isShowing) local.analyze(StudyEngine.LOCAL, query) { result ->
+                    if (!dialog.isShowing) return@analyze
+                    result.onSuccess { evaluation ->
+                        if (evaluation.result.optJSONArray("region")?.toString() != JSONArray(selection).toString()) {
+                            status.text = "Update your desktop companion for regional analysis."
+                            return@onSuccess
+                        }
+                        val moves = studyCandidates(game, preview.position, BoardAnalysis.BEST, evaluation)
+                        status.text = "Restricted candidates only · ${moves.size} moves"
+                        grid.dots = moves.mapNotNull { m -> m.point?.let { BoardDot(it, m.screenRgb or Color.BLACK, m.rank) } }
+                        preview.optionLights = moves.mapNotNull { m -> m.point?.let { AnalysisMark(it, m.ledRgb, 1.0) } }
+                        grid.invalidate()
+                        for (m in moves) {
+                            val infos = evaluation.result.getJSONArray("moveInfos")
+                            val pv = (0 until infos.length()).map(infos::getJSONObject).firstOrNull {
+                                it.optString("move").equals(m.coordinate, true)
+                            }?.optJSONArray("pv")
+                            if (pv == null) activity.text("${m.rank} · ${m.coordinate}  ${m.detail}", options)
+                            else activity.button("${m.rank} · ${m.coordinate}  ${m.detail}  › Sequence", options) {
+                                dialog.dismiss()
+                                sequence(s, entry, game, origin, pv, original)
+                            }
+                        }
+                    }.onFailure { status.text = it.message ?: "Regional search failed" }
+                }
+            }
+        }
+        analyze.isEnabled = false
+        grid.onPoint = { p ->
+            reset()
+            val a = first
+            if (a == null) {
+                first = p
+                grid.region = null
+                grid.reference = p
+                status.text = "${game.coordinate(p)} · Tap the opposite corner"
+            } else {
+                first = null
+                grid.reference = null
+                val n = game.size
+                grid.region = listOf(minOf(a%n, p%n), maxOf(a%n, p%n), minOf(a/n, p/n), maxOf(a/n, p/n))
+                status.text = "${game.coordinate(a)} – ${game.coordinate(p)} · Tap to change"
+            }
+            analyze.isEnabled = first == null
+        }
+        activity.rowButton(row, "Reset") {
+            reset(); first = null; grid.reference = null; grid.region = null
+            analyze.isEnabled = false; status.text = "Tap two opposite corners."
+        }
+        if (preview.occupancy) activity.button("Confirm colors", panel) { preview.confirmColors() }
+        dialog.setOnDismissListener {
+            local.close()
+            if (s.studyReview === preview) {
+                original?.resetSensors()
+                s.reviewBoard(original) { physicalMove(it) }
+            }
+        }
+        s.reviewBoard(preview)
+        dialog.show()
+        dialog.window?.setLayout(-1, -2)
+    }
+
+    fun matchAnalysis(s: TrainingService, restricted: Boolean) {
         val saved = s.desktop?.optJSONObject("record")
         val id = if (s.remoteGame) s.game?.id else saved?.getString("id")
         val record = s.library.all().firstOrNull { it.legacy?.optString("id") == id } ?: error("Save the position first")
         val game = requireNotNull(record.game)
         val node = if (s.remoteGame) game.main().drop(s.game!!.moves.size).first()
             else game.node(saved!!.getJSONArray("path").let { path -> List(path.length()) { path.getInt(it) } })
+        if (restricted) return region(s, record, game, node, null)
+        val data = s.displayAnalysis ?: error("Analyze the current position first")
         val moves = data.optJSONArray("moveInfos") ?: error("No candidate variations available")
         val options = (0 until moves.length()).map { moves.getJSONObject(it) }.filter { it.has("pv") }
         require(options.isNotEmpty()) { "No candidate variations available" }
@@ -1691,10 +1786,11 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private fun analysisActions(r: StudyReview) {
-        choose("AI analysis", listOf("Analyze this position", "Review the main line", "Kifubara hosted SGF review · Experimental")) {
+        choose("AI analysis", listOf("Analyze this position", "Review the main line", "Regional analysis", "Kifubara hosted SGF review · Experimental")) {
             when (it) {
                 0 -> selectEngine("Analyze this position") { provider -> requestPosition(r, provider) }
                 1 -> selectEngine("Review the main line") { provider -> requestFull(r, provider) }
+                2 -> region(requireNotNull(service), r.entry, r.game, r.node, r)
                 else -> hostedReview(r)
             }
         }

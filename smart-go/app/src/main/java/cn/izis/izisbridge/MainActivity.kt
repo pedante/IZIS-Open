@@ -689,7 +689,12 @@ class MainActivity : AppCompatActivity() {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }
             analysisBar = row(report)
-            button("Suggested sequences", report) { studyUi.matchSequences(s) }
+            button("Analysis tools", report) {
+                AlertDialog.Builder(this).setTitle("Analysis tools")
+                    .setItems(arrayOf("Suggested sequences", "Regional analysis · Local")) { _, i ->
+                        safe { studyUi.matchAnalysis(s, i == 1) }
+                    }.show()
+            }
             if (s.review || s.desktop?.optBoolean("review") == true) {
                 row().also {
                     rowButton(it, "Previous") { s.reviewStep(-1) }

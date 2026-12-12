@@ -425,6 +425,19 @@ class DesktopSession:
                 continue
             if not re.fullmatch(rf"[{columns}][1-9][0-9]?", point) or int(point[1:]) > size:
                 raise ControlError("Invalid study coordinate")
+        region = query.get("region")
+        restrictions = {}
+        if region is not None:
+            if (not isinstance(region, list) or len(region) != 4 or
+                    any(type(v) is not int or not 0 <= v < size for v in region) or
+                    region[0] > region[1] or region[2] > region[3]):
+                raise ControlError("Invalid analysis region")
+            # Same depth-one exclusions as KataGoEngine.request_analysis(region_of_interest).
+            from katrain.core.game import Move
+            left, right, bottom, top = region
+            outside = [Move((x, y)).gtp() for x in range(size) for y in range(size)
+                       if not (left <= x <= right and bottom <= y <= top)]
+            restrictions["avoidMoves"] = [dict(player=c, moves=outside, untilDepth=1) for c in "BW"]
         rank = request.get("query", {}).get("humanRank")
         from .play import OPPONENT_SPEEDS
 
@@ -452,6 +465,10 @@ class DesktopSession:
                 return
             for candidate in result.get("moveInfos", []):
                 candidate.pop("ownership", None)
+            if region is not None:
+                result["region"] = region
+                result.pop("policy", None)
+                result.pop("ownership", None)
             result["providerEngine"] = "KataGo"
             command = engine.command or []
             if "-model" in command:
@@ -465,7 +482,7 @@ class DesktopSession:
                                    priority=getattr(engine, "base_priority", 0) + 10 if opponent else 0,
                                    initialStones=stones, initialPlayer=query["initialPlayer"], moves=moves,
                                    analyzeTurns=[len(moves)], includePolicy=True, includeOwnership=True,
-                                   overrideSettings=overrides), finish, finish)
+                                   overrideSettings=overrides, **restrictions), finish, finish)
         except Exception:
             del self.study_jobs[key]
             raise ControlError("Unable to submit position to local KataGo") from None
