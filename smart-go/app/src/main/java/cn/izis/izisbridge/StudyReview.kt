@@ -6,7 +6,7 @@ import org.json.JSONArray
 internal enum class ReviewMode(val label: String) { BROWSE("Browse"), GUIDED("Guided"), GUESS("Guess") }
 internal const val REVIEW_OPTION_LEDS = 12
 
-internal class StudyReview(val entry: LibraryGame, private val library: StudyLibrary) {
+internal class StudyReview(val entry: LibraryGame, private val library: StudyLibrary, private val preview: Boolean = false) {
     val game = StudyGame(readSgf(requireNotNull(entry.game).root.sgf()).single())
     var node = game.node(savedPath(entry))
         private set
@@ -21,6 +21,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     var pickedCandidate: Int? = null
     var optionLights: List<AnalysisMark> = emptyList()
     var optionOverlayActive = false
+    var reference: Int? = null
     var ledPage = 0
     var playingAgainstAi = false
     var feedback = ""
@@ -106,6 +107,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         node = destination
         position = nextPosition
         hint = false
+        reference = null
         pickedCandidate = null
         optionLights = emptyList()
         optionOverlayActive = false
@@ -116,9 +118,19 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     }
 
     fun remember() {
-        if (!insideTemporary && savedPath(entry) != node.path()) {
+        if (!preview && !insideTemporary && savedPath(entry) != node.path()) {
             library.saveCursor(entry, node.path(), node)
         }
+    }
+
+    fun sequence(pv: org.json.JSONArray): List<StudyNode> {
+        require(preview && pv.length() in 1..500) { "Invalid sequence length" }
+        val line = mutableListOf(node)
+        for (i in 0 until pv.length()) {
+            play(game.coordinate(pv.getString(i)), true)
+            line.add(node)
+        }
+        return line
     }
 
     fun play(point: Int?, forceVariation: Boolean = false) {
@@ -279,7 +291,10 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         val suggestion = guidedMove
         val guide = IntArray(361)
         if (difference == null && (!occupancy || physicalReady) && !inputLocked && !playingAgainstAi) {
-            if (optionOverlayActive && pickedCandidate == null) {
+            val point = reference
+            if (point != null && physicalReady && position.board[point] == 0) {
+                guide[BoardPosition.fullPoint(point, game.size)] = 0x080808
+            } else if (optionOverlayActive && pickedCandidate == null) {
                 optionLights.drop(ledPage * REVIEW_OPTION_LEDS).take(REVIEW_OPTION_LEDS).forEach {
                     guide[BoardPosition.fullPoint(it.point, game.size)] = it.rgb
                 }

@@ -112,6 +112,19 @@ internal class StudySources(context: Context) {
         }
     }
 
+    fun translation(id: Long, language: String): String {
+        require(id > 0 && language.matches(Regex("[a-z]{2}")))
+        val url = "https://www.josekipedia.com/db/description.php?action=get&lang=$language&nodeid=$id"
+        val data = JSONObject(get(url, 250_000, "Josekipedia", "application/json").toString(Charsets.UTF_8))
+        check(data.optInt("result", -1) == 0) { "Translation unavailable" }
+        val text = data.getString("text")
+        // Some translated descriptions contain UTF-8 bytes decoded as Latin-1.
+        val decoded = if (text.all { it.code < 256 }) runCatching {
+            text.toByteArray(Charsets.ISO_8859_1).decodeToString(throwOnInvalidSequence = true)
+        }.getOrNull() else null
+        return Html.fromHtml((decoded ?: text).replace("\n", "<br>"), Html.FROM_HTML_MODE_LEGACY).toString()
+    }
+
     @Synchronized fun joseki(id: Long, refresh: Boolean = false): JSONObject {
         require(id > 0)
         val path = File(cache, "$id.json")
@@ -141,7 +154,7 @@ internal fun josekiMetadata(node: StudyNode): JSONObject? =
     node[JP_DATA].takeIf { it.isNotBlank() }?.let { JSONObject(it) }
 
 internal enum class JosekiPreference(val label: String, val screenRgb: Int, val ledRgb: Int) {
-    IDEAL("Ideal move", 0x176342, 0x000800), GOOD("Good move", 0x265887, 0x000005),
+    IDEAL("Ideal move", 0x176342, 0x000500), GOOD("Good move", 0x265887, 0x000006),
     BAD("Bad move", 0x962e37, 0x080000), TRICK("Trick move", 0x80500a, 0x040400),
     QUESTION("Question", 0x68437a, 0x080808)
 }
@@ -172,4 +185,115 @@ internal fun mergeJoseki(node: StudyNode, json: JSONObject) {
         else if (!josekiLoaded(existing)) apply(existing, child)
     }
     node[JP_LOADED] = "1"
+}
+
+// Josekipedia public English label IDs and bibliography (lang/en/labels.js, lang/sources.js).
+private val labels = mapOf(
+    23 to "Position is settled.",
+    10 to "Black can tenuki.",
+    21 to "Black collapses.",
+    49 to "Black connects.",
+    54 to "Black has bad shape.",
+    4 to "Black has good influence.",
+    25 to "Black has good profit.",
+    51 to "Black is sealed in.",
+    18 to "Black is thick.",
+    12 to "Black takes the corner.",
+    28 to "Complicated position.",
+    29 to "Fighting pattern.",
+    2 to "Good for black.",
+    1 to "Good for white.",
+    32 to "Honte.",
+    35 to "Kills.",
+    50 to "Ko.",
+    7 to "Leads to a ko.",
+    33 to "Leads to complicated variations.",
+    42 to "Leaves weaknesses.",
+    43 to "Makes life.",
+    22 to "Modern pattern.",
+    15 to "Necessary.",
+    14 to "Old pattern.",
+    40 to "Overplay.",
+    45 to "Position is even.",
+    31 to "Probing move.",
+    36 to "Reducing move.",
+    44 to "Refutes the trick play.",
+    30 to "Running battle.",
+    16 to "Sacrifice play.",
+    27 to "Simple position.",
+    53 to "Slack.",
+    46 to "Slightly good for black.",
+    47 to "Slightly good for white.",
+    13 to "Solid move.",
+    39 to "Takes sente.",
+    19 to "Tesuji.",
+    5 to "This requires a favorable ladder.",
+    26 to "Vital point.",
+    9 to "White can tenuki.",
+    20 to "White collapses.",
+    48 to "White connects.",
+    55 to "White has bad shape.",
+    3 to "White has good influence.",
+    24 to "White has good profit.",
+    52 to "White is sealed in.",
+    17 to "White is thick.",
+    11 to "White takes the corner."
+)
+private val books = mapOf(
+    "100tips" to "100 Tips for Amateur Players 1",
+    "100tips2" to "100 Tips for Amateur Players 2",
+    "dobj21" to "21st Century Dictionary of Basic Joseki",
+    "21st" to "21st Century New Openings",
+    "38bj" to "38 Basic Joseki",
+    "ctp" to "A Compendium Of Trick Plays",
+    "aaj" to "All About Joseki",
+    "afg" to "Appreciating Famous games",
+    "cosmic" to "Cosmic Go: A Guide to Four-Stone Handicap Games",
+    "dobj" to "Dictionary Of Basic Joseki",
+    "eoj" to "Encyclopedia of Joseki",
+    "ej" to "Essential Joseki",
+    "jiot" to "Jungsuk In Our Time",
+    "ksob" to "Korean Style of Baduk",
+    "mgs" to "Making Good Shape",
+    "mjf1" to "Modern Joseki and Fuseki Volume 1",
+    "mjf2" to "Modern Joseki and Fuseki Volume 2",
+    "nm" to "New Moves",
+    "pacjm" to "Punishing and Correcting Joseki Mistakes",
+    "ssj" to "Sekai no Shin Joseki",
+    "shojiten" to "Shin Hayawakari Shojiten",
+    "sps" to "Star Point Joseki",
+    "tij" to "Tricks in Joseki"
+)
+
+internal fun josekiLabels(node: StudyNode): String {
+    val items = josekiMetadata(node)?.optJSONArray("_labels") ?: return ""
+    return (0 until items.length()).mapNotNull { labels[items.optInt(it)] }.joinToString(" ")
+}
+
+internal fun josekiSources(node: StudyNode): String {
+    val items = josekiMetadata(node)?.optJSONArray("_sources") ?: return ""
+    return (0 until items.length()).mapNotNull { i ->
+        val item = items.optJSONArray(i) ?: return@mapNotNull null
+        val id = item.optString(0)
+        listOf(item.optString(2).ifBlank { books[id] ?: id }, item.optString(1))
+            .filter { it.isNotBlank() }.joinToString(" · ")
+    }.joinToString("\n")
+}
+
+internal data class JosekiOption(val node: StudyNode, val move: GoMove, val preference: JosekiPreference?,
+                                val number: Int, val highlighted: Boolean = false) {
+    val rgb get() = if (highlighted) {
+        if (preference == JosekiPreference.IDEAL) 0x000800 else 0x000008
+    } else preference?.ledRgb ?: 0x030303
+}
+
+internal fun josekiOptions(r: StudyReview): List<JosekiOption> {
+    if (!r.isJoseki || r.playingAgainstAi || r.mode == ReviewMode.GUESS && !r.hint) return emptyList()
+    val options = r.children.filter { it[JOSEKI].isNotEmpty() }.mapIndexedNotNull { index, child ->
+        r.game.move(child)?.let { JosekiOption(child, it, josekiPreference(child), index + 1) }
+    }
+    val best = listOf(JosekiPreference.IDEAL, JosekiPreference.GOOD).firstNotNullOfOrNull { category ->
+        options.firstOrNull { it.preference == category && it.move.point?.let { p -> r.position.board[p] == 0 } == true }
+    }
+    return options.map { if (it === best) it.copy(highlighted = true) else it }
 }

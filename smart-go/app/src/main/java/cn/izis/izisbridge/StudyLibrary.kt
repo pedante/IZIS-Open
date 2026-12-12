@@ -43,6 +43,43 @@ internal data class LibraryGame(
         val saved = legacy?.optLong("saved_at") ?: 0
         if (saved > 0) SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(saved)) else ""
     }
+    val userColor get() = legacy?.let { record ->
+        when (record.optInt("human")) {
+            1 -> "B"
+            2 -> "W"
+            else -> listOf("B", "W").singleOrNull {
+                record.optJSONObject("players")?.optJSONObject(it)?.optString("player_type") == "player:human"
+            }
+        }
+    }
+    private val played by lazy {
+        val path = legacy?.optJSONArray("path")
+        when {
+            game == null -> null
+            path != null -> game.node(List(path.length()) { path.getInt(it) }).ancestors()
+            else -> game.main().takeWhile { it[PERSONAL].isEmpty() }.toList()
+        }
+    }
+    val moveCount by lazy {
+        played?.count { "B" in it.properties || "W" in it.properties } ?: metadata.optInt("moveCount", -1)
+    }
+    val resumable get() = legacy != null && game != null && legacy.isNull("result") && meta("RE").isBlank() &&
+        (moveCount > 0 || meta("HA").toIntOrNull()?.let { it > 1 } == true) &&
+        (legacy.has("moves") || legacy.has("path") && legacy.has("players"))
+    val abandoned get() = legacy != null && legacy.isNull("result") && moveCount == 0 &&
+        game != null && game.root.children.isEmpty() && !favorite && overlay.optString("title").isBlank() &&
+        !overlay.has("sgf") && meta("HA").toIntOrNull().let { it == null || it == 0 } &&
+        meta("C").trim() in listOf("", "Japanese scoring.", "Chinese scoring.") &&
+        game.root.properties.keys.all { it in setOf("GM", "FF", "CA", "AP", "SZ", "KM", "RU", "HA", "PB", "PW", "DT", "C", "PL", "BR", "WR") }
+    val outcome get() = if (resumable) "Unfinished" else
+        readableResult(meta("RE").ifBlank { legacy?.takeUnless { it.isNull("result") }?.optString("result").orEmpty() }, userColor)
+    val matchDetails get() = if (!resumable) "" else {
+        val next = game!!.position(played!!.last()).next
+        val opponent = legacy?.optJSONObject("smartgo")
+        listOfNotNull(opponent?.let { if (it.optString("program") == "katrain") it.opponentName() else "KataGo" },
+            userColor?.let { if (it == "B") "You play Black" else "You play White" },
+            if (next == 1) "Black next" else "White next").joinToString(" · ")
+    }
     val favorite get() = overlay.optBoolean("favorite")
     val mine get() = overlay.optBoolean("mine", source in listOf(LibrarySource.IZIS, LibrarySource.OGS))
     val comments by lazy { game?.root?.flow()?.any {
@@ -136,7 +173,7 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
                 } else parse(id, edited.ifEmpty { base })
                 if (!properties.has("title")) properties.put("title", old.title(record))
                 if (!properties.has("favorite")) properties.put("favorite", old.favorite(record))
-                LibraryGame(id, LibrarySource.IZIS, record, game, record, properties)
+                LibraryGame(id, LibrarySource.IZIS, record, game, record, properties).takeUnless { it.abandoned }
             }
         }
         val online = recordOrSkip(onUnreadable) { read(ogs) }?.optJSONArray("rows") ?: JSONArray()
@@ -193,6 +230,10 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
     private fun hydrated(record: LibraryGame, unreadable: () -> Unit): LibraryGame {
         val personal = overlay(record.id, unreadable)
         record.overlay.keys().forEach { if (!personal.has(it)) personal.put(it, record.overlay.get(it)) }
+        if (record.offline && !record.metadata.has("moveCount")) {
+            // Migrate only visible pre-0.9.2 rows, outside the ordered cursor.
+            runCatching { historical.cacheMoveCount(record) }.onFailure { unreadable() }
+        }
         return record.copy(overlay = withCursor(record.id, personal))
     }
 
@@ -304,6 +345,7 @@ private fun LibraryGame.groupKey() = identity.ifBlank { id }
 private fun libraryOrder(sort: String): Comparator<LibraryGame> {
     fun asciiLower(text: String) = text.map { if (it in 'A'..'Z') it.lowercaseChar() else it }.joinToString("")
     val base = when (sort) {
+        "Last played" -> compareByDescending<LibraryGame> { it.legacy?.optLong("saved_at") ?: 0L }
         "Oldest first" -> compareBy<LibraryGame> { it.date }
         "Title" -> compareBy { asciiLower(it.title) }
         "Source" -> compareBy<LibraryGame> { it.source.name }.thenByDescending { it.date }
@@ -374,4 +416,24 @@ internal fun reconcileGame(source: String, personal: String, cursor: List<Int>, 
         if (reviewPositionKey(destination) != cursorKey) destination = current.root
     }
     return current to destination.path()
+}
+
+internal fun readableResult(value: String, human: String?): String {
+    val result = value.trim().uppercase(Locale.ROOT)
+    if (result in listOf("", "?")) return "Result not recorded"
+    if (result in listOf("0", "DRAW", "JIGO")) return "Draw"
+    if (!result.startsWith("W+") && !result.startsWith("B+")) return value
+    val winner = if (result.first() == 'B') "Black" else "White"
+    val reason = when (val margin = result.drop(2)) {
+        "R", "RESIGN" -> "won by resignation"
+        "T", "TIME" -> "won by time"
+        "F", "FORFEIT" -> "won by forfeit"
+        "" -> "won"
+        else -> "+$margin"
+    }
+    return "$winner $reason" + when (human) {
+        null -> ""
+        result.take(1) -> " · You won"
+        else -> " · You lost"
+    }
 }

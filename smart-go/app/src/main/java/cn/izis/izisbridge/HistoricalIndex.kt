@@ -36,7 +36,7 @@ internal fun historicalMetadata(game: StudyGame, initial: JSONObject): JSONObjec
     for (key in listOf("PB", "PW", "DT", "EV", "RE", "GN", "PC", "SO", "AN"))
         game.root[key].takeIf(String::isNotBlank)?.let { info.put(key, it) }
     val record = LibraryGame("", LibrarySource.HISTORICAL, info, game)
-    return info.put("size", game.size).put("comments", record.comments).put("analysis", record.analysis)
+    return info.put("moveCount", record.moveCount).put("size", game.size).put("comments", record.comments).put("analysis", record.analysis)
         .put("identity", runCatching { historicalIdentity(game) }.getOrNull())
 }
 
@@ -169,6 +169,16 @@ internal class HistoricalIndex(context: Context) : SQLiteOpenHelper(context, Fil
             else values.putNull("annotations")
         }
         writableDatabase.update("games", values, "id = ?", arrayOf(entry.id))
+    }
+
+    fun cacheMoveCount(record: LibraryGame) {
+        val sgf = content(record.id) ?: return
+        val game = StudyGame(readSgf(sgf).single())
+        val count = record.copy(game = game).moveCount
+        val old = record.metadata.toString()
+        record.metadata.put("moveCount", count)
+        writableDatabase.execSQL("UPDATE games SET info = ? WHERE id = ? AND info = ?",
+            arrayOf(record.metadata.toString(), record.id, old))
     }
 
     fun backfillAnnotations(overlay: (String) -> String?, unreadable: () -> Unit, signal: CancellationSignal?) {

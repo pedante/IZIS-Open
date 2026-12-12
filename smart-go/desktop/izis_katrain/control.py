@@ -81,6 +81,7 @@ class DesktopSession:
         self.test_status = "Not requested"
         self.test_started = 0
         self.study_jobs = {}
+        self.warming = None
         from .play import TouchPlay
         self.play = TouchPlay(app)
 
@@ -112,7 +113,8 @@ class DesktopSession:
             path.append(cursor.parent.ordered_children.index(cursor))
             cursor = cursor.parent
         path.reverse()
-        signature = (id(game), tuple(path), game.end_result, self.play.evaluation_revision)
+        signature = (id(game), tuple(path), game.end_result, self.play.evaluation_revision,
+                     self.play.opponent_speed, self.play.visits, self.play.after_each)
         self.last_analysis = getattr(self.app.engine, "last_analysis_response", None)
         if signature != self.signature:
             if not self.review:
@@ -121,7 +123,7 @@ class DesktopSession:
                     game.root.properties.pop("RE", None)
             record = {
                 "id": self.game_id, "sgf": game.root.sgf(), "path": path,
-                "result": game.end_result, "size": game.board_size[0], "updated": time.time(),
+                "result": game.end_result, "size": game.board_size[0], "handicap": int(game.root.handicap), "updated": time.time(),
                 "winrate_history": self.winrate_history(node),
                 "players": {c: {"player_type": p.player_type, "player_subtype": p.player_subtype}
                             for c, p in self.app.players_info.items()},
@@ -132,6 +134,7 @@ class DesktopSession:
                 record["score"] = self.final_score
             if self.play.options:
                 record["smartgo"] = self.play.options
+                record["opponent_speed"] = self.play.opponent_speed
                 record["analysis_options"] = {"visits": self.play.visits, "after_each": self.play.after_each}
             try:
                 if not self.review:
@@ -144,6 +147,15 @@ class DesktopSession:
             self.revision += 1
         return json.loads((self.directory / f"{self.game_id}.json").read_text())
 
+    def quality(self, node):
+        if not self.play.options or self.play.options.get("teaching") == "review":
+            return []
+        marks = {}
+        for step in node.nodes_from_root:
+            if step.move and step.move.coords:
+                marks[step.move.coords] = getattr(step, "smartgo_loss", 0)
+        return [[x, y, loss] for (x, y), loss in marks.items() if loss >= .5]
+
     def state(self):
         record = self.capture()
         self.app.izis.refresh()
@@ -155,6 +167,7 @@ class DesktopSession:
             self.test_status = "Timed out; retry explicitly"
         self.play.expire_job()
         prisoners = getattr(self.app.game, "prisoner_count", {})
+        from .play import supported_styles
         state.update(
             game_rules=str(node.ruleset), komi=node.komi, two_passes=passed_twice(node),
             captures_black=prisoners.get("W", 0), captures_white=prisoners.get("B", 0),
@@ -164,6 +177,7 @@ class DesktopSession:
             analysis_visits=self.play.visits, opponent_speed=self.play.opponent_speed,
             position_analysis=self.play.result(node) if self.play.options or self.play.manual is node else None,
             winrate_history=self.winrate_history(node),
+            quality=self.quality(node),
             teaching_message=self.play.message or ("Evaluating your move…" if self.play.attempt else ""),
             teaching_evaluating=self.play.attempt is not None,
             teaching_attempt=self.play.attempt.move.gtp() if self.play.attempt else None,
@@ -178,14 +192,15 @@ class DesktopSession:
             current_analysis_complete=node.analysis_complete,
             last_analysis=self.last_analysis, result=self.app.game.end_result,
             test_analysis=self.test_status,
-            policy=node.policy, candidate_details=node.candidate_moves[:10],
+            policy=node.policy, candidate_details=[{k: v for k, v in move.items() if k != "ownership"}
+                                                  for move in node.candidate_moves[:10]],
             physical=[[x, y, c] for (x, y), c in (self.app.izis.observed or {}).items()],
             physical_available=self.app.izis.observed is not None,
             observation_stable=(hasattr(self.app.board_link, "changed") and self.app.board_link.active
                 and time.monotonic() - self.app.board_link.changed >= 0.6
                 and time.monotonic() - self.app.board_link.received <= 30),
             controller="touchscreen" if self.leased else "desktop", review=self.review,
-            capabilities={"smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
+            capabilities={"styles": supported_styles(engine), "teaching_modes": True, "fixed_handicap": True, "smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
                           "difficulty": ["ai:default", "ai:rank"], "thresholds": True},
             thresholds=self.app.config("trainer/eval_thresholds"),
         )
@@ -204,7 +219,22 @@ class DesktopSession:
         if op == "study_capabilities":
             engine = self.app.engine
             local = engine.config.get("backend", "local") == "local"
-            return {"local": local, "human_model": local and "-human-model" in (engine.command or []), "version": "0.6.0"}
+            if local and not engine.check_alive():
+                raise ControlError("KataGo failed to start. Check the engine and model on the computer.")
+            if local and getattr(engine, "last_analysis_response", None) is None:
+                generation = engine.query_generation
+                if self.warming != generation:
+                    self.warming = generation
+
+                    def ready(result, partial=False):
+                        if not partial and result.get("rootInfo", {}).get("visits", 0):
+                            engine.last_analysis_response = time.time()
+
+                    engine.send_query(dict(boardXSize=9, boardYSize=9, moves=[], rules="japanese",
+                                           komi=6.5, maxVisits=2, priority=engine.base_priority + 1), ready, None)
+                return {"local": True, "starting": True}
+            return {"local": local, "human_model": local and "-human-model" in (engine.command or []),
+                    "version": "0.9.2"}
         if op in ("study_analyze", "study_poll", "study_cancel"):
             return self.study_analysis(op, client, request)
         self.capture()
@@ -397,6 +427,19 @@ class DesktopSession:
                 continue
             if not re.fullmatch(rf"[{columns}][1-9][0-9]?", point) or int(point[1:]) > size:
                 raise ControlError("Invalid study coordinate")
+        region = query.get("region")
+        restrictions = {}
+        if region is not None:
+            if (not isinstance(region, list) or len(region) != 4 or
+                    any(type(v) is not int or not 0 <= v < size for v in region) or
+                    region[0] > region[1] or region[2] > region[3]):
+                raise ControlError("Invalid analysis region")
+            # Same depth-one exclusions as KataGoEngine.request_analysis(region_of_interest).
+            from katrain.core.game import Move
+            left, right, bottom, top = region
+            outside = [Move((x, y)).gtp() for x in range(size) for y in range(size)
+                       if not (left <= x <= right and bottom <= y <= top)]
+            restrictions["avoidMoves"] = [dict(player=c, moves=outside, untilDepth=1) for c in "BW"]
         rank = request.get("query", {}).get("humanRank")
         from .play import OPPONENT_SPEEDS
 
@@ -424,6 +467,10 @@ class DesktopSession:
                 return
             for candidate in result.get("moveInfos", []):
                 candidate.pop("ownership", None)
+            if region is not None:
+                result["region"] = region
+                result.pop("policy", None)
+                result.pop("ownership", None)
             result["providerEngine"] = "KataGo"
             command = engine.command or []
             if "-model" in command:
@@ -437,7 +484,7 @@ class DesktopSession:
                                    priority=getattr(engine, "base_priority", 0) + 10 if opponent else 0,
                                    initialStones=stones, initialPlayer=query["initialPlayer"], moves=moves,
                                    analyzeTurns=[len(moves)], includePolicy=True, includeOwnership=True,
-                                   overrideSettings=overrides), finish, finish)
+                                   overrideSettings=overrides, **restrictions), finish, finish)
         except Exception:
             del self.study_jobs[key]
             raise ControlError("Unable to submit position to local KataGo") from None
@@ -487,7 +534,7 @@ class DesktopSession:
                         raise IllegalMoveException("Restore unrelated removed stones")
                 finally:
                     game._calculate_groups()
-            if self.play.options and self.play.options["threshold"] is not None:
+            if self.play.options and self.play.options["threshold"] is not None and self.play.options.get("teaching") != "review":
                 if not self.play.propose(node, move, captures):
                     return rejected("Remove the flagged stone and try another move, or choose Keep my move")
                 return dict(self.state(), proposal={"id": request["id"], "accepted": False, "reason": ""})
@@ -533,6 +580,9 @@ class DesktopSession:
                     raise ControlError("Choose Japanese or Chinese rules and a valid komi")
             if size not in (9, 13, 19):
                 raise ControlError("Unsupported board size")
+            handicap = request.get("handicap", 0) if not record else 0
+            if type(handicap) is not int or handicap not in (0, *range(2, 10)):
+                raise ControlError("Choose an even game or 2–9 fixed black stones")
             color = request.get("color", "B")
             difficulty = request.get("difficulty", AI_DEFAULT)
             mode = request.get("mode", "normal")
@@ -549,9 +599,11 @@ class DesktopSession:
             self.play.reset(options)
             if options:
                 self.play.configure(analysis)
+                if record:
+                    self.play.opponent_speed = record.get("opponent_speed")
             app.board_link.close()
             app.board_link.size = size
-            app._config["game"].update(size=size, handicap=0)
+            app._config["game"].update(size=size, handicap=handicap)
             from katrain.core.constants import MODE_ANALYZE, MODE_PLAY
             app.play_mode.mode = MODE_ANALYZE if record else MODE_PLAY
             game_config = app._config["game"]
@@ -560,7 +612,11 @@ class DesktopSession:
                 game_config.update(rules=rules, komi=komi)
             try:
                 app._do_new_game(move_tree=KaTrainSGF.parse_sgf(record["sgf"]) if record else None)
+                if handicap:
+                    app.game.root.set_property("HA", handicap)
+                    app.game.root.set_property("PL", "W")
             finally:
+                game_config["handicap"] = 0
                 if not record and "rules" in request:
                     game_config.update(rules=old_rules, komi=old_komi)
             self.review = op == "review"

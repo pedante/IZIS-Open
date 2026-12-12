@@ -9,6 +9,17 @@ enum class BoardAnalysis(val label: String) {
     BEST("Four best moves"), POLICY("Policy probability"), QUALITY("Searched move quality"), OWNERSHIP("Estimated ownership")
 }
 
+internal val opponentStyles = linkedMapOf(
+    "" to "Standard", "human" to "Human-like", "simple" to "Simple", "territory" to "Territory",
+    "influence" to "Influence", "pro" to "Historical Pro", "jigo" to "KataJigo"
+)
+
+internal fun JSONObject.opponentName(): String {
+    val strength = optString("strength")
+    val label = opponentStyles[strength] ?: if (strength == "limited") "Reduced search" else "KaTrain"
+    return listOf(label, optString("rank")).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
 internal fun rankNumber(value: String): Int {
     val rank = value.trim().lowercase(Locale.ROOT)
     require(rank.matches(Regex("(?:[1-9]|1[0-9]|20)k|[1-9]d"))) { "Enter a rank from 20k through 9d, e.g. 7k or 3d" }

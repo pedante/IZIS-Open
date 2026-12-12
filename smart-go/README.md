@@ -1,4 +1,4 @@
-# Smart Go 0.9.0 release candidate
+# Smart Go 0.9.2 candidate
 
 Smart Go runs on the IZIS touchscreen. For **Local Computer** games it sends board observations over paired TLS to the desktop companion. The companion keeps game history and runs a local KataGo process. Read19 and Kifubara can connect directly for KataGo games and study. The Android app talks to the installed IZIS launcher for sensors, buttons and LEDs.
 
@@ -16,32 +16,15 @@ adb -s "$SERIAL" install --no-streaming -r app/build/outputs/apk/debug/app-debug
 adb -s "$SERIAL" shell am start -n cn.izis.local.smartgo.dev/cn.izis.izisbridge.MainActivity
 ```
 
-The APK supports API 25, version code 15 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
+The APK supports API 25, version code 17 and application ID `cn.izis.local.smartgo.dev`. The stock launcher must be enabled. Use the board's existing authorized ADB connection on a trusted LAN (if enabled on the board, `adb connect BOARD_IP:5555`) or sideload from USB storage and open **Smart Go**. An in-place upgrade requires the original APK signing key. If signers differ, stop and preserve the installed app and its games, pairing and credentials. On an existing development workstation, use its original debug signing configuration.
 
 The [targeted regression and fixture commands](audit/v0.7.1/VERIFICATION.md) cover international SGFs, the full public CWI archive, and the 0.7 analysis workflow.
 
 ## Run the desktop companion
 
-The tested setup is Linux x86-64, Python 3.13, a desktop display and OpenSSL on PATH. From `smart-go/desktop/` on a fresh checkout:
+[Install and start on Linux](desktop/QUICKSTART.md) with `./install.sh` and `./run.sh`. Optional login startup uses `./install.sh --autostart`. Select Local KataGo to search and pair in place.
 
-```sh
-git clone https://github.com/sanderland/katrain.git vendor/katrain
-git -C vendor/katrain checkout f4981cf905cece90085ce4e3967415d0c16d525f
-python3.13 -m venv .venv
-.venv/bin/python -m pip install --no-streaming -r requirements.txt
-
-mkdir -p runtime/katago
-curl -fL https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigen-linux-x64.zip -o runtime/katago.zip
-echo '993b642601e806037003d11e43775e7b4fc65281aed9b9469b7122f18fc16811  runtime/katago.zip' | sha256sum -c -
-.venv/bin/python -m zipfile -e runtime/katago.zip runtime/katago
-chmod +x runtime/katago/katago
-(cd runtime/katago && ./katago --appimage-extract)
-runtime/katago/squashfs-root/AppRun version
-
-.venv/bin/python -m izis_katrain.launch --size 9 --control-port 8767 --runtime runtime/local-9
-```
-
-The first local launch downloads and verifies the official 99 MB Human SL model, then caches it under `runtime/katago/`. Subsequent launches use the verified cache. In **New Game → Local Computer → KaTrain**, choose a preset or enter a rank from 20k through 9d. KaTrain uses its calibrated strategy from 15k through 4d. Other KaTrain ranks use Human SL. KataGo offers Standard and Reduced search. The standard network still handles analysis and teaching. [Human SL release](https://github.com/lightvector/KataGo/releases/tag/v1.15.0) · [Model license and notice](desktop/HUMAN-SL-LICENSE.txt)
+In **New Game → Local Computer → KaTrain**, choose a preset or enter a rank from 20k through 9d. KaTrain uses its calibrated strategy from 15k through 4d. Other KaTrain ranks use Human SL. KataGo offers Standard and Reduced search. The standard network still handles analysis and teaching. [Human SL release](https://github.com/lightvector/KataGo/releases/tag/v1.15.0) · [Model license and notice](desktop/HUMAN-SL-LICENSE.txt)
 
 Keep using your existing launch command and runtime to retain desktop pairing and saved games. If you use another compatible KataGo executable, pass `--katago /path/to/katago`. Keep the runtime, certificate, and provider credentials private.
 
@@ -67,7 +50,7 @@ Open **Library** for **My Games**, or choose **All Games**, **Favorites**, or **
 
 Game details open Review. Use the move slider to scrub the active line and the variation tree to switch branches. **Notes** in the toolbar opens the source comments and lets you edit a personal note for the current move. Choose **Browse** for touchscreen navigation and **Guess** to hide the recorded continuation until you ask for a hint. Use **Review menu → Board synchronization** to choose physical or touchscreen play. Guided LEDs are green for Black and white for White. With occupancy-only sensing, confirm colors when prompted. New variations appear in the tree and can be saved or discarded.
 
-Open **Study → Explore Josekipedia** to navigate its public branches. The app clears the physical LEDs on entry and restores the 19×19 grid when the board reports a smaller sensor grid. In Guided mode, tap the board or **Continuations** to follow a move. The board and continuation list use Josekipedia’s response order and matching numbers. Colors and move labels identify Ideal, Good, Bad, Trick and Question moves. The physical LEDs use bright green for Ideal, softer blue for Good, red for Bad, amber for Trick, and white for Question. **Board lights** pages through the LEDs when more than twelve choices are available. Switch to Guess to hide continuations until you ask for a hint. Use **Previous** or **Return to start** to explore another branch. Recent positions, notes, variations and favorites stay on the board. [Josekipedia move categories](https://www.josekipedia.com/info/contributing.php)
+Open **Study → Explore Josekipedia** to navigate its public branches. The app clears the physical LEDs on entry and restores the 19×19 grid when the board reports a smaller sensor grid. In Guided mode, tap the board or **Continuations** to follow a move. The board and continuation list use Josekipedia’s response order and matching numbers. Colors and move labels identify Ideal, Good, Bad, Trick and Question moves. The physical LEDs use green for Ideal, blue for Good (★ marks the brighter first Ideal or fallback Good), red for Bad, amber for Trick, and white for Question. **Board lights** pages through the LEDs when more than twelve choices are available. Switch to Guess to hide continuations until you ask for a hint. Use **Previous** or **Return to start** to explore another branch. Recent positions, notes, variations and favorites stay on the board. [Josekipedia move categories](https://www.josekipedia.com/info/contributing.php)
 
 **Show AI review** appears when the current position has an evaluation. Ranked candidate markers match the list below the grid. With physical synchronization, the best candidate lights green and the alternatives light blue. Use **Review menu → Run analysis** to analyze a position or main line, or to open a hosted Kifubara review. **Play vs AI from here** starts from the selected position after physical synchronization. **Return to Review** keeps the continuation as a draft. IZIS owns that draft, and the companion supplies analysis. Failed replies offer **Retry** and **Connection help** at the same position. **Game menu → Discard AI play** returns to the exact starting position. Review asks whether to save draft variations when you leave. **Score position** opens a provisional count with dead-group marking and territory visualization. Local matches and local AI continuations offer **AI playing speed** for the next search. KataGo offers Human SL ranks when the local companion has the human model. [Read19 WebSocket contract](https://read19.com/en/guides/katago-wss-protocol) · [Kifubara remote engine](https://kifubara.app/katrain) · [Kifubara hosted import](https://kifubara.app/docs/import)
 

@@ -80,3 +80,23 @@ def test_teaching_capture_accepts_partial_removals_during_evaluation(system, tmp
     sync.refresh()
     assert sync.ready and app.game.current_node.depth == 5
     assert app.game.prisoner_count["W"] == 2
+
+
+@pytest.mark.parametrize("size", [9, 13, 19])
+@pytest.mark.parametrize("count", range(2, 10))
+def test_fixed_handicap_setup_roundtrip_and_undo(system, tmp_path, size, count):
+    app, _, sync, control = session(system, tmp_path)
+    app.board_link = sync.link = PhysicalBoard(size)
+    app.game = make_game(app)
+    app.play_mode = type("PlayMode", (), {"mode": None})()
+    app._do_new_game = lambda move_tree: setattr(app, "game", SmartGame(app, app.engine, move_tree=move_tree))
+    request(control, "acquire")
+    state = request(control, "new", size=size, rules="japanese", komi=.5, handicap=count, color="W")
+    assert len(state["stones"]) == count and not state["ready"]
+    assert state["next_player"] == "W" and state["depth"] == 0 and state["komi"] == .5
+    assert f"HA[{count}]" in state["record"]["sgf"] and "PL[W]" in state["record"]["sgf"]
+    app.game.play(Move((0, 0), "W"), analyze=False)
+    app.game.undo(1)
+    assert len(app.game.stones) == count
+    saved = request(control, "resume", saved_id=state["game_id"])
+    assert sorted(saved["stones"]) == sorted(state["stones"]) and saved["depth"] == 0

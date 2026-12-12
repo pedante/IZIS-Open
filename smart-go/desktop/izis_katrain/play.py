@@ -5,7 +5,6 @@ from collections import OrderedDict
 from copy import deepcopy
 import copy
 import math
-import random
 import re
 import time
 
@@ -17,6 +16,17 @@ def rank_number(rank):
     return 1 - number if rank.endswith("k") else number
 
 
+STYLES = {"simple": "ai:simple", "influence": "ai:p:influence", "territory": "ai:p:territory", "jigo": "ai:jigo"}
+
+
+def supported_styles(engine):
+    from katrain.core.ai import STRATEGY_REGISTRY
+    styles = [name for name, strategy in STYLES.items() if strategy in STRATEGY_REGISTRY]
+    if "-human-model" in (getattr(engine, "command", None) or []):
+        styles.extend(["human", "pro"])
+    return styles
+
+
 def game_options(value, engine):
     if not value:
         return None
@@ -25,7 +35,13 @@ def game_options(value, engine):
     if not isinstance(value, dict):
         raise ControlError("Invalid game options")
     program, strength, rank, threshold = (value.get(k) for k in ("program", "strength", "rank", "threshold"))
-    if program not in ("katago", "katrain") or strength not in ("full", "limited", "rank", "human"):
+    if strength in (*STYLES, "pro"):
+        if program != "katrain" or strength not in supported_styles(engine):
+            raise ControlError("Unavailable KaTrain strategy. Historical Pro requires the Human SL model.")
+        if strength == "pro" and (not isinstance(rank, str) or not re.fullmatch("[0-9]{4}", rank)
+                                  or int(rank) not in AI_OPTION_VALUES["pro_year"]):
+            raise ControlError("Select a supported professional year")
+    elif program not in ("katago", "katrain") or strength not in ("full", "limited", "rank", "human"):
         raise ControlError("Unsupported opponent options")
     if threshold is not None and (program != "katrain" or type(threshold) not in (float, int) or not 0 <= threshold <= 100):
         raise ControlError("Teaching requires KaTrain and a threshold from 0 to 100")
@@ -36,8 +52,13 @@ def game_options(value, engine):
         if strength == "rank" and (program != "katrain" or kyu not in dict(AI_OPTION_VALUES["kyu_rank"])):
             strength = "human"
         if strength == "human" and "-human-model" not in (getattr(engine, "command", None) or []):
-            raise ControlError("This rank needs the Human SL model. Start the updated local companion to install it, then retry.")
-    return dict(program=program, strength=strength, rank=rank, threshold=threshold)
+            raise ControlError("This rank needs the Human SL model. Start the updated local companion after installing Human SL from the desktop guide.")
+    options = dict(program=program, strength=strength, rank=rank, threshold=threshold)
+    if "teaching" in value:
+        if value["teaching"] not in ("interactive", "feedback", "review"):
+            raise ControlError("Invalid teaching behavior")
+        options["teaching"] = value["teaching"]
+    return options
 
 
 def analysis_options(value):
@@ -120,6 +141,8 @@ class TouchPlay:
                 return
             if result.get("rootInfo", {}).get("visits", 0) <= 0:
                 return apply_error(result)
+            if self.options and self.options["strength"] == "simple":
+                node.set_analysis(deepcopy(result))
             for candidate in result.get("moveInfos", []):
                 candidate.pop("ownership", None)
             winrate = result["rootInfo"].get("winrate")
@@ -127,6 +150,8 @@ class TouchPlay:
                 node.smartgo_winrate = winrate
                 summary = {
                     "engine": "KaTrain · KataGo",
+                    "moveInfos": [{k: d[k] for k in ("move", "prior", "order", "scoreLead", "winrate", "visits", "pv") if k in d}
+                                  for d in result.get("moveInfos", [])[:5]],
                     "rootInfo": result["rootInfo"],
                     "settings": {"maxVisits": visits, "komi": node.komi, "rules": str(node.ruleset),
                                  "reportAnalysisWinratesAs": "BLACK"},
@@ -153,7 +178,7 @@ class TouchPlay:
                 self.issue = "Analysis unavailable. Check the engine and retry."
                 self.job = None
 
-        overrides = {"humanSLProfile": profile} if profile else {}
+        overrides = {"humanSLProfile": profile, "ignorePreRootHistory": False} if profile else {}
         if max_time is not None:
             overrides["maxTime"] = max_time
         try:
@@ -191,12 +216,13 @@ class TouchPlay:
             if self.ai_blocked is node or node.move and node.move.is_pass and node.parent.move and node.parent.move.is_pass:
                 return
             strength = self.options["strength"]
-            profile = "rank_" + self.options["rank"] if strength == "human" else None
+            prefix = {"human": "rank_", "pro": "proyear_"}.get(strength)
+            profile = prefix + self.options["rank"] if prefix else None
             if self.opponent_budget is None or self.opponent_budget[0] is not node:
                 if self.job:
                     return
                 visits, max_time = OPPONENT_SPEEDS.get(self.opponent_speed,
-                    ({"human": 2, "limited": 16}.get(strength, 64), None))
+                    ({"human": 2, "pro": 2, "limited": 16}.get(strength, 64), None))
                 self.opponent_budget = node, visits, max_time
             _, visits, max_time = self.opponent_budget
             result = self.result(node, visits, profile, max_time)
@@ -227,10 +253,21 @@ class TouchPlay:
             policy = result.get("humanPolicy")
             if not policy or len(policy) != size * size + 1:
                 raise ValueError("Human policy unavailable")
-            indices = [i for i, p in enumerate(policy) if math.isfinite(p) and p > 0]
-            index = random.choices(indices, weights=[policy[i] for i in indices])[0]
+            # HumanStyleStrategy waits on a second engine query. Sample the already completed profile instead.
+            from katrain.core.utils import weighted_selection_without_replacement
+            choices = [(i, p) for i, p in enumerate(policy) if math.isfinite(p) and p > 0]
+            index = weighted_selection_without_replacement(choices, 1)[0][0]
             move = Move(None if index == size * size else (index % size, size - 1 - index // size), player=node.next_player)
             game.play(move, analyze=False, expected_node=node)
+        elif self.options["strength"] in STYLES:
+            style = self.options["strength"]
+            strategy = STYLES[style]
+            if style != "simple" or not node.analysis_complete:
+                node.set_analysis(deepcopy(result))
+            if not node.analysis_complete or (style == "simple" and
+                    not any("ownership" in c for c in node.candidate_moves)):
+                raise ValueError("Incomplete analysis for selected strategy")
+            generate_ai_move(game, strategy, self.app.config(f"ai/{strategy}"))
         elif self.options["strength"] == "rank":
             policy = result.get("policy")
             if not policy or len(policy) != size * size + 1 or not isinstance(result.get("moveInfos"), list):
@@ -290,7 +327,13 @@ class TouchPlay:
         self.request(node, self.teaching_visits)
         if self.result(node, self.teaching_visits) is not None:
             self.request(candidate, self.teaching_visits)
+        feedback = self.options.get("teaching") == "feedback"
         if any(self.key(n, self.teaching_visits) in self.failed for n in (node, candidate)):
+            if feedback and self.matches(candidate, stable=False):
+                if self.matches(candidate):
+                    self.commit(node, candidate)
+                    self.message = "No evaluation available for that move."
+                return
             self.attempt = None
             if self.original is None:
                 self.original = candidate
@@ -307,14 +350,28 @@ class TouchPlay:
             candidate.analysis["root"] = result["rootInfo"]
             loss = candidate.points_lost
         decision = teaching_decision(loss, self.options["threshold"], self.original_loss)
+        explanation = ""
+        if decision == "flag":
+            explanation = f"{candidate.move.gtp()} lost about {loss:.1f} points."
+            before, after = parent_result["rootInfo"].get("winrate"), result["rootInfo"].get("winrate")
+            if all(isinstance(v, (int, float)) for v in (before, after)):
+                explanation += f" Win chance {(after-before) * (100 if candidate.player == 'B' else -100):+.1f} pp."
+            moves = sorted(parent_result.get("moveInfos", []), key=lambda m: m.get("order", 999))
+            if moves:
+                variation = moves[0].get("pv") or [moves[0]["move"]]
+                explanation += " Suggested: " + " → ".join(variation[:4])
+        if feedback:
+            decision = "keep"
         if decision == "keep" and self.matches(candidate, stable=False) and not self.matches(candidate):
             return  # Capture removals can still be settling.
         self.attempt = None
         if decision == "keep" and self.matches(candidate):
             self.commit(node, candidate)
+            if explanation:
+                self.message = explanation
         elif decision == "flag":
             self.original, self.original_loss = candidate, loss
-            self.message = f"{candidate.move.gtp()} lost about {loss:.1f} points. Try another move."
+            self.message = explanation + " Try another move."
         elif decision == "retry":
             self.message = f"{candidate.move.gtp()} did not improve on {self.original.move.gtp()}. Try another move."
         elif decision == "unavailable":
@@ -331,5 +388,9 @@ class TouchPlay:
         result = self.result(candidate, self.teaching_visits)
         if played is not None and result is not None:
             self.publish_analysis(played, result)
+            if candidate.get_list_property("IZISAI", []):
+                played.set_property("IZISAI", candidate.get_list_property("IZISAI", []))
+            if played.points_lost is not None:
+                played.smartgo_loss = played.points_lost
         self.attempt = self.original = self.original_loss = None
         self.message = self.issue = ""

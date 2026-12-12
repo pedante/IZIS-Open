@@ -216,3 +216,31 @@ def test_study_analysis_isolated_and_cancellable(system, tmp_path):
     request(control, "study_analyze", job=job, query=pos)
     assert request(control, "study_cancel", job=job) == {"cancelled": True}
     assert cancelled == [jobs["query"]["id"]]
+    for region in ([0, 3, 0, 3], [3, 7, 0, 6], [8, 10, 8, 10]):
+        job = str(uuid.uuid4())
+        request(control, "study_analyze", job=job, query=pos | {"region": region})
+        query = jobs["query"]
+        assert query["moves"] == pos["moves"] and query["initialStones"] == []
+        assert [r["player"] for r in query["avoidMoves"]] == ["B", "W"]
+        for rule in query["avoidMoves"]:
+            assert rule["untilDepth"] == 1
+            assert len(rule["moves"]) == 361 - (region[1]-region[0]+1)*(region[3]-region[2]+1)
+        request(control, "study_cancel", job=job)
+    with pytest.raises(ControlError, match="region"):
+        request(control, "study_analyze", job=str(uuid.uuid4()), query=pos | {"region": [-1, 4, 2, 8]})
+
+
+def test_readiness_waits_for_one_engine_response_without_acquiring_game(system, tmp_path):
+    app, link, sync, control = session(system, tmp_path)
+    sent = []
+    app.engine = SimpleNamespace(config={}, command=[], check_alive=lambda: True, base_priority=0,
+                                 query_generation=0, send_query=lambda *args: sent.append(args))
+    for _ in range(2):
+        assert request(control, "study_capabilities")["starting"]
+    assert len(sent) == 1
+    sent[0][1]({"rootInfo": {"visits": 2}})
+    assert request(control, "study_capabilities")["local"]
+    assert control.owner is None
+    app.engine.check_alive = lambda: False
+    with pytest.raises(ControlError, match="failed to start"):
+        request(control, "study_capabilities")

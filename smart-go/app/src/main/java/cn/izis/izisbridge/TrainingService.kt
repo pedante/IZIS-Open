@@ -56,6 +56,7 @@ class TrainingService : Service() {
         val job = UUID.randomUUID().toString()
         studyIO.execute {
             val result = runCatching {
+                check(!cancelled.get())
                 client.request(envelope("study_analyze").put("job", job).put("query", query))
                 val deadline = SystemClock.elapsedRealtime() + 65_000
                 var response: JSONObject? = null
@@ -171,10 +172,11 @@ class TrainingService : Service() {
 
     fun latestUnfinished(): JSONObject? {
         val current = getSharedPreferences("ui", MODE_PRIVATE).getString("currentGame", null)
-        val games = store.all().filter { it.isNull("result") }
-        return games.firstOrNull { it.optString("id") == current } ?: games.firstOrNull {
-            it.optString("profile") != "desktop" || it.has("smartgo") || (it.optJSONArray("path")?.length() ?: 0) > 0
+        val games = store.all().filter {
+            it.isNull("result") && ((it.optJSONArray("moves") ?: it.optJSONArray("path"))?.length() ?: 0) > 0 ||
+                it.isNull("result") && it.optInt("handicap") > 1
         }
+        return games.firstOrNull { it.optString("id") == current } ?: games.firstOrNull()
     }
 
     private fun rememberGame(id: String?) {
@@ -185,7 +187,7 @@ class TrainingService : Service() {
 
     fun resumeSaved(record: JSONObject, reviewing: Boolean = false, completed: (Boolean) -> Unit = {}) {
         val id = record.getString("id")
-        if (!reviewing && gameInProgress && id == (if (remoteGame) game?.id else desktop?.optString("game_id"))) {
+        if (!reviewing && gameInProgress && (remoteGame || desktopConnected) && id == (if (remoteGame) game?.id else desktop?.optString("game_id"))) {
             completed(true)
             return
         }
@@ -199,7 +201,10 @@ class TrainingService : Service() {
                     val index = listOf(64, 160, 400).indexOf(options.optInt("visits"))
                     if (index >= 0) setAnalysisOptions(index, options.optBoolean("after_each", afterEach))
                 }
-                if (!reviewing) rememberGame(id)
+                if (!reviewing) {
+                    rememberGame(id)
+                    if (remoteGame) saveGame()
+                }
             }
             completed(ok)
         }
@@ -281,6 +286,7 @@ class TrainingService : Service() {
     private var releasing = false
     private var wantProvider = false
     private var boardAttempted = false
+    internal var recoverComputer: (() -> Unit)? = null
     private var reconnectAt = 0L
     private var stopping = false
     fun visibility(visible: Boolean) {
@@ -510,7 +516,7 @@ class TrainingService : Service() {
             }
         } else { store.delete(record); completed(true) }
     }
-    private fun envelope(op: String): JSONObject = JSONObject().put("op", op).put("id", UUID.randomUUID().toString()).put("client", clientId)
+    internal fun envelope(op: String): JSONObject = JSONObject().put("op", op).put("id", UUID.randomUUID().toString()).put("client", clientId)
     fun desktopCommand(op: String, extra: JSONObject = JSONObject(), completed: ((Boolean) -> Unit)? = null) {
         if (releasing || !foreground) { completed?.invoke(false); return }
         if (op !in listOf("status", "acquire", "library", "delete_game") && (!desktopConnected || desktop?.has("controller_epoch") != true)) {
@@ -536,7 +542,7 @@ class TrainingService : Service() {
                             check(result.optBoolean("deleted"))
                         } else if (op == "library") {
                             val games = result.getJSONArray("games")
-                            for (i in 0 until games.length()) store.save(games.getJSONObject(i), "desktop")
+                            for (i in 0 until games.length()) store.save(games.getJSONObject(i), "desktop", imported = true)
                         } else {
                             if (result.optInt("protocol") != 1) throw UnsupportedOperationException()
                             val record = result.getJSONObject("record")
@@ -648,6 +654,11 @@ class TrainingService : Service() {
                         else -> message.take(200)
                     }
                     desktopStatus.message = notice; changed?.invoke(); completed?.invoke(false)
+                    if (wantProvider && !starting && !resumePending && gameInProgress && recoverComputer != null &&
+                        (e is java.io.IOException || desktopStatus.state == ConnectionState.AUTH_ERROR)) {
+                        wantProvider = false
+                        recoverComputer?.invoke()
+                    }
                 }
             }
         }
@@ -829,6 +840,24 @@ class TrainingService : Service() {
             check(!options.has("rules") || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v05") == true) {
                 "Update the local desktop companion to Smart Go 0.5"
             }
+            val style = options.optString("strength")
+            val capabilities = desktop?.optJSONObject("capabilities")
+            if (style in opponentStyles && style.isNotBlank()) {
+                check(style !in listOf("human", "pro") || capabilities?.optBoolean("human_model") == true) {
+                    "Install the optional Human SL model using the desktop guide and restart the companion."
+                }
+                val styles = capabilities?.optJSONArray("styles")
+                check(style == "human" || styles != null && (0 until styles.length()).any { styles.optString(it) == style }) {
+                    "Update the desktop companion to use ${opponentStyles[style]}."
+                }
+            }
+            check(options.optString("teaching") !in listOf("feedback", "review") ||
+                desktop?.optJSONObject("capabilities")?.optBoolean("teaching_modes") == true) {
+                "Update the desktop companion before using this teaching mode."
+            }
+            check(options.optInt("handicap") == 0 || desktop?.optJSONObject("capabilities")?.optBoolean("fixed_handicap") == true) {
+                "Update the desktop companion before playing handicap games."
+            }
             newGamePending = true
             val generation = desktopGeneration
             val until = SystemClock.elapsedRealtime() + 15000
@@ -840,6 +869,7 @@ class TrainingService : Service() {
                     if (desktopBusy) { handler.postDelayed(this, 100); return }
                     val legacyFast = options.length() == 0 && getSharedPreferences("ui", MODE_PRIVATE).getBoolean("fastTesting", false)
                     desktopCommand("new", JSONObject().put("size", size).put("color", color)
+                        .put("handicap", options.optInt("handicap"))
                         .put("mode", if (teaching) "teaching" else "normal").put("difficulty", difficulty)
                         .put("smartgo", options).put("analysis_options", analysisOptions(analysisDepth))
                         .put("engine_profile", if (legacyFast) "fast" else "full").apply {

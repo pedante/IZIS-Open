@@ -3,7 +3,8 @@
 Unofficial community project for the IZIS electronic Go board. The board documented here is the UniWin M339 with a Rockchip RK3399, Android 7.1 (API 25), and 4 GB RAM.
 
 - [Hardware developer guide](hardware/README.md) covers the internal UART, the installed Android Binder service, sensor snapshots, LEDs and clock buttons. It includes a read-only UART example and links to the working Smart Go service client.
-- [Smart Go 0.6.0](smart-go/README.md) covers the Android app, Library, Josekipedia Study, and local KaTrain/KataGo.
+- [Smart Go](smart-go/README.md) covers the Android app, Library, Josekipedia Study, and local KaTrain/KataGo.
+- [Local KataGo quick start](smart-go/desktop/QUICKSTART.md)
 - [Browser simulator and TCP/WebSocket bridge](hardware/README.md#simulator-and-bridge) let you exercise protocol commands without a board.
 
 ## Credits

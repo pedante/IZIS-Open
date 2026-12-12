@@ -8,7 +8,7 @@ from test_physical_proposal import proposal
 from test_sync import system
 
 
-@pytest.mark.parametrize("keep", [False, True])
+@pytest.mark.parametrize("keep", [False, True, "feedback", "review"])
 def test_teaching_attempt_is_provisional_and_requires_physical_confirmation(system, tmp_path, keep):
     app, _, sync, session_ = session(system, tmp_path)
     link = PhysicalBoard(19)
@@ -16,6 +16,8 @@ def test_teaching_attempt_is_provisional_and_requires_physical_confirmation(syst
     app.engine.query_generation = 1
     play = session_.play
     play.reset(dict(program="katrain", strength="full", rank="", threshold=3.0))
+    if isinstance(keep, str):
+        play.options["teaching"] = keep
     sent = []
     app.engine.request_analysis = lambda node, callback, **kwargs: sent.append((node, callback))
     app.__class__ = type("InlineCallbacks", (app.__class__,), {
@@ -33,6 +35,9 @@ def test_teaching_attempt_is_provisional_and_requires_physical_confirmation(syst
     link.observe(first["physical"], "test", 1)
     link.changed -= 1
     staged = session_.execute(first)
+    if keep == "review":
+        assert staged["depth"] == 1 and not staged["teaching_evaluating"]
+        return
     assert staged["depth"] == 0 and staged["teaching_evaluating"]
     assert session_.execute(first) == staged
     parent = app.game.current_node
@@ -46,6 +51,10 @@ def test_teaching_attempt_is_provisional_and_requires_physical_confirmation(syst
     respond(0)
     play.tick(False)
     flagged = request(session_, "status")
+    if keep == "feedback":
+        assert flagged["depth"] == 1 and "5.0 points" in flagged["teaching_message"]
+        assert not flagged["teaching_keep_ready"]
+        return
     assert flagged["depth"] == 0 and flagged["teaching_keep_ready"]
     assert "D4" in flagged["teaching_message"] and "Try another move." in flagged["teaching_message"]
     assert not parent.children
@@ -103,6 +112,23 @@ def test_playing_speed_applies_to_owned_match_without_changing_strength_or_teach
         request(control, "opponent_speed", client="other", controller_epoch=control.epoch, preset="DEEP")
     speed = request(control, "opponent_speed", controller_epoch=control.epoch, preset="VERY_FAST")
     assert speed["opponent_speed"] == "VERY_FAST"
+    assert control.capture()["opponent_speed"] == "VERY_FAST"
     assert speed["analysis_visits"] == play.visits == 160
     assert play.options["rank"] == "3d" and play.options["threshold"] == 3.0
     assert app.game.current_node is origin
+
+
+def test_style_capabilities_and_optional_model(system):
+    from izis_katrain.play import supported_styles
+    engine = system[0].game.engines["B"]
+    for style in ("simple", "territory", "influence", "jigo"):
+        assert style in supported_styles(engine)
+        opts = dict(program="katrain", strength=style, rank="", threshold=None)
+        assert game_options(opts, engine) == opts
+    pro = opts | {"strength": "pro", "rank": "1950"}
+    with pytest.raises(ControlError, match="Human SL"):
+        game_options(pro, engine)
+    engine.command = ["katago", "-human-model", "optional"]
+    assert game_options(pro, engine) == pro
+    with pytest.raises(ControlError, match="year"):
+        game_options(pro | {"rank": "1799"}, engine)

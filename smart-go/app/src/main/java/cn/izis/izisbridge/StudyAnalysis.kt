@@ -142,7 +142,7 @@ private fun readKaTrain(game: StudyGame, node: StudyNode): JSONObject {
         .put("ownership", float16(0, game.size * game.size)).put("policy", float16(1, game.size * game.size + 1))
 }
 
-internal class StudyAnalysis(private val handler: Handler, private val service: TrainingService) {
+internal class StudyAnalysis(private val handler: Handler, private val service: TrainingService, private val activity: MainActivity) {
     private var generation = 0
     private var remote: Read19Connection? = null
     private var provider: StudyEngine? = null
@@ -184,7 +184,16 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
             })
         }
         if (engine == StudyEngine.LOCAL) {
-            desktopCancellation = service.reviewQuery(request, ::finish)
+            fun send() {
+                if (version != generation) return
+                desktopCancellation = service.reviewQuery(request) { result ->
+                    if (version != generation) return@reviewQuery
+                    if (result.exceptionOrNull() is java.io.IOException)
+                        activity.withComputer(service, cancelled = { finish(result) }) { send() }
+                    else finish(result)
+                }
+            }
+            send()
             return
         }
         val credential = runCatching { service.credentials.get(engine.credential) }.getOrNull()

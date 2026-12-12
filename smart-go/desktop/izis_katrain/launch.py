@@ -73,7 +73,7 @@ def configure(runtime, katago, size, visits, backend="local", remote_url=None, h
     return runtime
 
 
-def create_app(host, port, size, runtime, human_only=False, control_port=0):
+def create_app(host, port, size, runtime, human_only=False, control_port=0, listener=None):
     import katrain.__main__ as main
     from .remote import make_engine
     if control_port:
@@ -165,7 +165,8 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
             if control_port:
                 from .control import ControlServer, DesktopSession
                 self.touch = DesktopSession(self, runtime)
-                self.control_server = ControlServer(self, runtime / "pairing", port=control_port)
+                self.control_server = listener or ControlServer(self, runtime / "pairing", port=control_port)
+                self.control_server.app = self
                 pairing_button = Button(text="Android pairing", size_hint=(1, None), height=40)
                 def pairing(*_):
                     import socket
@@ -284,6 +285,27 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0):
     return IzisApp()
 
 
+def wait_for_board(runtime, port, show_pairing):
+    import threading
+    from .control import ControlServer, ControlError
+    start = threading.Event()
+
+    def waiting(message, request, future, deadline):
+        if request.get("op") in ("study_capabilities", "acquire", "status"):
+            start.set()
+        if request.get("op") == "study_capabilities":
+            future.set_result({"local": True, "starting": True})
+        else:
+            future.set_exception(ControlError("KataGo starting. Retry when ready."))
+
+    listener = ControlServer(waiting, runtime / "pairing", port=port)
+    print(f"Smart Go listening on {port}. Waiting for paired IZIS.", flush=True)
+    if show_pairing and sys.stdout.isatty():
+        print("SHA-256:", listener.pairing["fingerprint"], "\nPairing key:", listener.pairing["token"])
+    start.wait()
+    return listener
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
@@ -298,6 +320,8 @@ def main():
     parser.add_argument("--human-only", action="store_true")
     parser.add_argument("--control-port", type=int, default=0,
                         help="Enable paired TLS Android controls (e.g. 8767); disabled by default")
+    parser.add_argument("--on-demand", action="store_true")
+    parser.add_argument("--pair", action="store_true", help="Display pairing in a private terminal and exit")
     args = parser.parse_args()
     if args.visits < 2:
         parser.error("Use visits >= 2")
@@ -323,9 +347,23 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
     profile = args.runtime or str(ROOT / "runtime" / ("session" if args.engine == "local" else "read19"))
+    if args.pair:
+        from .control import prepare_pairing
+        if not sys.stdout.isatty():
+            parser.error("Use a private terminal")
+        pairing = prepare_pairing(Path(profile) / "pairing")
+        print("SHA-256:", pairing["fingerprint"], "\nPairing key:", pairing["token"])
+        return
     try:
         human_model = args.human_model
-        if args.engine == "local" and human_model is None:
+        if args.on_demand:
+            if not args.control_port or args.engine != "local":
+                parser.error("On-demand startup requires local control")
+            from .human_model import NAME, SHA256, digest
+            cached = ROOT / "runtime/katago" / NAME
+            if not human_model and cached.is_file() and digest(cached) == SHA256:
+                human_model = cached
+        elif args.engine == "local" and human_model is None:
             human_model = optional_human_model(ROOT / "runtime" / "katago")
         runtime = configure(profile, args.katago, args.size, args.visits,
                             backend="local" if args.engine == "local" else "remote", remote_url=url, human_model=human_model)
@@ -337,7 +375,8 @@ def main():
     if args.setup_read19:
         print("Read19 profile saved privately. No cloud connection was made.")
         return
-    app = create_app(args.host, args.port, args.size, runtime, args.human_only, args.control_port)
+    listener = wait_for_board(runtime, args.control_port, True) if args.on_demand else None
+    app = create_app(args.host, args.port, args.size, runtime, args.human_only, args.control_port, listener)
     app.run()
 
 

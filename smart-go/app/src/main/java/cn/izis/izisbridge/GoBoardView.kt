@@ -8,7 +8,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-internal data class BoardDot(val point: Int, val color: Int, val rank: Int? = null, val hollow: Boolean = false, val label: String? = null)
+internal data class BoardDot(val point: Int, val color: Int, val rank: Int? = null, val hollow: Boolean = false, val label: String? = null, val highlighted: Boolean = false)
 
 private const val BOARD_COLUMNS = "ABCDEFGHJKLMNOPQRSTUVWXYZ"
 
@@ -25,6 +25,10 @@ class GoBoardView(context: Context) : View(context) {
     var physical: IntArray? = null
     var pendingMove: PhysicalMove? = null
     var analysisMarks: List<AnalysisMark> = emptyList()
+    internal var region: List<Int>? = null
+        set(value) { field = value; invalidate() }
+    internal var reference: Int? = null
+        set(value) { field = value; invalidate() }
     internal var dots: List<BoardDot> = emptyList()
     internal var sgfMarks: List<SgfMark> = emptyList()
     var territory = IntArray(0)
@@ -177,6 +181,7 @@ class GoBoardView(context: Context) : View(context) {
                 paint.color = dot.color
                 canvas.drawCircle(x, y, r, paint)
                 ring(canvas, x, y, r, Color.WHITE, 1f)
+                if (dot.highlighted) ring(canvas, x, y, r + 2f, Color.BLACK, 2f)
                 (dot.label ?: dot.rank?.toString())?.let {
                     paint.color = Color.WHITE
                     paint.textSize = min(step * .53f, 21f)
@@ -186,7 +191,20 @@ class GoBoardView(context: Context) : View(context) {
                 }
             }
         }
+        region?.let { (left, right, bottom, top) ->
+            val start = top * size + left
+            val end = bottom * size + right
+            val margin = step * .45f
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3f
+            paint.color = 0xff075b89.toInt()
+            canvas.drawRect(x(start) - margin, y(start) - margin, x(end) + margin, y(end) + margin, paint)
+        }
         drawSgfMarks(canvas)
+        reference?.let {
+            ring(canvas, x(it), y(it), step * .56f, Color.BLACK, 6f)
+            ring(canvas, x(it), y(it), step * .56f, Color.YELLOW, 3f)
+        }
         canvas.restore()
     }
 
