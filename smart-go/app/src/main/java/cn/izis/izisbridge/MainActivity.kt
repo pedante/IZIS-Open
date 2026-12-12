@@ -822,6 +822,8 @@ class MainActivity : AppCompatActivity() {
         var rank = uiPrefs.getString("v05.rank", "7k") ?: "7k"
         var ranked = uiPrefs.getBoolean("v05.ranked", true)
         var teaching = uiPrefs.getBoolean("v05.teaching", false)
+        val teachingModes = linkedMapOf("interactive" to "Interactive", "feedback" to "Feedback only", "review" to "Review afterward")
+        var behavior = uiPrefs.getString("teachingBehavior", "interactive") ?: "interactive"
         var threshold = uiPrefs.getString("v04.threshold", "3.0")?.toDoubleOrNull() ?: 3.0
         var depth = s.depth
         val root = column().apply { setBackgroundColor(palette.background) }
@@ -925,7 +927,13 @@ class MainActivity : AppCompatActivity() {
                     background = shape(palette.surface, palette.border); minHeight = dp(48); isChecked = teaching
                     setOnCheckedChangeListener { _, checked -> teaching = checked; draw() }
                 }, LinearLayout.LayoutParams(-1, dp(48)))
-                if (teaching) button("Mistake threshold     ${formatPoints(threshold)} points ›", fields) {
+                if (teaching) button("Teaching · ${teachingModes[behavior]}", fields) {
+                    AlertDialog.Builder(this).setTitle("Teaching behavior")
+                        .setItems(teachingModes.values.toTypedArray()) { _, i ->
+                            behavior = teachingModes.keys.elementAt(i); draw()
+                        }.show()
+                }
+                if (teaching && behavior != "review") button("Mistake threshold     ${formatPoints(threshold)} points ›", fields) {
                     numberEditor("Mistake threshold in points", threshold, 0.0, 100.0) { threshold = it; draw() }
                 }
             }
@@ -982,6 +990,7 @@ class MainActivity : AppCompatActivity() {
             val options = JSONObject().put("program", if (kaTrain) "katrain" else "katago")
                 .put("strength", if (useRank) "rank" else strength).put("rank", if (useRank) rank else "")
                 .put("threshold", if (useTeaching) threshold else JSONObject.NULL)
+                .put("teaching", if (useTeaching) behavior else null)
                 .put("handicap", handicap)
                 .put("rules", rules.sgf.lowercase(java.util.Locale.ROOT)).put("komi", komi)
             start.isEnabled = false; dialog.setCancelable(false)
@@ -999,6 +1008,7 @@ class MainActivity : AppCompatActivity() {
                         if (ok) {
                             uiPrefs.edit().putString("v08.strength", strength).putString("v05.engine", engine).putString("v05.rank", rank)
                                 .putBoolean("v05.ranked", ranked).putBoolean("v05.teaching", teaching)
+                                .putString("teachingBehavior", behavior)
                                 .putString("v04.threshold", threshold.toString()).putString("v05.rules", rules.sgf)
                                 .putString("v05.komi", (if (handicap > 0) rules.defaultKomi else komi).toString()).apply()
                             dialog.dismiss(); go("Match")
@@ -1465,7 +1475,7 @@ class MainActivity : AppCompatActivity() {
                 physical == null -> "Waiting for the board"
                 !pendingCorrection.isNullOrBlank() -> pendingCorrection
                 captureCount > 0 -> "Remove $captureCount captured " + if (captureCount == 1) "stone" else "stones"
-                evaluating -> "KaTrain is evaluating your move. Leave the stone in place."
+                evaluating -> "Move detected. KaTrain is evaluating it. Leave the stone in place."
                 s.notice.isNotBlank() -> listOfNotNull(s.notice,
                     s.position.guidance(screen.size, move = pending).lineSequence().firstOrNull()?.takeIf(String::isNotBlank))
                     .distinct().joinToString("\n")
@@ -1528,6 +1538,15 @@ class MainActivity : AppCompatActivity() {
                     val color = if (loss < 1) 0x36725c else if (loss < 3) 0x765b31 else 0x905449
                     dot(point, color, (index + 1).takeIf { index < 4 }, !move.independent || move.visits < 2)
                 }
+            page == "Match" && !s.remoteGame -> s.desktop?.optJSONArray("quality")?.let { values ->
+                (0 until values.length()).mapNotNull { i ->
+                    val mark = values.getJSONArray(i)
+                    val point = mark.getInt(1) * screen.size + mark.getInt(0)
+                    val loss = mark.getDouble(2)
+                    if (screen.stones.getOrNull(point) !in 1..2) null else
+                        dot(point, if (loss >= 6) 0xca3440 else if (loss >= 3) 0xe87519 else 0xd4a92d, null, true)
+                }
+            }.orEmpty()
             else -> emptyList()
         }
         board.analysisMarks = ownership.orEmpty()

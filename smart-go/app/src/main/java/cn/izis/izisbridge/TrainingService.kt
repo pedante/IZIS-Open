@@ -840,6 +840,10 @@ class TrainingService : Service() {
             check(!options.has("rules") || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v05") == true) {
                 "Update the local desktop companion to Smart Go 0.5"
             }
+            check(options.optString("teaching") !in listOf("feedback", "review") ||
+                desktop?.optJSONObject("capabilities")?.optBoolean("teaching_modes") == true) {
+                "Update the desktop companion before using this teaching mode."
+            }
             check(options.optInt("handicap") == 0 || desktop?.optJSONObject("capabilities")?.optBoolean("fixed_handicap") == true) {
                 "Update the desktop companion before playing handicap games."
             }

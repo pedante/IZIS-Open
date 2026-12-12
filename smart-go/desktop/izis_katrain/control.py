@@ -147,6 +147,15 @@ class DesktopSession:
             self.revision += 1
         return json.loads((self.directory / f"{self.game_id}.json").read_text())
 
+    def quality(self, node):
+        if not self.play.options or self.play.options.get("teaching") == "review":
+            return []
+        marks = {}
+        for step in node.nodes_from_root:
+            if step.move and step.move.coords:
+                marks[step.move.coords] = getattr(step, "smartgo_loss", 0)
+        return [[x, y, loss] for (x, y), loss in marks.items() if loss >= .5]
+
     def state(self):
         record = self.capture()
         self.app.izis.refresh()
@@ -167,6 +176,7 @@ class DesktopSession:
             analysis_visits=self.play.visits, opponent_speed=self.play.opponent_speed,
             position_analysis=self.play.result(node) if self.play.options or self.play.manual is node else None,
             winrate_history=self.winrate_history(node),
+            quality=self.quality(node),
             teaching_message=self.play.message or ("Evaluating your move…" if self.play.attempt else ""),
             teaching_evaluating=self.play.attempt is not None,
             teaching_attempt=self.play.attempt.move.gtp() if self.play.attempt else None,
@@ -188,7 +198,7 @@ class DesktopSession:
                 and time.monotonic() - self.app.board_link.changed >= 0.6
                 and time.monotonic() - self.app.board_link.received <= 30),
             controller="touchscreen" if self.leased else "desktop", review=self.review,
-            capabilities={"fixed_handicap": True, "smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
+            capabilities={"teaching_modes": True, "fixed_handicap": True, "smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
                           "difficulty": ["ai:default", "ai:rank"], "thresholds": True},
             thresholds=self.app.config("trainer/eval_thresholds"),
         )
@@ -505,7 +515,7 @@ class DesktopSession:
                         raise IllegalMoveException("Restore unrelated removed stones")
                 finally:
                     game._calculate_groups()
-            if self.play.options and self.play.options["threshold"] is not None:
+            if self.play.options and self.play.options["threshold"] is not None and self.play.options.get("teaching") != "review":
                 if not self.play.propose(node, move, captures):
                     return rejected("Remove the flagged stone and try another move, or choose Keep my move")
                 return dict(self.state(), proposal={"id": request["id"], "accepted": False, "reason": ""})

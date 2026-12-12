@@ -37,7 +37,12 @@ def game_options(value, engine):
             strength = "human"
         if strength == "human" and "-human-model" not in (getattr(engine, "command", None) or []):
             raise ControlError("This rank needs the Human SL model. Start the updated local companion to install it, then retry.")
-    return dict(program=program, strength=strength, rank=rank, threshold=threshold)
+    options = dict(program=program, strength=strength, rank=rank, threshold=threshold)
+    if "teaching" in value:
+        if value["teaching"] not in ("interactive", "feedback", "review"):
+            raise ControlError("Invalid teaching behavior")
+        options["teaching"] = value["teaching"]
+    return options
 
 
 def analysis_options(value):
@@ -292,7 +297,13 @@ class TouchPlay:
         self.request(node, self.teaching_visits)
         if self.result(node, self.teaching_visits) is not None:
             self.request(candidate, self.teaching_visits)
+        feedback = self.options.get("teaching") == "feedback"
         if any(self.key(n, self.teaching_visits) in self.failed for n in (node, candidate)):
+            if feedback and self.matches(candidate, stable=False):
+                if self.matches(candidate):
+                    self.commit(node, candidate)
+                    self.message = "No evaluation available for that move."
+                return
             self.attempt = None
             if self.original is None:
                 self.original = candidate
@@ -309,14 +320,28 @@ class TouchPlay:
             candidate.analysis["root"] = result["rootInfo"]
             loss = candidate.points_lost
         decision = teaching_decision(loss, self.options["threshold"], self.original_loss)
+        explanation = ""
+        if decision == "flag":
+            explanation = f"{candidate.move.gtp()} lost about {loss:.1f} points."
+            before, after = parent_result["rootInfo"].get("winrate"), result["rootInfo"].get("winrate")
+            if all(isinstance(v, (int, float)) for v in (before, after)):
+                explanation += f" Win chance {(after-before) * (100 if candidate.player == 'B' else -100):+.1f} pp."
+            moves = sorted(parent_result.get("moveInfos", []), key=lambda m: m.get("order", 999))
+            if moves:
+                variation = moves[0].get("pv") or [moves[0]["move"]]
+                explanation += " Suggested: " + " → ".join(variation[:4])
+        if feedback:
+            decision = "keep"
         if decision == "keep" and self.matches(candidate, stable=False) and not self.matches(candidate):
             return  # Capture removals can still be settling.
         self.attempt = None
         if decision == "keep" and self.matches(candidate):
             self.commit(node, candidate)
+            if explanation:
+                self.message = explanation
         elif decision == "flag":
             self.original, self.original_loss = candidate, loss
-            self.message = f"{candidate.move.gtp()} lost about {loss:.1f} points. Try another move."
+            self.message = explanation + " Try another move."
         elif decision == "retry":
             self.message = f"{candidate.move.gtp()} did not improve on {self.original.move.gtp()}. Try another move."
         elif decision == "unavailable":
@@ -333,5 +358,9 @@ class TouchPlay:
         result = self.result(candidate, self.teaching_visits)
         if played is not None and result is not None:
             self.publish_analysis(played, result)
+            if candidate.get_list_property("IZISAI", []):
+                played.set_property("IZISAI", candidate.get_list_property("IZISAI", []))
+            if played.points_lost is not None:
+                played.smartgo_loss = played.points_lost
         self.attempt = self.original = self.original_loss = None
         self.message = self.issue = ""
