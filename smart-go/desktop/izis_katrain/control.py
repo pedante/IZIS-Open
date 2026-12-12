@@ -167,6 +167,7 @@ class DesktopSession:
             self.test_status = "Timed out; retry explicitly"
         self.play.expire_job()
         prisoners = getattr(self.app.game, "prisoner_count", {})
+        from .play import supported_styles
         state.update(
             game_rules=str(node.ruleset), komi=node.komi, two_passes=passed_twice(node),
             captures_black=prisoners.get("W", 0), captures_white=prisoners.get("B", 0),
@@ -191,14 +192,15 @@ class DesktopSession:
             current_analysis_complete=node.analysis_complete,
             last_analysis=self.last_analysis, result=self.app.game.end_result,
             test_analysis=self.test_status,
-            policy=node.policy, candidate_details=node.candidate_moves[:10],
+            policy=node.policy, candidate_details=[{k: v for k, v in move.items() if k != "ownership"}
+                                                  for move in node.candidate_moves[:10]],
             physical=[[x, y, c] for (x, y), c in (self.app.izis.observed or {}).items()],
             physical_available=self.app.izis.observed is not None,
             observation_stable=(hasattr(self.app.board_link, "changed") and self.app.board_link.active
                 and time.monotonic() - self.app.board_link.changed >= 0.6
                 and time.monotonic() - self.app.board_link.received <= 30),
             controller="touchscreen" if self.leased else "desktop", review=self.review,
-            capabilities={"teaching_modes": True, "fixed_handicap": True, "smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
+            capabilities={"styles": supported_styles(engine), "teaching_modes": True, "fixed_handicap": True, "smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
                           "difficulty": ["ai:default", "ai:rank"], "thresholds": True},
             thresholds=self.app.config("trainer/eval_thresholds"),
         )

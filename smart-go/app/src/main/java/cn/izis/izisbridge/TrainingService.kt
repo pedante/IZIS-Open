@@ -840,6 +840,17 @@ class TrainingService : Service() {
             check(!options.has("rules") || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v05") == true) {
                 "Update the local desktop companion to Smart Go 0.5"
             }
+            val style = options.optString("strength")
+            val capabilities = desktop?.optJSONObject("capabilities")
+            if (style in opponentStyles && style.isNotBlank()) {
+                check(style !in listOf("human", "pro") || capabilities?.optBoolean("human_model") == true) {
+                    "Install the optional Human SL model using the desktop guide and restart the companion."
+                }
+                val styles = capabilities?.optJSONArray("styles")
+                check(style == "human" || styles != null && (0 until styles.length()).any { styles.optString(it) == style }) {
+                    "Update the desktop companion to use ${opponentStyles[style]}."
+                }
+            }
             check(options.optString("teaching") !in listOf("feedback", "review") ||
                 desktop?.optJSONObject("capabilities")?.optBoolean("teaching_modes") == true) {
                 "Update the desktop companion before using this teaching mode."

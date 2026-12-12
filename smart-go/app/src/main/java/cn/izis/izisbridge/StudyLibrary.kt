@@ -76,7 +76,7 @@ internal data class LibraryGame(
     val matchDetails get() = if (!resumable) "" else {
         val next = game!!.position(played!!.last()).next
         val opponent = legacy?.optJSONObject("smartgo")
-        listOfNotNull(opponent?.let { it.optString("program") + " " + it.optString("rank") },
+        listOfNotNull(opponent?.let { if (it.optString("program") == "katrain") it.opponentName() else "KataGo" },
             userColor?.let { if (it == "B") "You play Black" else "You play White" },
             if (next == 1) "Black next" else "White next").joinToString(" · ")
     }

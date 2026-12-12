@@ -337,7 +337,7 @@ class MainActivity : AppCompatActivity() {
             val settings = record.optJSONObject("smartgo")
             val size = record.optInt("size", 19)
             val opponent = when {
-                settings?.optString("program") == "katrain" -> "KaTrain " + settings.optString("rank")
+                settings?.optString("program") == "katrain" -> settings.opponentName()
                 record.optString("profile") == "desktop" -> "Local Computer"
                 record.optString("provider") == "kifubara" -> "Kifubara"
                 else -> "Read19"
@@ -825,6 +825,8 @@ class MainActivity : AppCompatActivity() {
         var advanced = false
         var strength = uiPrefs.getString("v08.strength", "full") ?: "full"
         var rank = uiPrefs.getString("v05.rank", "7k") ?: "7k"
+        var style = uiPrefs.getString("opponentStyle", "").orEmpty().takeIf { it in opponentStyles }.orEmpty()
+        var year = uiPrefs.getString("proYear", "1950").orEmpty()
         var ranked = uiPrefs.getBoolean("v05.ranked", true)
         var teaching = uiPrefs.getBoolean("v05.teaching", false)
         val teachingModes = linkedMapOf("interactive" to "Interactive", "feedback" to "Feedback only", "review" to "Review afterward")
@@ -893,14 +895,33 @@ class MainActivity : AppCompatActivity() {
                     rowButton(it, "KaTrain", selected = kaTrain) { engine = "katrain"; draw() }
                 }
             }
-            if (kaTrain && ranked) {
-                heading("Opponent rank")
+            if (kaTrain) {
+                button("Playing style · ${opponentStyles[style]}  ›", fields) {
+                    val styles = arrayOf("Standard · Select strength or approximate rank",
+                        "Human-like · Human SL rank profile", "Simple · Prefer settled positions",
+                        "Territory · Secure points", "Influence · Build outside strength",
+                        "Historical Pro · Human SL era profile", "KataJigo · Aim to win by half a point")
+                    AlertDialog.Builder(this).setTitle("KaTrain playing style").setItems(styles) { _, i ->
+                        style = opponentStyles.keys.elementAt(i)
+                        draw()
+                    }.show()
+                }
+                if (style == "pro") button("Professional games · $year  ›", fields) {
+                    val years = arrayOf("1850", "1900", "1950", "1990", "2010", "2020")
+                    AlertDialog.Builder(this).setTitle("Human SL era").setItems(years) { _, i ->
+                        year = years[i]; draw()
+                    }.show()
+                }
+            }
+            if (kaTrain && (style == "human" || style.isEmpty() && ranked)) {
+                heading(if (style == "human" || rankNumber(rank) !in -2..15) "Human SL profile" else "Approximate rank")
                 row(fields).also { ranks ->
                     val defaults = listOf("16k", "10k", "7k", "3k", "1d")
                     val presets = if (rank in defaults) defaults else defaults.take(4) + rank
                     presets.forEach { value -> rowButton(ranks, value, size = 13f, selected = rank == value) { rank = value; draw() } }
                     rowButton(ranks, "+", size = 18f) {
                         val items = arrayOf("20k", "5k", "2d", "4d", "Custom rank", "Unranked strength")
+                            .take(if (style == "human") 5 else 6).toTypedArray()
                         AlertDialog.Builder(this).setTitle("Opponent rank").setItems(items) { _, i ->
                             when (i) {
                                 4 -> {
@@ -917,7 +938,7 @@ class MainActivity : AppCompatActivity() {
                         }.show()
                     }.contentDescription = "More ranks"
                 }
-            } else {
+            } else if (!kaTrain || style.isEmpty()) {
                 heading("Playing strength")
                 row(fields).also {
                     rowButton(it, "Standard", selected = strength == "full") { strength = "full"; draw() }
@@ -991,9 +1012,15 @@ class MainActivity : AppCompatActivity() {
         start.setOnClickListener {
             val kaTrain = provider == "desktop" && engine == "katrain"
             val useTeaching = kaTrain && teaching
-            val useRank = kaTrain && ranked
+            val useRank = kaTrain && (style == "human" || style.isEmpty() && ranked)
+            val strategy = when {
+                kaTrain && style.isNotEmpty() -> style
+                useRank && rankNumber(rank) !in -2..15 -> "human"
+                useRank -> "rank"
+                else -> strength
+            }
             val options = JSONObject().put("program", if (kaTrain) "katrain" else "katago")
-                .put("strength", if (useRank) "rank" else strength).put("rank", if (useRank) rank else "")
+                .put("strength", strategy).put("rank", if (useRank) rank else if (strategy == "pro") year else "")
                 .put("threshold", if (useTeaching) threshold else JSONObject.NULL)
                 .put("teaching", if (useTeaching) behavior else null)
                 .put("handicap", handicap)
@@ -1012,6 +1039,7 @@ class MainActivity : AppCompatActivity() {
                     s.startAgainst(provider, size, color, useTeaching, "ai:default", options, depth) { ok ->
                         if (ok) {
                             uiPrefs.edit().putString("v08.strength", strength).putString("v05.engine", engine).putString("v05.rank", rank)
+                                .putString("opponentStyle", style).putString("proYear", year)
                                 .putBoolean("v05.ranked", ranked).putBoolean("v05.teaching", teaching)
                                 .putString("teachingBehavior", behavior)
                                 .putString("v04.threshold", threshold.toString()).putString("v05.rules", rules.sgf)
@@ -1156,7 +1184,7 @@ class MainActivity : AppCompatActivity() {
         val human = if (record.optJSONObject("players")?.optJSONObject("B")?.optString("player_type") == "player:human") 1 else 2
         val settings = record.optJSONObject("smartgo")
         val opponent = if (settings?.optString("program") == "katrain") {
-            "KaTrain" + settings.optString("rank").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            settings.opponentName()
         } else "KataGo"
         val rules = runCatching { GameRules.read(state.optString("game_rules", "Japanese")) }.getOrDefault(GameRules.JAPANESE)
         val physical = s.hardware.observed?.let { observed ->

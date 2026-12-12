@@ -116,3 +116,19 @@ def test_playing_speed_applies_to_owned_match_without_changing_strength_or_teach
     assert speed["analysis_visits"] == play.visits == 160
     assert play.options["rank"] == "3d" and play.options["threshold"] == 3.0
     assert app.game.current_node is origin
+
+
+def test_style_capabilities_and_optional_model(system):
+    from izis_katrain.play import supported_styles
+    engine = system[0].game.engines["B"]
+    for style in ("simple", "territory", "influence", "jigo"):
+        assert style in supported_styles(engine)
+        opts = dict(program="katrain", strength=style, rank="", threshold=None)
+        assert game_options(opts, engine) == opts
+    pro = opts | {"strength": "pro", "rank": "1950"}
+    with pytest.raises(ControlError, match="Human SL"):
+        game_options(pro, engine)
+    engine.command = ["katago", "-human-model", "optional"]
+    assert game_options(pro, engine) == pro
+    with pytest.raises(ControlError, match="year"):
+        game_options(pro | {"rank": "1799"}, engine)
