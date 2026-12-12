@@ -673,9 +673,12 @@ internal class StudyUi(private val activity: MainActivity) {
         }
     }
 
-    fun openReview(s: TrainingService, record: LibraryGame) {
+    private var mistakeActions: ((LinearLayout) -> Unit)? = null
+
+    fun openReview(s: TrainingService, record: LibraryGame, report: Boolean = false) {
         materialize(record) { loaded ->
             val next = StudyReview(loaded, s.library)
+            mistakeActions = null
             review = next
             if (loaded.source != LibrarySource.JOSEKIPEDIA) entry = loaded
             jobMessage = ""
@@ -683,6 +686,7 @@ internal class StudyUi(private val activity: MainActivity) {
             s.reviewBoard(next) { point -> physicalMove(point) }
             activity.go("Review")
             loadJoseki(next)
+            if (report) performance(next)
         }
     }
 
@@ -746,6 +750,7 @@ internal class StudyUi(private val activity: MainActivity) {
                     activity.scoreReview(r.game, r.position, estimate)
                 }
                 actions["Play vs AI from here"] = { takeoverSettings(s, r) }
+                if (!r.isJoseki) actions["Game performance"] = { performance(r) }
                 actions["Run analysis"] = { analysisActions(r) }
                 if (fullReview != null || analyzer?.busy == true) actions["Cancel analysis"] = { cancelAnalysis(r) }
                 if (evals.isNotEmpty()) actions["Save generated analysis"] = { saveAnalysis(r) }
@@ -947,6 +952,7 @@ internal class StudyUi(private val activity: MainActivity) {
                 }.apply { visibility = View.GONE }
             }
         }
+        if (match == null) mistakeActions?.invoke(panel)
         if (match == null) reviewDetails(panel, r)
         if (!r.isJoseki) variationTree(panel, r)
         s.reviewBoard(r) { physicalMove(it) }
@@ -1470,6 +1476,73 @@ internal class StudyUi(private val activity: MainActivity) {
         val summary = value.text().substringAfter('\n', "")
         if (summary.isNotEmpty()) activity.text(summary, panel)
         value.result.optString("recordedText").takeIf { it.isNotBlank() }?.let { activity.text(it, panel) }
+    }
+
+    private fun performance(r: StudyReview, filter: Int = 0) {
+        val line = r.node.ancestors() + r.game.main(r.node).drop(1).takeWhile { it[PERSONAL].isEmpty() }
+        val data = line.mapNotNull { n -> (evals[n] ?: recordedAnalysis(r.game, n).firstOrNull())?.let { n to it } }.toMap()
+        val moves = reviewedMoves(r.game, line, data).groupBy { it.evaluation.sourceKey() }
+            .maxByOrNull { it.value.size }?.value.orEmpty()
+        val panel = activity.column()
+        val dialog = AlertDialog.Builder(activity).setTitle("Game performance").setView(ScrollView(activity).apply { addView(panel) })
+            .setNegativeButton("Close", null).create()
+        val total = line.count { r.game.move(it) != null }
+        val complete = total > 0 && moves.size == total
+        activity.text((if (complete) "Complete" else "Partial") + " · ${moves.size}/$total moves on this line", panel)
+        moves.firstOrNull()?.let { activity.text(it.evaluation.sourceKey(), panel) }
+        fun percent(n: Int, count: Int) = if (count == 0) "—" else "%.1f%%".format(n * 100.0 / count)
+        for (color in 1..2) {
+            val side = moves.filter { it.move.color == color }
+            val count = line.count { r.game.move(it)?.color == color }
+            val name = if (color == 1) "Black" else "White"
+            heading("$name · ${side.size}/$count · ${percent(side.size, count)}", panel)
+            if (side.isEmpty()) continue
+            val ranked = side.filter { it.top != null }
+            activity.text("Accuracy " + (accuracy(side)?.let { "%.1f / 100".format(it) } ?: "—") +
+                " · Mean loss %.2f pt\n".format(side.map { it.loss }.average()) +
+                "Top move ${percent(ranked.count { it.top == true }, ranked.size)} · KaTrain top 5 ${percent(ranked.count { it.approved == true }, ranked.size)} (${ranked.size} ranked)\n" +
+                lossLevels.dropLast(1).joinToString("  ") { level -> "≥${formatPoints(level)}: ${side.count { it.level == level }}" }, panel)
+        }
+        activity.text("Each loss counts once at its highest threshold. KaTrain accepts alternatives in the top five under 0.5 points loss.", panel).textSize = 13f
+        activity.button("Analyze main line…", panel) {
+            dialog.dismiss()
+            selectEngine("Review the main line") { requestFull(r, it) }
+        }
+        val mistakes = moves.filter { it.loss >= .5 && (filter == 0 || it.move.color == filter) }.sortedByDescending { it.loss }
+        heading("Mistakes · largest first", panel)
+        activity.row(panel).also { row ->
+            fun choice(label: String, side: Int) {
+                activity.rowButton(row, label, selected = filter == side) { dialog.dismiss(); performance(r, side) }
+            }
+            choice("All", 0); choice("Black", 1); choice("White", 2)
+            r.entry.userColor?.let { choice("Mine", if (it == "B") 1 else 2) }
+        }
+        fun visit(i: Int, practice: Boolean = false) {
+            val m = mistakes[i]
+            dialog.dismiss()
+            if (review !== r) return
+            r.mode = if (practice) ReviewMode.GUESS else ReviewMode.GUIDED
+            r.showAI = !practice
+            r.hint = false
+            r.analysisLayer = BoardAnalysis.BEST
+            navigate(r, m.before)
+            r.feedback = if (practice) "Find a better move" else "Played ${m.played} · %.1f pt lost".format(m.loss) +
+                (m.winChange?.let { " · %+.1f pp".format(it) } ?: "") +
+                (m.realized?.let { " · %.1f pt lost after reply".format(it) } ?: "")
+            mistakeActions = { controls ->
+                activity.row(controls).also { row ->
+                    activity.rowButton(row, "‹ Mistake") { visit(i - 1) }.isEnabled = i > 0
+                    activity.rowButton(row, "Practice") { visit(i, true) }
+                    activity.rowButton(row, "Mistake ›") { visit(i + 1) }.isEnabled = i < mistakes.lastIndex
+                }
+            }
+            redraw(r)
+        }
+        mistakes.forEachIndexed { i, move ->
+            val color = if (move.move.color == 1) "Black" else "White"
+            activity.button("${move.number} · $color ${move.played} · %.1f pt".format(move.loss), panel) { visit(i) }
+        }
+        dialog.show()
     }
 
     private fun analysisActions(r: StudyReview) {

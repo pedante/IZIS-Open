@@ -1291,13 +1291,15 @@ class MainActivity : AppCompatActivity() {
             line("Komi", "—", formatPoints(position.komi))
         }
         space(body, 12)
+        fun review(report: Boolean) {
+            val id = if (s.remoteGame) s.game?.id else s.desktop?.optString("game_id")
+            val record = s.library.all().firstOrNull { it.legacy?.optString("id") == id } ?: error("Saved record unavailable")
+            studyUi.openDetails(record)
+            studyUi.openReview(s, record, report)
+        }
+        button("Game performance") { review(true) }
         row().also {
-            rowButton(it, "Review game") {
-                val id = if (s.remoteGame) s.game?.id else s.desktop?.optString("game_id")
-                val record = s.library.all().firstOrNull { it.legacy?.optString("id") == id } ?: error("Saved record unavailable")
-                studyUi.openDetails(record)
-                studyUi.openReview(s, record)
-            }
+            rowButton(it, "Review game") { review(false) }
             rowButton(it, "New game") { newGame(s) }
         }
     }

@@ -127,6 +127,8 @@ class TouchPlay:
                 node.smartgo_winrate = winrate
                 summary = {
                     "engine": "KaTrain · KataGo",
+                    "moveInfos": [{k: d[k] for k in ("move", "prior", "order", "scoreLead", "winrate", "visits", "pv") if k in d}
+                                  for d in result.get("moveInfos", [])[:5]],
                     "rootInfo": result["rootInfo"],
                     "settings": {"maxVisits": visits, "komi": node.komi, "rules": str(node.ruleset),
                                  "reportAnalysisWinratesAs": "BLACK"},
