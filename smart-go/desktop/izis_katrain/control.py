@@ -123,7 +123,7 @@ class DesktopSession:
                     game.root.properties.pop("RE", None)
             record = {
                 "id": self.game_id, "sgf": game.root.sgf(), "path": path,
-                "result": game.end_result, "size": game.board_size[0], "updated": time.time(),
+                "result": game.end_result, "size": game.board_size[0], "handicap": int(game.root.handicap), "updated": time.time(),
                 "winrate_history": self.winrate_history(node),
                 "players": {c: {"player_type": p.player_type, "player_subtype": p.player_subtype}
                             for c, p in self.app.players_info.items()},
@@ -188,7 +188,7 @@ class DesktopSession:
                 and time.monotonic() - self.app.board_link.changed >= 0.6
                 and time.monotonic() - self.app.board_link.received <= 30),
             controller="touchscreen" if self.leased else "desktop", review=self.review,
-            capabilities={"smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
+            capabilities={"fixed_handicap": True, "smartgo_v04": True, "smartgo_v05": True, "undo_to": True, "human_model": "-human-model" in (getattr(engine, "command", None) or []), "teaching": True, "opponent_speed": bool(self.play.options), "sizes": [9, 13, 19],
                           "difficulty": ["ai:default", "ai:rank"], "thresholds": True},
             thresholds=self.app.config("trainer/eval_thresholds"),
         )
@@ -551,6 +551,9 @@ class DesktopSession:
                     raise ControlError("Choose Japanese or Chinese rules and a valid komi")
             if size not in (9, 13, 19):
                 raise ControlError("Unsupported board size")
+            handicap = request.get("handicap", 0) if not record else 0
+            if type(handicap) is not int or handicap not in (0, *range(2, 10)):
+                raise ControlError("Choose an even game or 2–9 fixed black stones")
             color = request.get("color", "B")
             difficulty = request.get("difficulty", AI_DEFAULT)
             mode = request.get("mode", "normal")
@@ -571,7 +574,7 @@ class DesktopSession:
                     self.play.opponent_speed = record.get("opponent_speed")
             app.board_link.close()
             app.board_link.size = size
-            app._config["game"].update(size=size, handicap=0)
+            app._config["game"].update(size=size, handicap=handicap)
             from katrain.core.constants import MODE_ANALYZE, MODE_PLAY
             app.play_mode.mode = MODE_ANALYZE if record else MODE_PLAY
             game_config = app._config["game"]
@@ -580,7 +583,11 @@ class DesktopSession:
                 game_config.update(rules=rules, komi=komi)
             try:
                 app._do_new_game(move_tree=KaTrainSGF.parse_sgf(record["sgf"]) if record else None)
+                if handicap:
+                    app.game.root.set_property("HA", handicap)
+                    app.game.root.set_property("PL", "W")
             finally:
+                game_config["handicap"] = 0
                 if not record and "rules" in request:
                     game_config.update(rules=old_rules, komi=old_komi)
             self.review = op == "review"

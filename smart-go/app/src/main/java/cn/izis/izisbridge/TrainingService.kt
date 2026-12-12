@@ -840,6 +840,9 @@ class TrainingService : Service() {
             check(!options.has("rules") || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v05") == true) {
                 "Update the local desktop companion to Smart Go 0.5"
             }
+            check(options.optInt("handicap") == 0 || desktop?.optJSONObject("capabilities")?.optBoolean("fixed_handicap") == true) {
+                "Update the desktop companion before playing handicap games."
+            }
             newGamePending = true
             val generation = desktopGeneration
             val until = SystemClock.elapsedRealtime() + 15000
@@ -851,6 +854,7 @@ class TrainingService : Service() {
                     if (desktopBusy) { handler.postDelayed(this, 100); return }
                     val legacyFast = options.length() == 0 && getSharedPreferences("ui", MODE_PRIVATE).getBoolean("fastTesting", false)
                     desktopCommand("new", JSONObject().put("size", size).put("color", color)
+                        .put("handicap", options.optInt("handicap"))
                         .put("mode", if (teaching) "teaching" else "normal").put("difficulty", difficulty)
                         .put("smartgo", options).put("analysis_options", analysisOptions(analysisDepth))
                         .put("engine_profile", if (legacyFast) "fast" else "full").apply {

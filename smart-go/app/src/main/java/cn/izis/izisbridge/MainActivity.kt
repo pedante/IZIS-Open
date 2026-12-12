@@ -815,6 +815,7 @@ class MainActivity : AppCompatActivity() {
         var color = uiPrefs.getString("$provider.color", "B") ?: "B"
         val preferredRules = if (provider == "desktop") GameRules.JAPANESE else GameRules.CHINESE
         var rules = GameRules.read(uiPrefs.getString("v05.rules", preferredRules.sgf) ?: preferredRules.sgf)
+        var handicap = 0
         var komi = uiPrefs.getString("v05.komi", null)?.toDoubleOrNull() ?: rules.defaultKomi
         var advanced = false
         var strength = uiPrefs.getString("v08.strength", "full") ?: "full"
@@ -856,6 +857,7 @@ class MainActivity : AppCompatActivity() {
         fun draw() {
             fields.removeAllViews()
             val local = provider == "desktop"
+            if (!local && handicap > 0) { handicap = 0; komi = rules.defaultKomi }
             val kaTrain = local && engine == "katrain"
             heading("Board size")
             row(fields).also { sizes ->
@@ -935,11 +937,23 @@ class MainActivity : AppCompatActivity() {
             }
             button((if (advanced) "Hide options" else "Game options") + "  ·  ${rules.sgf}  ·  Komi ${formatPoints(komi)}", fields) { advanced = !advanced; draw() }
             if (!advanced) return
+            if (local) {
+                button(if (handicap == 0) "Handicap · Even game" else "Handicap · $handicap black stones", fields) {
+                    val counts = listOf(0) + (2..9)
+                    AlertDialog.Builder(this).setTitle("Fixed handicap")
+                        .setItems(counts.map { if (it == 0) "Even game" else "$it black stones" }.toTypedArray()) { _, i ->
+                            handicap = counts[i]
+                            komi = if (handicap > 0) 0.5 else rules.defaultKomi
+                            draw()
+                        }.show()
+                }
+                if (handicap > 0) text("Start with an empty board. Place Black on all $handicap indicated points. White plays first.", fields)
+            }
             heading("Rules and komi")
             row(fields).also {
                 GameRules.values().forEach { candidate ->
                     rowButton(it, candidate.sgf, size = 13f, selected = candidate == rules) {
-                        if (rules != candidate) { rules = candidate; komi = candidate.defaultKomi; draw() }
+                        if (rules != candidate) { rules = candidate; komi = if (handicap > 0) 0.5 else candidate.defaultKomi; draw() }
                     }
                 }
                 rowButton(it, "Komi ${formatPoints(komi)}", 1.1f, 13f) {
@@ -968,6 +982,7 @@ class MainActivity : AppCompatActivity() {
             val options = JSONObject().put("program", if (kaTrain) "katrain" else "katago")
                 .put("strength", if (useRank) "rank" else strength).put("rank", if (useRank) rank else "")
                 .put("threshold", if (useTeaching) threshold else JSONObject.NULL)
+                .put("handicap", handicap)
                 .put("rules", rules.sgf.lowercase(java.util.Locale.ROOT)).put("komi", komi)
             start.isEnabled = false; dialog.setCancelable(false)
             localHelp.visibility = View.GONE
@@ -985,7 +1000,7 @@ class MainActivity : AppCompatActivity() {
                             uiPrefs.edit().putString("v08.strength", strength).putString("v05.engine", engine).putString("v05.rank", rank)
                                 .putBoolean("v05.ranked", ranked).putBoolean("v05.teaching", teaching)
                                 .putString("v04.threshold", threshold.toString()).putString("v05.rules", rules.sgf)
-                                .putString("v05.komi", komi.toString()).apply()
+                                .putString("v05.komi", (if (handicap > 0) rules.defaultKomi else komi).toString()).apply()
                             dialog.dismiss(); go("Match")
                         } else failed(s.notice)
                     }
