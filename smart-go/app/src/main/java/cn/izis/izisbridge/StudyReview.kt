@@ -21,6 +21,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     var pickedCandidate: Int? = null
     var optionLights: List<AnalysisMark> = emptyList()
     var optionOverlayActive = false
+    var reference: Int? = null
     var ledPage = 0
     var playingAgainstAi = false
     var feedback = ""
@@ -106,6 +107,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         node = destination
         position = nextPosition
         hint = false
+        reference = null
         pickedCandidate = null
         optionLights = emptyList()
         optionOverlayActive = false
@@ -279,7 +281,10 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         val suggestion = guidedMove
         val guide = IntArray(361)
         if (difference == null && (!occupancy || physicalReady) && !inputLocked && !playingAgainstAi) {
-            if (optionOverlayActive && pickedCandidate == null) {
+            val point = reference
+            if (point != null && physicalReady && position.board[point] == 0) {
+                guide[BoardPosition.fullPoint(point, game.size)] = 0x080808
+            } else if (optionOverlayActive && pickedCandidate == null) {
                 optionLights.drop(ledPage * REVIEW_OPTION_LEDS).take(REVIEW_OPTION_LEDS).forEach {
                     guide[BoardPosition.fullPoint(it.point, game.size)] = it.rgb
                 }

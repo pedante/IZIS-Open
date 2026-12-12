@@ -419,6 +419,23 @@ class StudyDeviceTest {
         }
     }
 
+    @Test fun recommendationsPreservePassOrderAndSeparatePages() = isolated { library, _ ->
+        val r = StudyReview(library.study(), library)
+        val children = org.json.JSONArray()
+        for (i in 0..14) children.put(JSONObject().put("_id", i + 2).put("_mtype", if (i == 0 || i == 14) 0 else 1)
+            .put("B", if (i == 0) "" else "${'a' + i}d").put("C", "Explanation $i"))
+        mergeJoseki(r.node, JSONObject().put("_id", 1).put("_children", children))
+        val options = josekiOptions(r)
+        assertNull(options.first().move.point)
+        assertEquals(15, options.single { it.highlighted }.number)
+        assertEquals("Explanation 14", options.last().node["C"])
+        assertEquals(0x000006, options[1].rgb)
+        r.node.children.removeAt(14)
+        assertEquals(2, josekiOptions(r).single { it.highlighted }.number)
+        r.mode = ReviewMode.GUESS
+        assertTrue(josekiOptions(r).isEmpty())
+    }
+
     @Test fun everyDownloadedJosekiContinuationAndOccupancyCorrection() = isolated { library, _ ->
         val directory = File(input, "josekipedia")
         val start = File(directory, "69108.json")

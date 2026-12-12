@@ -18,6 +18,7 @@ import android.widget.PopupMenu
 import android.widget.SeekBar
 import androidx.appcompat.widget.SwitchCompat
 import android.widget.TextView
+import android.widget.ScrollView
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import org.json.JSONArray
@@ -753,12 +754,8 @@ internal class StudyUi(private val activity: MainActivity) {
                         r.favorite(); redraw(r)
                     }
                     if (r.node[JOSEKI].isNotEmpty()) {
-                        actions["Source details"] = {
-                            val data = josekiMetadata(r.node)
-                            AlertDialog.Builder(activity).setTitle("Josekipedia · node ${r.node[JOSEKI]}")
-                                .setMessage(data?.toString(2) ?: "Position details are loading.")
-                                .setPositiveButton("Close", null).show()
-                        }
+                        if (r.mode != ReviewMode.GUESS || r.hint)
+                            actions["Source details"] = { explanation(r, r.node) }
                         actions["Refresh continuations"] = { loadJoseki(r, true) }
                     }
                 }
@@ -788,18 +785,8 @@ internal class StudyUi(private val activity: MainActivity) {
             r.game.elf && elfStats(r.node) != null
         }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
         if (!r.isJoseki) return text
-        val source = josekiOptions(r, visibleOnly = false)
-        val hidden = r.mode == ReviewMode.GUESS && !r.hint
-        return josekiReference.replace(text) { match ->
-            val coordinate = match.groupValues[1].uppercase(java.util.Locale.ROOT)
-            val point = runCatching { r.game.coordinate(coordinate) }.getOrNull()
-            val number = point?.let { p -> source.firstOrNull { it.move.point == p }?.number }
-            when {
-                number == null -> if (point == null) match.value else coordinate
-                hidden -> "[continuation]"
-                else -> "$number ($coordinate)"
-            }
-        }
+        if (r.mode == ReviewMode.GUESS && !r.hint) return ""
+        return josekiLabels(r.node).let { labels -> listOf(labels, text).filter(String::isNotBlank).joinToString("\n") }
     }
 
     private fun editNote(r: StudyReview) {
@@ -871,6 +858,7 @@ internal class StudyUi(private val activity: MainActivity) {
                 original.isNotBlank() -> original
                 else -> ""
             }
+            if (r.isJoseki && original.isNotBlank()) references(r, this)
             visibility = if (match == null && text.isNotBlank()) View.VISIBLE else View.GONE
         }
         reviewMenu?.contentDescription = if (match == null) "Review menu" else "Game menu"
@@ -960,17 +948,9 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private val josekiReference = Regex("\\[([a-zA-Z]\\d{1,2})\\]")
-    private data class JosekiOption(val node: StudyNode, val move: GoMove, val preference: JosekiPreference?, val number: Int)
-
-    private fun josekiOptions(r: StudyReview, visibleOnly: Boolean = true): List<JosekiOption> {
-        if (!r.isJoseki || visibleOnly && (r.playingAgainstAi || r.mode == ReviewMode.GUESS && !r.hint)) return emptyList()
-        return r.children.filter { it[JOSEKI].isNotEmpty() }.mapIndexedNotNull { index, child ->
-            r.game.move(child)?.let { JosekiOption(child, it, josekiPreference(child), index + 1) }
-        }
-    }
-
     private fun showMarkers(r: StudyReview, candidates: List<StudyCandidate>, ownership: List<AnalysisMark>,
                             joseki: List<JosekiOption>, showingAnalysis: Boolean) {
+        board?.reference = r.reference
         val guide = r.guidedMove
         val reviewBranches = if (!r.isJoseki && !r.playingAgainstAi && r.insidePersonalLine &&
             (r.mode != ReviewMode.GUESS || r.hint) && r.pickedCandidate == null) {
@@ -980,7 +960,7 @@ internal class StudyUi(private val activity: MainActivity) {
         val colors = if (showingAnalysis) candidates.mapNotNull { item ->
             item.point?.let { BoardDot(it, item.screenRgb or 0xff000000.toInt(), item.rank) }
         } else joseki.mapNotNull { item ->
-            item.move.point?.let { BoardDot(it, (item.preference?.screenRgb ?: 0x605b69) or 0xff000000.toInt(), label = item.number.toString()) }
+            item.move.point?.let { BoardDot(it, (item.preference?.screenRgb ?: 0x605b69) or 0xff000000.toInt(), label = item.number.toString(), highlighted = item.highlighted) }
         }.ifEmpty {
             if (showingAnalysis) emptyList() else reviewBranches.map { move ->
                 BoardDot(requireNotNull(move.point), if (move == guide) 0xff1d6857.toInt() else 0xff345a81.toInt(),
@@ -1003,7 +983,9 @@ internal class StudyUi(private val activity: MainActivity) {
             reviewBranches.isNotEmpty() -> reviewBranches.map { move ->
                 AnalysisMark(requireNotNull(move.point), if (move == guide) stoneLedRgb(move.color) else 0x000005, 1.0)
             }
-            else -> joseki.mapNotNull { item -> item.move.point?.let { AnalysisMark(it, item.preference?.ledRgb ?: 0x030303, 1.0) } }
+            else -> joseki.sortedByDescending { it.highlighted }.mapNotNull { item ->
+                item.move.point?.let { AnalysisMark(it, item.rgb, 1.0) }
+            }
         }.distinctBy(AnalysisMark::point)
         r.ledPage = r.ledPage.coerceAtMost((r.optionLights.size - 1).coerceAtLeast(0) / REVIEW_OPTION_LEDS)
     }
@@ -1013,7 +995,7 @@ internal class StudyUi(private val activity: MainActivity) {
         val row = choiceStrip(panel)
         for (option in options) {
             val label = "${option.number} · ${r.game.coordinate(option.move.point)} · ${option.preference?.label ?: "Unrated"}"
-            choiceChip(row, label, option.preference?.screenRgb ?: 0x605b69) { navigate(r, option.node) }
+            choiceChip(row, if (option.highlighted) "★ $label" else label, option.preference?.screenRgb ?: 0x605b69) { navigate(r, option.node) }
         }
     }
 
@@ -1100,6 +1082,7 @@ internal class StudyUi(private val activity: MainActivity) {
                 contentDescription = "Guess mode"
                 isChecked = r.mode == ReviewMode.GUESS
                 setOnCheckedChangeListener { _, guess ->
+                    r.reference = null; board?.reference = null
                     r.mode = if (guess) ReviewMode.GUESS else ReviewMode.GUIDED
                     r.hint = false
                     redraw(r)
@@ -1333,9 +1316,97 @@ internal class StudyUi(private val activity: MainActivity) {
         if (destination == null) notify("No more comments in this direction") else navigate(r, destination)
     }
 
+    private var referenceVersion = 0
+
+    private fun references(r: StudyReview, view: TextView, close: () -> Unit = {}) {
+        val origin = r.node
+        val content = android.text.SpannableString(view.text)
+        val options = josekiOptions(r)
+        for (match in josekiReference.findAll(content)) {
+            val point = runCatching { r.game.coordinate(match.groupValues[1]) }.getOrNull() ?: continue
+            content.setSpan(object : android.text.style.ClickableSpan() {
+                override fun onClick(widget: View) {
+                    if (review !== r || origin !== r.node || r.mode == ReviewMode.GUESS && !r.hint) return
+                    close()
+                    val version = ++referenceVersion
+                    r.reference = point
+                    board?.reference = point
+                    handler.postDelayed({
+                        if (review === r && referenceVersion == version) {
+                            r.reference = null
+                            board?.reference = null
+                        }
+                    }, 3000)
+                }
+            }, match.range.first, match.range.last + 1, 0)
+        }
+        val text = android.text.SpannableStringBuilder(content)
+        for (match in josekiReference.findAll(content).toList().asReversed()) {
+            val point = runCatching { r.game.coordinate(match.groupValues[1]) }.getOrNull() ?: continue
+            val number = options.firstOrNull { it.move.point == point }?.number ?: continue
+            text.replace(match.range.first + 1, match.range.first + 1, "$number · ")
+        }
+        view.text = text
+        view.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+    }
+
+    private fun explanation(r: StudyReview, node: StudyNode) {
+        val origin = r.node
+        val panel = activity.column()
+        val title = if (node === origin) "Josekipedia" else r.game.coordinate(r.game.move(node)?.point)
+        val dialog = AlertDialog.Builder(activity).setTitle(title).setView(ScrollView(activity).apply { addView(panel) })
+            .setNegativeButton("Close", null).create()
+        fun show(text: String) {
+            if (text.isNotBlank()) references(r, activity.text(text, panel)) { dialog.dismiss() }
+        }
+        show(josekiLabels(node))
+        show(node["C"])
+        josekiSources(node).takeIf(String::isNotBlank)?.let { activity.text("Sources\n$it", panel) }
+        val langs = josekiMetadata(node)?.optJSONArray("_alllangs")
+        if (langs != null && langs.length() > 1) activity.button("Other languages", panel) {
+            val codes = (0 until langs.length()).map { langs.getString(it) }
+            choose("Language", codes.map { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }) { i ->
+                background({ sources.translation(node[JOSEKI].toLong(), codes[i]) }) { result ->
+                    if (dialog.isShowing) result.onSuccess { show("${codes[i]}\n$it") }.onFailure(::failure)
+                }
+            }
+        }
+        if (node !== origin) activity.button("Play $title", panel) {
+            dialog.dismiss()
+            if (review === r && r.node === origin) navigate(r, node)
+        }
+        dialog.show()
+    }
+
     private fun branches(r: StudyReview) {
         val children = r.children.toList()
         val source = josekiOptions(r).associateBy { it.node }
+        if (r.isJoseki) {
+            if (r.mode == ReviewMode.GUESS && !r.hint) return
+            val start = r.node
+            val panel = activity.column()
+            val dialog = AlertDialog.Builder(activity).setTitle("Continuations")
+                .setView(ScrollView(activity).apply { addView(panel) }).setNegativeButton("Close", null).create()
+            for (child in children) {
+                val option = source[child]
+                val title = if (option == null) "Personal · " + r.game.coordinate(r.game.move(child)?.point)
+                    else (if (option.highlighted) "★ " else "") +
+                        "${option.number} · ${r.game.coordinate(option.move.point)} · ${option.preference?.label ?: "Unrated"}"
+                choiceChip(panel, title, option?.preference?.screenRgb ?: 0x605b69) {
+                    dialog.dismiss()
+                    if (r.node === start) navigate(r, child)
+                }
+                val preview = listOf(josekiLabels(child), child["C"]).filter(String::isNotBlank).joinToString(" ")
+                if (preview.isNotBlank() || josekiSources(child).isNotBlank()) {
+                    activity.button(preview.take(105) + if (preview.length > 105) "…  More" else "  › Details", panel) {
+                        dialog.dismiss()
+                        if (r.node === start) explanation(r, child)
+                    }.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                }
+            }
+            dialog.show()
+            return
+        }
         choose("Continuations", children.mapIndexed { i, node ->
             val move = r.game.move(node)
             listOf(if (move == null) "Setup / annotation" else listOfNotNull(source[node]?.number?.toString(), r.game.coordinate(move.point)).joinToString(" · "),
