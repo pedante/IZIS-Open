@@ -172,10 +172,11 @@ class TrainingService : Service() {
 
     fun latestUnfinished(): JSONObject? {
         val current = getSharedPreferences("ui", MODE_PRIVATE).getString("currentGame", null)
-        val games = store.all().filter { it.isNull("result") }
-        return games.firstOrNull { it.optString("id") == current } ?: games.firstOrNull {
-            it.optString("profile") != "desktop" || it.has("smartgo") || (it.optJSONArray("path")?.length() ?: 0) > 0
+        val games = store.all().filter {
+            it.isNull("result") && ((it.optJSONArray("moves") ?: it.optJSONArray("path"))?.length() ?: 0) > 0 ||
+                it.isNull("result") && it.optInt("handicap") > 1
         }
+        return games.firstOrNull { it.optString("id") == current } ?: games.firstOrNull()
     }
 
     private fun rememberGame(id: String?) {
@@ -186,7 +187,7 @@ class TrainingService : Service() {
 
     fun resumeSaved(record: JSONObject, reviewing: Boolean = false, completed: (Boolean) -> Unit = {}) {
         val id = record.getString("id")
-        if (!reviewing && gameInProgress && id == (if (remoteGame) game?.id else desktop?.optString("game_id"))) {
+        if (!reviewing && gameInProgress && (remoteGame || desktopConnected) && id == (if (remoteGame) game?.id else desktop?.optString("game_id"))) {
             completed(true)
             return
         }
@@ -200,7 +201,10 @@ class TrainingService : Service() {
                     val index = listOf(64, 160, 400).indexOf(options.optInt("visits"))
                     if (index >= 0) setAnalysisOptions(index, options.optBoolean("after_each", afterEach))
                 }
-                if (!reviewing) rememberGame(id)
+                if (!reviewing) {
+                    rememberGame(id)
+                    if (remoteGame) saveGame()
+                }
             }
             completed(ok)
         }
@@ -538,7 +542,7 @@ class TrainingService : Service() {
                             check(result.optBoolean("deleted"))
                         } else if (op == "library") {
                             val games = result.getJSONArray("games")
-                            for (i in 0 until games.length()) store.save(games.getJSONObject(i), "desktop")
+                            for (i in 0 until games.length()) store.save(games.getJSONObject(i), "desktop", imported = true)
                         } else {
                             if (result.optInt("protocol") != 1) throw UnsupportedOperationException()
                             val record = result.getJSONObject("record")

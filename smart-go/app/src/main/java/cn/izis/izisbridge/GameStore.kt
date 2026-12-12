@@ -14,8 +14,10 @@ class GameStore(context: Context) {
         return "$profile-$id"
     }
 
-    @Synchronized fun save(record: JSONObject, profile: String) {
-        val value = JSONObject(record.toString()).put("profile", profile).put("saved_at", System.currentTimeMillis())
+    @Synchronized fun save(record: JSONObject, profile: String, imported: Boolean = false) {
+        val updated = (record.optDouble("updated") * 1000).toLong()
+        val timestamp = if (imported && updated > 0) updated else System.currentTimeMillis()
+        val value = JSONObject(record.toString()).put("profile", profile).put("saved_at", timestamp)
         val file = AtomicFile(File(directory, "${key(record.getString("id"), profile)}.json"))
         val stream = file.startWrite()
         try { stream.write(value.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }

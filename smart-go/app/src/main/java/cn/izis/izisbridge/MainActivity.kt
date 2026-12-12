@@ -252,7 +252,7 @@ class MainActivity : AppCompatActivity() {
                     setOnClickListener { view ->
                         PopupMenu(this@MainActivity, view).apply {
                             listOf("Home", "New Game", "Library", "Study", "Settings", "Connections").forEach { menu.add(it) }
-                            if (screenPosition(s) != null) menu.add("Close game")
+                            if (screenPosition(s) != null) menu.add(if (s.gameInProgress) "Save and leave" else "Close game")
                             if (!s.remoteGame && !s.finishedGame && !s.review &&
                                 s.desktop?.optJSONObject("capabilities")?.optBoolean("opponent_speed") == true)
                                 menu.add("AI playing speed")
@@ -265,7 +265,7 @@ class MainActivity : AppCompatActivity() {
                                 safe {
                                     when (item.title.toString()) {
                                         "New Game" -> newGame(s)
-                                        "Close game" -> s.closeGame { go("Home") }
+                                        "Save and leave", "Close game" -> s.closeGame { go("Home") }
                                         "AI playing speed" -> chooseOpponentSpeed(s.desktop?.optString("opponent_speed")) {
                                             s.desktopCommand("opponent_speed", JSONObject().put("preset", it.name)) { ok ->
                                                 if (!ok) showNotice(s)
@@ -331,6 +331,7 @@ class MainActivity : AppCompatActivity() {
         space(body, 24)
         text("Play").apply { textSize = 23f; typeface = Typeface.SERIF }
         button("New Game") { newGame(s) }.apply { style(this, primary = true); minHeight = dp(58); textSize = 19f }
+        button("Unfinished Games") { studyUi.openCollection("Unfinished") }
         s.latestUnfinished()?.let { record ->
             space(body, 10)
             val settings = record.optJSONObject("smartgo")

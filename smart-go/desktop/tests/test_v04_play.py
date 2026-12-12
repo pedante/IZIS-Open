@@ -103,6 +103,7 @@ def test_playing_speed_applies_to_owned_match_without_changing_strength_or_teach
         request(control, "opponent_speed", client="other", controller_epoch=control.epoch, preset="DEEP")
     speed = request(control, "opponent_speed", controller_epoch=control.epoch, preset="VERY_FAST")
     assert speed["opponent_speed"] == "VERY_FAST"
+    assert control.capture()["opponent_speed"] == "VERY_FAST"
     assert speed["analysis_visits"] == play.visits == 160
     assert play.options["rank"] == "3d" and play.options["threshold"] == 3.0
     assert app.game.current_node is origin

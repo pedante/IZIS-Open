@@ -113,7 +113,8 @@ class DesktopSession:
             path.append(cursor.parent.ordered_children.index(cursor))
             cursor = cursor.parent
         path.reverse()
-        signature = (id(game), tuple(path), game.end_result, self.play.evaluation_revision)
+        signature = (id(game), tuple(path), game.end_result, self.play.evaluation_revision,
+                     self.play.opponent_speed, self.play.visits, self.play.after_each)
         self.last_analysis = getattr(self.app.engine, "last_analysis_response", None)
         if signature != self.signature:
             if not self.review:
@@ -133,6 +134,7 @@ class DesktopSession:
                 record["score"] = self.final_score
             if self.play.options:
                 record["smartgo"] = self.play.options
+                record["opponent_speed"] = self.play.opponent_speed
                 record["analysis_options"] = {"visits": self.play.visits, "after_each": self.play.after_each}
             try:
                 if not self.review:
@@ -565,6 +567,8 @@ class DesktopSession:
             self.play.reset(options)
             if options:
                 self.play.configure(analysis)
+                if record:
+                    self.play.opponent_speed = record.get("opponent_speed")
             app.board_link.close()
             app.board_link.size = size
             app._config["game"].update(size=size, handicap=0)

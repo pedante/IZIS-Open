@@ -155,6 +155,7 @@ internal class StudyUi(private val activity: MainActivity) {
         val input = activity.field("Search games", activity.body, value = search)
         input.isSingleLine = true
         activity.row().also { bar ->
+            activity.rowButton(bar, "Unfinished", selected = filter == "Unfinished") { openCollection("Unfinished") }
             activity.rowButton(bar, "Filters") { filters() }
             activity.rowButton(bar, "Sources") { activity.go(if (filter == "Historical") "Historical Sources" else "Library sources") }
         }
@@ -184,9 +185,9 @@ internal class StudyUi(private val activity: MainActivity) {
             handler.postDelayed(progress, 250)
             val page = indexedPage
             val criteria = HistoricalFilter(search, sourceFilter, cwiCollection?.url, playerFilter, eventFilter,
-                yearFilter.orEmpty(), sizeFilter, flag, sort, favorite = filter == "Favorites", mine = filter == "My Games")
+                yearFilter.orEmpty(), sizeFilter, flag, if (filter == "Unfinished") "Last played" else sort, favorite = filter == "Favorites", mine = filter == "My Games")
             val tab = filter
-            val includeIndex = criteria.source?.historical != false
+            val includeIndex = tab != "Unfinished" && criteria.source?.historical != false
             fun query(): Pair<List<List<LibraryGame>>, Int> {
                 signal.throwIfCanceled()
                 val local = if (criteria.collection != null) emptyList() else (records ?: run {
@@ -195,6 +196,7 @@ internal class StudyUi(private val activity: MainActivity) {
                 }).filter { record ->
                     signal.throwIfCanceled()
                     when (tab) {
+                        "Unfinished" -> record.resumable
                         "My Games" -> record.mine
                         "Favorites" -> record.favorite
                         "Historical" -> record.source.historical
@@ -236,7 +238,8 @@ internal class StudyUi(private val activity: MainActivity) {
                     val tags = if (versions.size > 1) "${versions.size} source versions" else recordTags(record)
                     activity.row(list).also { row ->
                         activity.rowButton(row, "${record.title}\n$tags", 6f, 13f) {
-                            if (versions.size == 1) openDetails(record)
+                            if (tab == "Unfinished") activity.continueGame(s, requireNotNull(record.legacy))
+                            else if (versions.size == 1) openDetails(record)
                             else choose("Source versions", versions.map { "${it.title}\n${origin(it)} · ${recordTags(it)}" + (if (it.favorite) " · Favorite" else "") }) { openDetails(versions[it]) }
                         }.apply {
                             gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -249,7 +252,7 @@ internal class StudyUi(private val activity: MainActivity) {
                             textSize = 15f
                             minHeight = activity.dp(62)
                             layoutParams.height = LinearLayout.LayoutParams.WRAP_CONTENT
-                            maxLines = 2
+                            maxLines = if (record.resumable) 5 else 4
                             ellipsize = android.text.TextUtils.TruncateAt.END
                         }
                         if (versions.size == 1) activity.rowButton(row, if (record.favorite) "★" else "☆", 1f, 22f, selected = record.favorite) {
@@ -303,7 +306,10 @@ internal class StudyUi(private val activity: MainActivity) {
         record.source.historical || record.source in listOf(LibrarySource.SGF, LibrarySource.FOX) -> "Imported file"
         else -> record.sourceLabel
     }
-    private fun recordTags(record: LibraryGame) = listOf(record.sourceLabel, record.date,
+    private fun recordTags(record: LibraryGame) = listOf(
+        if (filter == "Unfinished") "Continue game" else record.sourceLabel,
+        record.moveCount.takeIf { it >= 0 }?.let { "$it moves" }.orEmpty(), record.outcome, record.matchDetails,
+        record.legacy?.optLong("saved_at")?.let { java.text.DateFormat.getDateTimeInstance(3, 3).format(java.util.Date(it)) } ?: record.date,
         record.size.takeIf { it > 0 }?.let { "$it×$it" }.orEmpty(), if (record.comments) "Comments" else "", record.analysis.replace("Complete AI", "AI at every move").replace("Partial AI", "AI at some moves"),
         if (record.offline) "Offline" else "Online").filter(String::isNotBlank).joinToString(" · ")
 
@@ -370,7 +376,7 @@ internal class StudyUi(private val activity: MainActivity) {
         if (record.id.startsWith("cwi-") && !record.offline) activity.button("Save offline") {
             materialize(record) { loaded -> s.library.update(loaded, "keep", true); openDetails(loaded) }
         }
-        record.legacy?.takeIf { it.isNull("result") }?.let { legacy ->
+        record.legacy?.takeIf { record.resumable }?.let { legacy ->
             activity.button("Continue match") { activity.continueGame(s, legacy) }
         }
         activity.row().also { bar ->
