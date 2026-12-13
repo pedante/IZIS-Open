@@ -52,8 +52,10 @@ def prepare_pairing(directory):
                             "-keyout", str(key), "-out", str(cert), "-days", "3650",
                             "-subj", "/CN=Izis Desktop"], check=True, capture_output=True)
             if os.name == "nt":
-                # Git's MSYS OpenSSL may set a POSIX-style DACL instead of inheriting the private folder ACL.
-                subprocess.run(["icacls", str(key), "/reset"], check=True, capture_output=True)
+                # Python's Windows mode 0700 includes Administrators. Limit the key to this user and SYSTEM.
+                sid = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True).strip().split(",")[-1].strip('"')
+                subprocess.run(["icacls", str(key), "/inheritance:r", "/grant:r", f"*{sid}:F", "*S-1-5-18:F"],
+                               check=True, capture_output=True)
             else:
                 key.chmod(0o600)
         der = ssl.PEM_cert_to_DER_cert(cert.read_text())
