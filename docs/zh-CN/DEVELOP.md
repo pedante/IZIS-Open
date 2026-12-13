@@ -24,6 +24,16 @@ adb devices -l
 
 电脑端安装完毕后，在 `smart-go/desktop/` 用虚拟环境的 Python 安装 pytest 并运行 `python -m pytest -q tests`。Linux 下可用 `xvfb-run -a .venv/bin/python -u tests/service_virtual_proof.py` 验证配对 TLS 和真实 KataGo。Windows 工作流验证路径、ACL、装卸、登录注册及本地引擎。提交报告包含型号、软件版本、命令、实际结果，以及两种主题的截图。
 
+## 引导安装测试
+
+在仓库根目录运行 `python3 smart-go/package_installer.py`。脚本核对 `smart-go/artifacts/v<版本号>/` 下同版签名 APK，在其 `review/` 子目录生成完整 Setup 包、单独的电脑端 ZIP、APK 和校验文件。只收录指定程序、说明与许可，不打包运行目录、配对资料、开发环境或模型。
+
+- **Linux x86-64** 在含空格和中文的目录完整安装，校验 KaTrain、模型和 KataGo，九路盘试下成功。另用空用户目录、独立登录设置和无设备的 ADB 服务测试，电脑端能完成安装，棋盘可稍后选 3 安装。两次都沿用主机系统和基础依赖。
+- **M339 真机** 通过已授权的局域网连接，完整安装时用 apksigner 核对签名，单装棋盘端时用已知签名包的哈希核对。两次都是同版 1.0.0-rc.1 覆盖安装，均回读版本和安装包核对，24 份对局和加密凭据的哈希保持一致。尚未用 USB 实测，也不能据此推断首次安装和跨版本升级结果。
+- **中断恢复** 叠加新版文件、选 4 更新、跳过棋盘、普通卸载、在重建环境时中断并重试。测试棋谱、配置、分析设置和配对文件均未改变。独立端口上用启动脚本通过局域网发现、认证启动和 KataGo 实际分析，运行中拒绝重复安装。原端口已有电脑端运行，菜单最后的立即启动选项只做了模拟测试。
+- **自动验证** 电脑端 121 项通过，跳过 1 项需独立监听器的测试。缺依赖、未授权、离线、多设备、型号不符、缺原厂启动器、签名异常、取消、超时和回读异常等使用模拟输入。Linux 安装脚本通过 ShellCheck。
+- **Windows x64** 旧安装脚本曾在托管环境中通过测试。本地已修改工作流，用不含 APK 的源码目录测试新菜单，尚未运行。仍需验证托管环境、干净解压目录和 Windows 到 M339 的实机连接。[详细记录](../RELEASE.md#guided-installer-review)
+
 ## 模拟器和数据
 
 从仓库根目录创建 Python 虚拟环境并安装 `websockets==17.4`。运行 `hardware/simulator/izis_simulator_bridge.py`，浏览器打开 [模拟器](../../hardware/simulator/izis_simulator.html)，再启动 `hardware/simulator/izis_cmd_test.py`，选择 00 查询 STA，M 发送手动测试命令。桥接的 TCP 5000 监听所有网卡，WebSocket 8080 在本机；只在受控网络使用。命令行有当前棋盘端白名单之外的命令，日常试验留在模拟器。 [协议参考](PROTOCOL.md)

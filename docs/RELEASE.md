@@ -4,6 +4,21 @@
 
 The candidate has passed a clean emulator install, a signed upgrade on the M339, and the desktop setup runs below. Physical light visibility and stock-app sensing after handoff still need acceptance. This page records what was tested and what remains.
 
+## Guided installer review
+
+The Setup ZIP is a local review build. [Player instructions](../smart-go/desktop/QUICKSTART.md) · [中文测试记录](zh-CN/DEVELOP.md#引导安装测试)
+
+| Check | What happened |
+| --- | --- |
+| Linux x86-64 | Extracted to a private path with spaces and Chinese characters. The complete route fetched KaTrain, checked its revision and model, verified the downloaded CPU engine and received a 9×9 move. A second extraction used an empty home, isolated login settings and a separate empty ADB server. Desktop setup succeeded and offered option 3 for later. Both used the existing Linux host and system dependencies. |
+| M339 over authorized network ADB | The complete route used SDK apksigner. The board-only route used the known APK digest without SDK Build Tools. Both reinstalled the same signed 1.0.0-rc.1 over the existing candidate using Android's in-place update. Both verified version and read-back APK bytes. Before and after each run the 24 game files and encrypted credentials matched. These were neither first installs nor version migrations. No USB cable test. |
+| Recovery | Overlaid the ZIP, selected update, skipped the board, removed the managed environment, interrupted its recreation after the environment configuration appeared and reran setup. The test game, analysis settings, profile, pairing key, certificate and pairing record retained identical hashes. Login registration and removal used a disposable XDG directory. |
+| Running companion | The separate Linux startup script passed UDP discovery, authenticated engine warmup and a real KataGo analysis on an alternate port under a virtual display. The installer refused an update while that instance held the profile lock. The ordinary listener was already running, so the final start-now choice was exercised in a test double only. |
+| Automated checks | 121 desktop tests passed. One isolated live-listener probe was skipped in this suite. Tests simulate missing tools, offline, unauthorized and multiple devices, a different model, an absent launcher, changed APK, unknown or mismatched signer, cancellation, timeout and failed read-back. ShellCheck passed for both Linux installation scripts. |
+| Windows x64 | The workflow now exercises the menu from the source checkout without a bundled APK. It has **not run** on these local changes. Earlier passing jobs below cover the earlier installer. Still needed are a hosted menu run, a clean extracted ZIP run and a physical Windows-to-M339 check. |
+
+The installer can find an existing adb, a local platform-tools folder or one under the configured Android SDK. It offers [Google's official download page](https://developer.android.com/tools/releases/platform-tools) if missing. The player reviews the SDK terms and extracts the tools. We did not add silent installation, permanent PATH changes or automatic authorization.
+
 ## Verified candidate
 
 | Environment | Result |
@@ -35,7 +50,7 @@ Previous checks and remaining coverage are linked in the [0.9.2 record](../smart
 
 1. Record the model, launcher version, conditions and each result against the candidate. Keep private recordings outside Git until approved for publication. Fix repeatable failures and rerun affected checks.
 2. Build the stable APK as `1.0.0` with a higher version code using the existing signing identity. Verify package, signer and the final APK bytes on an API 25 clean install and in-place M339 upgrade. Update the desktop updater's version, filename and digest in the stable bundle.
-3. Build the companion ZIP from the tested source files. Exclude runtime directories, bundled environments, credentials, signing files and manufacturer binaries. Verify ZIP contents and SHA256SUMS, and smoke-test its matching updater. Compare the final artifacts to the checksums after publishing.
-4. Create the `v1.0.0` tag and GitHub release from the accepted commit. Attach the APK, companion ZIP and SHA256SUMS. Update download links after confirming the public files. Start with the [release notes](presentation/RELEASE-NOTES.md).
+3. From the repository root run `python3 smart-go/package_installer.py` with the pinned APK in `smart-go/artifacts/v<version>/`. Inspect the companion and Setup ZIPs in its `review/` folder. Exclude runtime directories, bundled environments, credentials, signing files and manufacturer binaries. Verify ZIP contents and SHA256SUMS, and smoke-test its matching updater. Compare the final artifacts to the checksums after publishing.
+4. Create the `v1.0.0` tag and GitHub release from the accepted commit. Attach the APK, companion ZIP, Setup ZIP and SHA256SUMS. Update download links after confirming the public files. Start with the [release notes](presentation/RELEASE-NOTES.md).
 
 [Reddit draft](presentation/REDDIT.md) · [中文社区公告](presentation/ANNOUNCEMENT.zh-CN.md)

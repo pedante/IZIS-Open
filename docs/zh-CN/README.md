@@ -8,7 +8,7 @@
 
 **IZIS Open Go** 装在棋盘上，**IZIS Open Companion** 装在电脑上。你落下一颗棋子，棋盘识别后把局面交给电脑上的 KataGo。AI 算出应手，棋盘会在对应点位亮灯，屏幕也会提示坐标。按提示把棋子放上去，就可以继续。也可以导入棋谱跟摆、猜下一手、查定式，或者试一试 AI 给出的变化。
 
-这是围棋与电子棋盘爱好者维护的独立开源项目，实测型号为 **UniWin M339**。原厂启动器继续管理传感器和灯，应用退出时只释放自己的连接，所以原厂软件可以保留。串口命令由棋盘端检查和发送。应用限制亮度和每次更新的点数，按节奏发送并等待 MCU 回应。实物的电气和散热上限尚未测定。 [硬件说明](HARDWARE.md)
+这是围棋与电子棋盘爱好者维护的独立开源项目，实测型号为 **UniWin M339**。原厂启动器继续管理传感器和灯，应用退出时只释放自己的连接，所以原厂软件可以保留。串口命令由棋盘端检查和发送。应用限制亮度和每次更新的点数，一般只更新变化的点，按节奏发送并等待 MCU 回应。电脑端不能通过配对接口直接发串口命令。实物的电气和散热上限尚未测定。 [硬件说明](HARDWARE.md)
 
 <img src="../presentation/screens/dark-setup.png" width="235" alt="深色的新棋局设置"> <img src="../../smart-go/screens/library/light-grid.png" width="235" alt="浅色的历史棋谱网格">
 
@@ -23,7 +23,7 @@
 | 评估应用界面中文化 | [简体中文本地化评估](LOCALIZATION.md) |
 | 了解实测范围、找演示素材 | [研究与验收](#研究与验收) · [演示分镜及拍摄要求](../presentation/MEDIA.zh-CN.md) |
 
-请从同一次发布下载棋盘 APK 和电脑端 ZIP。已公开的 0.9.2 候选版仍使用旧名 Smart Go。1.0 候选版仍在验收。 [公开下载](https://github.com/pedante/IZIS-Open/releases) · [English](../../README.md)
+请从同一次发布下载棋盘 APK 和电脑端 ZIP。已公开的 0.9.2 候选版仍使用旧名 Smart Go。1.0 候选版和带引导安装的 Setup 包尚未发布。 [公开下载](https://github.com/pedante/IZIS-Open/releases) · [English](../../README.md)
 
 ## 研究与验收
 

@@ -19,7 +19,7 @@ At baseline `064c186`, the Android resource scan found **one** `<string>`, the a
 | `PhoneSetupServer.kt` | 25 | Temporary HTTPS HTML page, field labels, success/error replies and `lang` attribute. Pass the chosen language into the renderer. Preserve field names, TLS, escaping, session lifetime and validation. Browser locale may differ from the board's. |
 | Remaining files | 105 | Provider status and errors in `Connections.kt`, rules/scoring, permissions/picker text, accessibility hints and other smaller areas. |
 
-On the companion, the pinned KaTrain tree already has `cn` and `tw` catalogs. Check the existing Simplified Chinese choice and font rendering. The IZIS extension buttons, pairing popup, CLI/installer and some server errors are English in our code. Use upstream translation support for the upstream UI. Localize the small IZIS-specific pairing and recovery surfaces after the board UI has settled. Keep developer logs stable and retain raw upstream messages as optional diagnostic details. For error handling, Android should map stable outcomes to local messages when possible, while accepting older English-only companion replies. Avoid translating the entire fork or coupling the two devices' language settings.
+On the companion, the pinned KaTrain tree already has `cn` and `tw` catalogs. Check the existing Simplified Chinese choice and font rendering. The review installer now pairs English and Simplified Chinese in its menu and key prompts. Its dependency diagnostics can still appear in English. The IZIS extension buttons, pairing popup, CLI and some server errors are English. Use upstream translation support for the upstream UI. Localize the small IZIS-specific pairing and recovery surfaces after the board UI has settled. Keep developer logs stable and retain raw upstream messages as optional diagnostic details. For error handling, Android should map stable outcomes to local messages when possible, while accepting older English-only companion replies. Avoid translating the entire fork or coupling the two devices' language settings.
 
 ## Language choice and API 25
 
@@ -50,7 +50,7 @@ Use standard `getString`, formatted strings and plurals. Pass display values int
 
 1. **Prepare the boundaries, 1–2 days.** Inventory resources; separate page/menu actions, persisted keys and text-based correction checks; wire the locale choice into activity and service contexts.
 2. **Translate in feature groups, 4–7 days.** Start with Home, connections and Match, then Library, analysis, review, board guidance, notifications, and the temporary phone setup page. Have a Simplified Chinese Go player review the full flows.
-3. **Fit and verify, 3–5 days.** Allow time for screen-reader labels, mixed Chinese/Latin layout, app recreation, and physical checks. Optional companion extension and installer translation adds roughly 1–3 days after checking upstream UI and fonts.
+3. **Fit and verify, 3–5 days.** Allow time for screen-reader labels, mixed Chinese/Latin layout, app recreation, and physical checks. Optional companion extension and remaining installer translation adds roughly 1–3 days after checking upstream UI and fonts.
 
 These ranges are estimates for one developer with an available reviewer and M339. They exclude finding hardware and release approval.
 

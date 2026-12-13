@@ -8,7 +8,7 @@ An IZIS electronic Go board looks like a board you would play on with a friend. 
 
 **IZIS Open Go** runs on the board. Put down a stone and the app reads the position. In a local AI game, **IZIS Open Companion** on your computer asks KataGo for a reply. The board lights the point and the screen gives you its coordinate. Put down the reply yourself, then play on. You can also load a game from your library, follow a professional's moves, guess the next play in a joseki, or try an AI variation.
 
-We built this as an independent open-source project for people who enjoy Go and electronic boards. The original IZIS launcher still talks to the sensors and LEDs. Our app uses that service while it is open and releases its connection when you exit, so the original apps can stay installed. Board commands stay on Android. The app checks what it sends, limits brightness and batches, and waits for MCU replies. Those limits reduce unnecessary traffic and lighting load. The board's electrical and thermal limits have not been measured. [How the hardware works](hardware/README.md)
+We built this as an independent open-source project for people who enjoy Go and electronic boards. The original IZIS launcher still talks to the sensors and LEDs. Our app uses that service while it is open and releases its connection when you exit, so the original apps can stay installed. Board commands stay on Android. The app checks commands and coordinates, limits brightness and batch size, and waits for the board controller to reply. It normally updates only the lights that change. The computer cannot send raw serial commands through the companion. Those limits reduce unnecessary traffic and lighting load. The board's electrical and thermal limits have not been measured. [How the hardware works](hardware/README.md)
 
 <img src="docs/presentation/screens/dark-setup.png" width="235" alt="Choose a local opponent on the IZIS touchscreen in dark mode"> <img src="smart-go/screens/library/light-grid.png" width="235" alt="Historical games with board thumbnails in light mode">
 
@@ -16,7 +16,7 @@ We built this as an independent open-source project for people who enjoy Go and 
 
 The **UniWin M339** is the tested board. For local AI, use a Windows x64 or Linux x86-64 computer on the same trusted network. You can review local SGFs without the computer.
 
-1. Get the APK and companion from the **same published release**. The public 0.9.2 release candidate uses the former Smart Go name. The 1.0 candidate is still in acceptance. [Downloads](https://github.com/pedante/IZIS-Open/releases) · [Release status](docs/RELEASE.md)
+1. Get the APK and companion from the **same published release**. The public 0.9.2 release candidate uses the former Smart Go name. The 1.0 candidate and its guided Setup ZIP are still under review. [Downloads](https://github.com/pedante/IZIS-Open/releases) · [Release status](docs/RELEASE.md)
 2. [Install, pair and play your first game](smart-go/desktop/QUICKSTART.md). Start with a clear board and a 9×9 match.
 3. [Find something to try in the player guide](smart-go/MANUAL.md), or [see how a session feels](docs/presentation/SHOWCASE.md).
 
