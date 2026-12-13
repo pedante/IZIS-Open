@@ -20,51 +20,75 @@ def folder(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_desktop_only_and_update(folder, monkeypatch):
+def test_desktop_update_repair_and_uninstall(folder, monkeypatch):
     calls = []
-    monkeypatch.setattr(guided, "desktop", lambda: calls.append("computer"))
+    (folder / board.APK).touch()
+    monkeypatch.setattr(guided, "desktop", lambda repair: calls.append(("computer", repair)))
     monkeypatch.setattr(guided, "board_step", lambda: calls.append("board"))
+    monkeypatch.setattr(guided, "startup", lambda: None)
     monkeypatch.setattr(guided, "script", calls.append)
-    answers(monkeypatch, "5", "2", "y", "4", "n", "4", "y", "n")
+    answers(monkeypatch, "1", "1", "y", "n", "y", "", "2", "y", "y", "n",
+            "", "3", "1", "y", "n", "", "4", "y")
     for _ in range(4):
         assert guided.main() == 0
-    assert calls == ["computer", "run", "computer", "board"]
+    assert calls == [("computer", False), "run", ("computer", False), "board", ("computer", True), "uninstall"]
 
 
-def test_missing_dependencies_stop_before_changes(folder, monkeypatch, capsys):
-    monkeypatch.setattr(guided.shutil, "which", lambda name: None)
-    answers(monkeypatch, "1", "n")
-    assert guided.main() == 1
-    assert "Git" in capsys.readouterr().out
-    assert not list(folder.iterdir())
+def test_language_remembered(folder, monkeypatch, capsys):
+    monkeypatch.setenv("IZIS_LANGUAGE", "1")
+    answers(monkeypatch, "2", "5", "", "5")
+    assert guided.main() == guided.main() == 0
+    output = capsys.readouterr().out
+    assert output.count("卸载") == 2 and "Uninstall" not in output
 
 
-def test_missing_adb_does_not_download(folder, monkeypatch):
+def test_missing_adb_does_not_download_without_consent(folder, monkeypatch):
     monkeypatch.setattr(guided.shutil, "which", lambda *args, **kwargs: None)
-    monkeypatch.setattr(guided.webbrowser, "open", lambda url: pytest.fail(url))
+    monkeypatch.setattr(guided.urllib.request, "urlopen", lambda *a, **k: pytest.fail())
     answers(monkeypatch, "")
-    with pytest.raises(SystemExit, match="Platform-Tools"):
-        guided.find_adb()
+    assert not guided.find_adb()
+
+
+def test_interrupted_download_does_not_install(folder, monkeypatch):
+    import io
+    target = folder / "adb"
+    monkeypatch.setattr(guided.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"partial"))
+    with pytest.raises(SystemExit):
+        guided.download_tools(target)
+    assert not target.exists()
 
 
 @pytest.mark.parametrize("devices", ["", "one unauthorized", "one offline"])
 def test_finish_computer_even_if_board_unavailable(folder, monkeypatch, capsys, devices):
-    monkeypatch.setattr(guided, "desktop", lambda: None)
-    monkeypatch.setattr(guided, "find_adb", lambda: None)
+    (folder / board.APK).touch()
+    monkeypatch.setattr(guided, "desktop", lambda repair: None)
+    monkeypatch.setattr(guided, "startup", lambda: None)
+    monkeypatch.setattr(guided, "find_adb", lambda: True)
     monkeypatch.setattr(board, "verify", lambda path: None)
     monkeypatch.setattr(board, "adb", lambda *args: "List of devices attached\n" + devices)
     monkeypatch.setattr(board, "install", lambda *args, **kwargs: pytest.fail("unexpected write"))
-    answers(monkeypatch, "1", "", "n", "3", "")
+    answers(monkeypatch, "1", "1", "y", "y", "1", "3", "n")
     assert guided.main() == 0
-    assert "option 3" in capsys.readouterr().out
-    assert guided.main() == 1
+    assert capsys.readouterr().out.count("Retry") == 2
 
 
-@pytest.mark.parametrize("address", ["example.com:5555", "8.8.8.8:1234", "192.168.1.1", "10.0.0.1:0", "-s"])
+def test_changed_board_address_retries_only_board(folder, monkeypatch):
+    guided.ADDRESS.write_text("192.168.1.1:5555")
+    monkeypatch.setattr(guided, "find_adb", lambda: True)
+    monkeypatch.setattr(board, "verify", lambda path: None)
+    monkeypatch.setattr(board, "adb", lambda *a, **k: "List of devices attached\n192.168.1.2:5555 device")
+    calls = []
+    monkeypatch.setattr(board, "install", lambda apk, serial, guided: calls.append(serial))
+    answers(monkeypatch, "2", "192.168.1.2")
+    guided.board_step()
+    assert calls == [guided.ADDRESS.read_text()] == ["192.168.1.2:5555"]
+
+
+@pytest.mark.parametrize("address", ["example.com:5555", "8.8.8.8:1234", "192.168.1.1:", "10.0.0.1:0", "-s"])
 def test_explicit_private_lan_target_only(address):
     with pytest.raises(ValueError):
         guided.network_target(address)
-    assert guided.network_target("192.168.1.20:5555") == "192.168.1.20:5555"
+    assert guided.network_target("192.168.1.20") == "192.168.1.20:5555"
 
 
 def test_choose_only_authorized_device(monkeypatch):
@@ -79,12 +103,21 @@ def test_choose_only_authorized_device(monkeypatch):
         board.select_device(devices, "absent", guided=True)
 
 
-@pytest.mark.parametrize("case", ["phone", "no_launcher", "unknown", "declined", "clean", "update", "bad_pull"])
+@pytest.mark.parametrize("case", ["phone", "no_launcher", "unknown", "declined", "clean", "update", "current", "bad_pull"])
 def test_board_write_and_readback(folder, monkeypatch, case):
     apk = folder / board.APK
     apk.write_bytes(b"signed")
     monkeypatch.setattr(board, "DIGEST", board.hashlib.sha256(apk.read_bytes()).hexdigest())
     monkeypatch.setattr(board.shutil, "which", lambda name: None)
+    old = b"old"
+    original = board.verify
+
+    def verify(path, *, existing=False):
+        if existing and path.read_bytes() == old:
+            return
+        original(path, existing=existing)
+
+    monkeypatch.setattr(board, "verify", verify)
     writes = []
     pulls = []
 
@@ -101,7 +134,7 @@ def test_board_write_and_readback(folder, monkeypatch, case):
         if "pull" in args:
             pulls.append(args)
             bad = case == "unknown" or (case == "bad_pull" and writes)
-            Path(args[-1]).write_bytes(b"other" if bad else apk.read_bytes())
+            Path(args[-1]).write_bytes(b"other" if bad else (apk.read_bytes() if writes or case == "current" else old))
             return ""
         if "dumpsys" in args:
             return "versionName=" + board.VERSION
@@ -111,9 +144,9 @@ def test_board_write_and_readback(folder, monkeypatch, case):
 
     monkeypatch.setattr(board, "adb", adb)
     answers(monkeypatch, "INSTALL" if case != "declined" else "")
-    if case in ("clean", "update"):
+    if case in ("clean", "update", "current"):
         board.install(apk, "board", guided=True)
-        assert len(pulls) == (1 if case == "clean" else 2)
+        assert len(pulls) == (2 if case == "update" else 1)
     else:
         with pytest.raises(SystemExit):
             board.install(apk, "board", guided=True)
@@ -135,8 +168,10 @@ def test_local_platform_tools_without_system_path(folder, monkeypatch):
     program = folder / ("adb.exe" if manage.WIN else "adb")
     program.touch(mode=0o700)
     monkeypatch.setenv("PATH", str(folder.parent))
-    guided.find_adb()
-    assert Path(guided.shutil.which("adb")) == program
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **k: "Android Debug Bridge")
+    monkeypatch.setenv("IZIS_ADB", "")
+    assert guided.find_adb()
+    assert Path(guided.os.environ["IZIS_ADB"]) == program
 
 
 def test_apk_changed_during_confirmation(folder, monkeypatch):

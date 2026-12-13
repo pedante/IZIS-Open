@@ -1,100 +1,115 @@
 """Install only the verified IZIS Open Go release. Never remove another application."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
 PACKAGE = "cn.izis.local.smartgo.dev"
-VERSION = "1.0.0-rc.1"
+VERSION = "1.0.0-rc.2"
 APK = f"IZIS-Open-Go-{VERSION}.apk"
-DIGEST = "90090ed9f56b38a51213cc6d98a4039b8f9bf1cbf8123849d348105bdca564e0"
+DIGEST = "3254e28f625484937737fd99221c6730b9ea2cd5565f34311225bc758da95b75"
 SIGNER = "c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc"
 
 
+def tr(en, zh):
+    return zh if os.getenv("IZIS_LANGUAGE") == "2" else en
+
+
 def adb(*args, timeout=240):
-    return subprocess.check_output(["adb", *args], stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=timeout).strip()
+    return subprocess.check_output([os.environ.get("IZIS_ADB", "adb"), *args], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace", timeout=timeout).strip()
 
 
 def select_device(output, selected, *, guided=False):
     devices = [line.split() for line in output.splitlines()[1:] if line.strip()]
     if not devices:
-        raise SystemExit("No board detected. Check the USB data cable or authorized LAN connection. / 未发现棋盘，请检查数据线或已授权的局域网连接。")
+        raise SystemExit(tr("We couldn’t find your IZIS board. Switch it on and connect it to the same Wi-Fi.", "没有找到棋盘。请开机，让棋盘和电脑连上同一个无线网络。"))
     for index, row in enumerate(devices, 1):
-        print(index, " ".join(row))
+        if len(devices) > 1:
+            print(index, row[0], next((x[6:] for x in row if x.startswith("model:")), ""))
     if guided and len(devices) > 1 and not selected:
-        choice = input("IZIS board number / 选择棋盘编号 (Enter = cancel): ").strip()
+        choice = input(tr("Which number is your board? ", "请选择棋盘编号：")).strip()
         if choice not in {str(n) for n in range(1, len(devices) + 1)}:
-            raise SystemExit("Cancelled.")
+            raise SystemExit(tr("Cancelled.", "已取消。"))
         selected = devices[int(choice) - 1][0]
     if len(devices) > 1 and not selected:
         raise SystemExit("Several devices. Repeat with --serial SERIAL for your IZIS.")
     row = next((r for r in devices if not selected or r[0] == selected), None)
     if not row or len(row) < 2 or row[1] != "device":
-        raise SystemExit("Device missing, unauthorized or offline. Unlock IZIS and check authorization. / 请解锁棋盘并检查授权。")
+        if row and "unauthorized" in row:
+            raise SystemExit(tr("Unlock your board. Approve only this computer if Android asks, then retry.", "请解锁棋盘。如果弹出授权提示，请只允许自己的电脑，然后重试。"))
+        raise SystemExit(tr("Board offline or unreachable. Check Wi-Fi and the board address.", "棋盘离线或无法连接。请检查无线网络和棋盘地址。"))
     return row[0]
 
 
 def verify(path, *, existing=False):
     digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
     if not existing and digest != DIGEST:
-        raise SystemExit(f"Select the original signed {APK} from this release. File missing or SHA-256 mismatch.")
+        raise SystemExit(tr(f"Missing or changed {APK} (SHA-256). Extract the complete Setup ZIP again.", "安装包缺失或已被修改，请重新解压完整安装包。"))
     # Exact file pin includes the signing block. Check Android's signature scheme too when SDK tools exist.
     signer = shutil.which("apksigner")
     if signer:
         result = subprocess.check_output([signer, "verify", "--print-certs", str(path.resolve())], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         if f"signer #1 certificate sha-256 digest: {SIGNER}" not in result.lower().splitlines():
-            raise SystemExit("Different signing certificate. Installation cancelled.")
+            raise SystemExit(tr("Different signing certificate. Installation cancelled.", "签名不符。安装已取消，请保留原应用。"))
     # Earlier updater pins for 0.9.2 with this certificate.
     elif existing and digest not in {
         DIGEST,
+        "90090ed9f56b38a51213cc6d98a4039b8f9bf1cbf8123849d348105bdca564e0",
         "533e47cd4302b664be9e7d073acd341683c829a986e0faf0af15602f961c5ed8",
         "6e87150e30211ef6d15b9320891790677fd13354d0c57a4dc1ed46191b8a9365",
     }:
-        raise SystemExit("Unknown installed build. Keep the existing app. Check its certificate with Android SDK apksigner.")
+        raise SystemExit(tr("Unknown installed build. Keep the existing app. Check its certificate with Android SDK apksigner.", "无法验证原应用的签名。请保留原应用，使用 Android SDK 的 apksigner 核对签名。"))
 
 
 def check_installed(target, *, existing=False):
     paths = adb(*target, "shell", "pm", "path", PACKAGE).splitlines()
     if not paths or not paths[0].startswith("package:/"):
-        raise SystemExit("Cannot read the installed APK. Keep the existing app and check the connection.")
+        raise SystemExit(tr("Cannot read the installed APK. Keep the existing app and check the connection.", "无法读取已安装的应用。请保留原应用并检查连接。"))
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "installed.apk"
         adb(*target, "pull", paths[0].removeprefix("package:"), str(path))
         verify(path, existing=existing)
+        return hashlib.sha256(path.read_bytes()).hexdigest() == DIGEST
 
 
 def install(apk, serial, *, guided=False):
     target = ("-s", serial)
     model = adb(*target, "shell", "getprop", "ro.product.model")
-    print("Target / 目标设备:", model, serial, "→ IZIS Open Go", VERSION)
+    print(tr("Your board", "目标棋盘"), model, serial, "→ IZIS Open Go", VERSION)
     if guided and (model.lower() != "uniwin m339" or not adb(
         *target, "shell", "pm", "path", "com.example.lxf.laucher2"
     ).startswith("package:/")):
-        raise SystemExit("Expected an IZIS UniWin M339 with the original launcher. No changes made.")
+        raise SystemExit(tr("Expected an IZIS UniWin M339 with the original launcher. No changes made.", "未找到带原厂启动器的 UniWin M339。没有进行更改。"))
     if int(adb(*target, "shell", "getprop", "ro.build.version.sdk")) < 25:
-        raise SystemExit("Requires Android API 25 or later.")
+        raise SystemExit(tr("Requires Android API 25 or later.", "需要安卓 7.1 或更新版本。"))
     if guided and f"package:{PACKAGE}" in adb(*target, "shell", "pm", "list", "packages", PACKAGE).splitlines():
-        print("Checking the existing app signature / 正在核对已安装版本的签名")
-        check_installed(target, existing=True)
-    print("Save and exit all board games. Keep the original launcher. / 请先保存并退出棋局，保留原厂启动器。")
-    if input("Type INSTALL to install or update / 输入 INSTALL 确认安装或更新: ") != "INSTALL":
-        raise SystemExit("Cancelled.")
+        print(tr("Checking the installed app…", "正在检查棋盘上的应用…"))
+        if check_installed(target, existing=True):
+            if f"versionName={VERSION}" not in adb(*target, "shell", "dumpsys", "package", PACKAGE).split():
+                raise SystemExit(tr("Unexpected board version. Keep the existing app.", "棋盘版本异常。请保留原应用。"))
+            print(tr("The board app is already up to date.", "棋盘应用已是本版本。"))
+            return
+    print(tr("Save and close any games first. Your games and settings will be kept.",
+             "请先保存并退出棋局。已有棋谱和设置会保留。"))
+    if input(tr("Install on this board? [y/N] ", "在这台棋盘上安装？[是/否] ")).strip().lower() not in ("install", "yes", "y", "是"):
+        raise SystemExit(tr("Cancelled.", "已取消。"))
     if guided:
         verify(apk)
-    print("Installing IZIS Open Go. Keep the device connected while Android prepares the app.", flush=True)
+    print(tr("Installing IZIS Open Go. Keep your board connected.", "正在安装 IZIS Open Go，请保持连接。"), flush=True)
     try:
         result = adb(*target, "install", "--no-streaming", "-r", str(apk.resolve()), timeout=900)
     except subprocess.TimeoutExpired:
-        raise SystemExit("Android may still be installing IZIS Open Go. Wait until the device responds, then rerun this updater. Keep the existing app and data.")
+        raise SystemExit(tr("Android may still be installing IZIS Open Go. Wait until the device responds, then rerun this updater. Keep the existing app and data.", "棋盘可能仍在安装应用，请等棋盘恢复响应后重试，保留原应用和数据。"))
     if "Success" not in result.splitlines():
         raise SystemExit(result)
     package = adb(*target, "shell", "dumpsys", "package", PACKAGE)
     if f"versionName={VERSION}" not in package.split():
-        raise SystemExit("Could not verify the installed version.")
+        raise SystemExit(tr("Could not verify the installed version.", "无法核实已安装的版本。"))
     check_installed(target)
-    print("Verified IZIS Open Go", VERSION, "on", serial)
+    print(tr("Verified IZIS Open Go", "已验证 IZIS Open Go"), VERSION)
 
 
 def main():

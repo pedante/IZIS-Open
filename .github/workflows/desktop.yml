@@ -1,7 +1,7 @@
 name: Desktop install
 on:
   push:
-    branches: [smart-go-v0.9.2, main]
+    branches: [smart-go-v0.9.2, main, rc2]
     paths: ['smart-go/desktop/**', '.github/workflows/desktop.yml']
 permissions:
   contents: read
@@ -22,14 +22,14 @@ jobs:
           $dest = Join-Path $env:RUNNER_TEMP 'IZIS Open 围棋'
           Copy-Item smart-go/desktop $dest -Recurse
           Set-Location $dest
-          @("1", "n", "n") | .\INSTALL-WINDOWS.bat
+          @("1", "1", "y", "n", "n") | .\INSTALL-WINDOWS.bat
           if ($LASTEXITCODE) { exit 1 }
           icacls runtime/local-9/pairing/key.pem
           $acl = Get-Acl runtime/local-9/pairing/key.pem
           $allowed = @([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18')
           if ($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -notin $allowed }) { throw 'Unexpected key access' }
           $identity = (Get-FileHash runtime/local-9/pairing/pairing.json).Hash
-          @("4", "y", "y", "n") | .\INSTALL-WINDOWS.bat
+          @("1", "2", "y", "y", "n") | .\INSTALL-WINDOWS.bat
           if ($LASTEXITCODE -or (Get-FileHash runtime/local-9/pairing/pairing.json).Hash -ne $identity) { exit 1 }
           $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $entry = Get-ItemProperty -LiteralPath $startup

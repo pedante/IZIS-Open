@@ -1,4 +1,5 @@
-"""Player-facing setup. Use only the standard library until install finishes."""
+"""Player-facing setup, shared by both launchers. Standard library only."""
+import hashlib
 import ipaddress
 import os
 from pathlib import Path
@@ -6,165 +7,266 @@ import platform
 import shutil
 import subprocess
 import sys
-import webbrowser
+import tempfile
+import urllib.request
+import zipfile
 
 import board
+from board import tr
 import manage
 
-MENU = """
-IZIS Open
-1. Complete installation (recommended) / 完整安装（推荐）
-2. Desktop companion only / 只安装电脑端
-3. IZIS board application only / 只安装棋盘端
-4. Update existing installation / 更新已有安装
-5. Exit / 退出"""
-TOOLS_URL = "https://developer.android.com/tools/releases/platform-tools"
-ERRORS = (OSError, ValueError, subprocess.SubprocessError, SystemExit)
+ERRORS = (OSError, ValueError, subprocess.SubprocessError, SystemExit, zipfile.BadZipFile)
+LANGUAGE = Path(".izis-language")
+ADDRESS = Path(".izis-board")
+LOG = Path(".izis-setup.log")
+# Stable archives checked against Google's repository2-3.xml, channel 0.
+TOOLS = {
+    "win": "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d",
+    "linux": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+}
 
 
 def yes(question):
-    return input(question + " [y/N] ").strip().lower() in ("y", "yes", "是")
+    return input(question + tr(" [y/N] ", " [是/否] ")).strip().lower() in ("y", "yes", "是", "1")
+
+
+def language():
+    old = LANGUAGE.read_text().strip() if LANGUAGE.exists() else ""
+    if old not in ("1", "2"):
+        old = ""
+    choice = os.environ.get("IZIS_BOOT", "")
+    while choice not in ("1", "2"):
+        choice = input("1. English    2. 简体中文 " + (f"[{old}] " if old else "") + "> ").strip() or old
+    LANGUAGE.write_text(choice)
+    os.environ["IZIS_LANGUAGE"] = choice
 
 
 def script(name):
     command = ["cmd.exe", "/d", "/c", name + ".bat"] if manage.WIN else ["bash", name + ".sh"]
-    if subprocess.run(command).returncode:
-        raise SystemExit("Check the message above and QUICKSTART.md. / 请查看上方提示和安装指南。")
+    with LOG.open("a", encoding="utf-8") as log:
+        output = {} if name == "run" else dict(stdout=log, stderr=subprocess.STDOUT)
+        if subprocess.run(command, **output).returncode:
+            raise SystemExit(tr("Close Companion, check your internet connection and retry. Details in .izis-setup.log.",
+                                "请关闭电脑端，检查网络后重试。详情见 .izis-setup.log。"))
 
 
-def desktop():
+def desktop(repair):
     if sys.maxsize <= 2**32 or platform.machine().lower() not in ("amd64", "x86_64") or sys.platform not in ("win32", "linux"):
-        raise SystemExit("Use Windows or Linux x64. / 请使用 64 位 Windows 或 Linux。")
-    if not os.access(".", os.W_OK):
-        raise SystemExit("Extract the ZIP to a writable private folder. / 请解压到自己的可写目录。")
+        raise SystemExit(tr("Use Windows or Linux x64.", "请使用 64 位 Windows 或 Linux。"))
+    if manage.WIN:
+        git = Path(os.environ["LOCALAPPDATA"]) / "Programs/Git/cmd"
+        if not shutil.which("git") and not (git / "git.exe").exists() and shutil.which("winget") and yes(tr(
+                "Install Git for your account using Windows Package Manager?", "通过 Windows 程序包管理器为当前用户安装 Git？")):
+            subprocess.run(["winget", "install", "--id", "Git.Git", "-e", "--source", "winget", "--scope", "user"])
+        if (git / "git.exe").exists():
+            os.environ["PATH"] += os.pathsep + str(git)
+    else:
+        for path in (Path("run.sh"), Path("uninstall.sh")):
+            path.chmod(path.stat().st_mode | 0o100)
+        if not (shutil.which("flock") and (shutil.which("python3.13") or shutil.which("uv") or Path(".venv/bin/python").exists())):
+            raise SystemExit(tr("Install util-linux and Python 3.13 with venv and Tk, or uv, through your software manager.",
+                                "请用软件管理器安装 util-linux 和带 venv、Tk 的 Python 3.13，或安装 uv。"))
     try:
         manage.tools()
     except SystemExit as error:
-        print(error)
-        if manage.WIN:
-            print("Install Git for Windows with OpenSSL and check curl. / 请安装带 OpenSSL 的 Git 并检查 curl。")
-            if yes("Open https://gitforwindows.org/ ? / 打开下载页？"):
-                webbrowser.open("https://gitforwindows.org/")
-            raise SystemExit("Reopen this installer after setup. / 安装后重新打开本程序。")
-        raise SystemExit("In Software, install Git, OpenSSL and curl. / 请用软件管理器安装 Git、OpenSSL 和 curl。")
-    if not manage.WIN:
-        if not shutil.which("flock"):
-            raise SystemExit("Install util-linux (flock) from your software manager.")
-        if not (Path(".venv/bin/python").exists() or shutil.which("python3.13") or shutil.which("uv")):
-            raise SystemExit("Install Python 3.13 with venv or uv from your software manager.")
-        if not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
-            print("Use a graphical desktop to start Companion. / 启动电脑端需要图形桌面。")
-        for path in (Path("run.sh"), Path("uninstall.sh")):
-            if not os.access(path, os.X_OK):
-                path.chmod(path.stat().st_mode | 0o100)
-    print("Installing KaTrain and testing KataGo. Stay online. / 正在安装 KaTrain 并试运行 KataGo，请保持联网。", flush=True)
+        print(str(error).split(".")[0] if tr(True, False) else "缺少组件 " + str(error).split()[1].rstrip("."))
+        raise SystemExit(tr("Install Git with OpenSSL and curl from gitforwindows.org or your software manager.",
+                            "请从 gitforwindows.org 或系统软件管理器安装 Git、OpenSSL 和 curl。"))
+    python = Path(".venv/Scripts/python.exe" if manage.WIN else ".venv/bin/python")
+    if not repair and python.exists() and manage.ENGINE.exists() and manage.MODEL.exists() and (manage.profile() / "config.json").exists():
+        print(tr("Checking the existing installation…", "正在检查已有安装…"))
+        with LOG.open("a") as log:
+            if not subprocess.run([str(python), "-X", "utf8", "-c",
+                                   "import tkinter, websockets; from manage import verify; verify()"],
+                                  stdout=log, stderr=subprocess.STDOUT).returncode:
+                return
+    print(tr("Installing Companion and testing KataGo. Stay online. This may take a few minutes.",
+             "正在安装电脑端并试运行 KataGo，可能需要几分钟，请保持联网。"), flush=True)
     script("install")
-    print("Computer ready. KataGo played a move. / 电脑端安装成功，KataGo 已通过试下测试。")
-    if yes("Start Companion at login? / 登录电脑时自动启动？"):
-        try:
-            manage.startup()
-        except ERRORS as error:
-            print("Login startup unchanged / 登录启动设置未更改:", error)
+    if subprocess.run([str(python), "-c", "import tkinter"], stderr=subprocess.DEVNULL).returncode:
+        raise SystemExit(tr("Install Tk for Python 3.13 to show connection requests.", "请安装 Python 3.13 的 Tk 组件以显示连接请求。"))
+
+
+def download_tools(folder):
+    system = "win" if manage.WIN else "linux"
+    url = f"https://dl.google.com/android/repository/platform-tools_r37.0.3-{system}.zip"
+    folder.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+        archive = Path(tmp) / "tools.zip"
+        with urllib.request.urlopen(url, timeout=60) as response:
+            data = response.read(12_000_000)
+        if hashlib.sha256(data).hexdigest() != TOOLS[system]:
+            raise SystemExit(tr("Incomplete or changed download. Nothing installed. Retry.", "下载不完整或校验失败，未安装。请重试。"))
+        archive.write_bytes(data)
+        with zipfile.ZipFile(archive) as package:
+            package.extractall(tmp)
+        source = Path(tmp) / "platform-tools"
+        if not manage.WIN:
+            (source / "adb").chmod(0o700)
+        source.rename(folder)
 
 
 def find_adb():
-    if shutil.which("adb"):
-        return
-    folders = [Path("platform-tools")]
-    for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
-        if os.getenv(name):
-            folders.append(Path(os.environ[name]) / "platform-tools")
-    if not any(shutil.which("adb", path=str(folder.resolve())) for folder in folders):
-        print("Google Platform-Tools: " + TOOLS_URL)
-        print("Download for your system and extract platform-tools beside this installer.")
-        print("下载对应系统的压缩包，把解压出的 platform-tools 文件夹放在安装程序旁。")
-        if yes("Open Google's download page? / 打开谷歌官方下载页？"):
-            webbrowser.open(TOOLS_URL)
-            input("Press Enter after extracting / 解压后按回车 ")
-    for folder in folders:
-        if shutil.which("adb", path=str(folder.resolve())):
-            os.environ["PATH"] += os.pathsep + str(folder.resolve())
-            return
-    raise SystemExit("Platform-Tools missing / 未找到 platform-tools。")
+    folder = Path(".izis-tools/37.0.3")
+    paths = [folder, Path("platform-tools")]
+    paths += [Path(os.environ[key]) / "platform-tools" for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT") if os.getenv(key)]
+    if manage.WIN:
+        paths.append(Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk/platform-tools")
+    else:
+        paths.append(Path.home() / "Android/Sdk/platform-tools")
+
+    def works(path):
+        if path:
+            try:
+                if "Android Debug Bridge" in subprocess.check_output([path, "version"], timeout=10, stderr=subprocess.PIPE, text=True):
+                    os.environ["IZIS_ADB"] = path
+                    return True
+            except ERRORS:
+                pass
+        return False
+
+    if works(shutil.which("adb")) or any(works(shutil.which("adb", path=str(p.resolve()))) for p in paths):
+        return True
+    print(tr("We need a small Android tool to install the app on your board.",
+             "在棋盘上安装应用需要一个安卓小工具。"))
+    print(tr("Google SDK terms", "Google SDK 使用条款"), "https://developer.android.com/studio/terms")
+    if not yes(tr("Accept the terms and download from Google into this folder?", "同意条款并从 Google 下载到本目录？")):
+        return False
+    if not folder.exists():
+        download_tools(folder)
+    if not works(shutil.which("adb", path=str(folder.resolve()))):
+        raise SystemExit(tr("The Android tool won’t run. Check .izis-tools and your system permissions.",
+                            "安卓工具无法运行。请检查 .izis-tools 目录及权限。"))
+    return True
 
 
 def network_target(value):
-    host, _, port = value.partition(":")
-    try:
-        address = ipaddress.IPv4Address(host)
-    except ipaddress.AddressValueError:
-        raise ValueError("Check the board address, e.g. 192.168.1.20:5555 / 请检查棋盘地址和端口。") from None
+    host, sep, port = value.partition(":")
+    if not sep:
+        port = "5555"
+    address = ipaddress.IPv4Address(host)
     if not any(address in ipaddress.ip_network(block) for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
-        raise ValueError("Use the board's private IPv4 address on your trusted LAN.")
+        raise ValueError()
     if not port.isdecimal() or not 1 <= int(port) <= 65535:
-        raise ValueError("Enter the board address and port, e.g. 192.168.1.20:5555")
+        raise ValueError()
     return f"{address}:{int(port)}"
 
 
 def board_step():
+    print(tr("Install the board app once. After that, connect to the computer inside the app to play.",
+             "先在棋盘上安装应用。以后下棋时直接在应用里连接电脑。"))
     apk = Path(board.APK)
-    board.verify(apk)
-    print("Signed APK verified / 已核对签名安装包:", apk)
-    print("Connect by USB if supported. Unlock IZIS and approve only your computer on the board.")
-    print("若棋盘支持 USB 调试，请连接数据线并解锁棋盘，只授权自己的电脑。")
-    print("For an already authorized LAN connection, enter the board's IP:port. / 已授权的局域网连接可输入棋盘 IP:端口。")
-    value = input("Enter = detect / 回车检测, S = later / 稍后安装: ").strip()
-    if value.lower() == "s":
-        raise SystemExit("Skipped / 已跳过")
-    find_adb()
-    selected = network_target(value) if value else None
-    if selected:
-        print(board.adb("connect", selected, timeout=20))
-    serial = board.select_device(board.adb("devices", "-l"), selected, guided=True)
-    board.install(apk, serial, guided=True)
-    print("Board installation verified / 棋盘端安装并校验成功。")
+    selected = ADDRESS.read_text().strip() if ADDRESS.exists() else ""
+    while True:
+        try:
+            board.verify(apk)
+            if not find_adb():
+                return
+            devices = board.adb("devices", "-l")
+            if selected:
+                try:
+                    selected = network_target(selected)
+                except ValueError:
+                    raise SystemExit(tr("Check the board address, e.g. 192.168.1.20.", "请核对棋盘地址，例如 192.168.1.20。")) from None
+            if selected and not any(line.startswith(selected + "\tdevice") for line in devices.splitlines()):
+                board.adb("connect", selected, timeout=20)
+                devices = board.adb("devices", "-l")
+            serial = board.select_device(devices, selected or None, guided=True)
+            board.install(apk, serial, guided=True)
+            if ":" in serial:
+                ADDRESS.write_text(network_target(serial))
+            print(tr("Board ready. Open IZIS Open Go.", "棋盘已就绪。请打开 IZIS Open Go。"))
+            return
+        except ERRORS as error:
+            report(error, tr("Check your connection and keep the existing board app.", "请检查连接，保留棋盘上的原应用。"))
+        print(tr("1. Retry    2. Help or change board address    3. Finish later",
+                 "1. 重试    2. 连接帮助或更改棋盘地址    3. 稍后安装"))
+        choice = input("> ").strip()
+        if choice == "2":
+            print(tr("On your board, open Android Settings → Wi-Fi and tap the connected network. Look for IP address.\n"
+                     "Use only your own trusted Wi-Fi. Network installation must already be available on the board.\n"
+                     "If asked, unlock the board and approve only this computer.",
+                     "在棋盘的安卓设置中打开 WLAN，点已连接的网络，查看 IP 地址。\n"
+                     "请只使用可信的家庭网络。棋盘需已支持网络安装。若弹出提示，请解锁棋盘，只允许本机。"))
+            selected = input(tr("Board IP address (Enter to detect again) ", "棋盘 IP 地址（回车重新检测）")).strip()
+        elif choice != "1":
+            return
+
+
+def report(error, hint):
+    with LOG.open("a", encoding="utf-8") as log:
+        print(repr(error), getattr(error, "stderr", ""), file=log)
+    print(error if isinstance(error, SystemExit) else hint)
+
+
+def startup():
+    print(tr("Companion waits for your board and starts KataGo when needed.", "电脑端会等待棋盘连接，需要时自动启动 KataGo。"))
+    enable = yes(tr("Automatically start IZIS Open Companion when you sign in to your computer?", "登录电脑时自动启动 IZIS Open 电脑端吗？"))
+    manage.startup(remove=not enable)
 
 
 def main():
     os.chdir(manage.ROOT)
-    print(MENU)
+    os.umask(0o077)
+    language()
+    print(tr("\nIZIS Open\n1. Install IZIS Open\n2. Update IZIS Open\n3. Repair or change settings\n4. Uninstall\n5. Exit",
+             "\nIZIS Open\n1. 安装 IZIS Open\n2. 更新 IZIS Open\n3. 修复或更改设置\n4. 卸载\n5. 退出"))
     choice = input("> ").strip()
-    while choice not in ("1", "2", "3", "4", "5"):
-        choice = input("1–5 > ").strip()
-    if choice == "5":
-        return 0
     if choice == "4":
-        print("Use the new ZIP in your existing folder. Close both apps and back up runtime and external profiles.")
-        print("请将新版解压到原目录，退出两端应用，备份 runtime 和自定义配置目录。")
-        if not yes("Ready to update? / 开始更新？"):
+        if yes(tr("Close Companion. Remove its private environment and automatic startup? Keep games, settings and the board app.",
+                  "请关闭电脑端。移除电脑端运行环境和自动启动项？保留棋谱、设置和棋盘应用。")):
+            script("uninstall")
+        return 0
+    if choice == "3":
+        repair = input(tr("1. Repair Companion    2. Install or update board app    3. Automatic startup    Enter to exit\n> ",
+                          "1. 修复电脑端    2. 安装或更新棋盘应用    3. 自动启动    回车退出\n> ")).strip()
+        if repair == "3":
+            startup()
             return 0
-    if choice != "3":
-        try:
-            desktop()
-        except ERRORS as error:
-            print("Computer setup stopped / 电脑端安装中止:", error)
-            print("Keep your files. Fix the issue and rerun setup. / 请保留文件，排除问题后重新运行。")
-            return 1
-    if choice != "2":
-        try:
+        if repair == "2":
             board_step()
+            return 0
+        if repair != "1":
+            return 0
+    elif choice not in ("1", "2"):
+        return 0
+    if choice == "2":
+        print(tr("Extract the new Setup ZIP over your original folder first. Back up runtime and custom profiles.",
+                 "请先备份 runtime 和自定义配置，再把新版完整安装包解压到原目录。"))
+    if not yes(tr("Close Companion. Check this computer, install missing parts and test KataGo? You can skip the board later.",
+                  "请关闭电脑端。检查本机、安装所需组件并测试 KataGo？之后可以跳过棋盘安装。")):
+        return 0
+    while True:
+        try:
+            desktop(choice == "3")
+            break
         except ERRORS as error:
-            print("Board installation incomplete / 棋盘端安装未确认:", error)
-            print("Keep the app and data. Rerun option 3 later. / 不要卸载或清除数据，稍后可选 3 重试。")
-            if choice == "3":
+            report(error, tr("Check the installation folder and internet connection.", "请检查安装目录和网络连接。"))
+            if not yes(tr("Retry?", "重试？")):
                 return 1
-    if choice != "3":
-        start = "run.bat" if manage.WIN else "./run.sh"
-        print("To start later / 下次启动:", start)
-        if yes("Start Companion now? / 现在启动电脑端？"):
-            print("Keep this window private. On the board choose New Game → Set up Local Computer → Find local computer.")
-            print("Check the fingerprint here before entering the pairing key. Save and test the connection.")
-            print("请勿分享此窗口。棋盘上按上述路径查找电脑，核对指纹后再输入配对密钥，保存并测试连接。", flush=True)
-            try:
-                script("run")
-            except ERRORS as error:
-                print("Companion stopped / 电脑端已停止:", error)
-                return 1
+    print(tr("Computer ready. KataGo played a move.", "电脑端已就绪，KataGo 已通过试下测试。"))
+    try:
+        startup()
+    except ERRORS as error:
+        report(error, tr("Check startup settings.", "请检查自动启动设置。"))
+    if choice != "3" and Path(board.APK).exists() and yes(tr("Check or install the board app now?", "现在检查或安装棋盘应用？")):
+        board_step()
+    elif choice != "3" and not Path(board.APK).exists():
+        print(tr("For the board app, use the complete Setup ZIP.", "安装棋盘应用请使用完整安装包。"))
+    print(tr("To start later, open", "以后启动请打开"), "run.bat" if manage.WIN else "./run.sh")
+    if yes(tr("Start Companion now?", "现在启动电脑端？")):
+        print(tr("On the board open Connections → Find my computer. Compare both numbers before approving.",
+                 "在棋盘上打开 Connections，选择 Find my computer。请确认两边数字一致后再同意。"), flush=True)
+        script("run")
     return 0
 
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        result = main()
     except (KeyboardInterrupt, EOFError):
-        sys.exit("Setup interrupted. Let Android finish before retrying. / 安装中断，请等棋盘处理完毕再重试。")
+        sys.exit(tr("Interrupted. Let the board finish before retrying.", "操作中断，请等棋盘处理完毕后再重试。"))
+    except ERRORS as error:
+        report(error, tr("Extract the Setup ZIP into a private writable folder.", "请解压到自己的可写目录。"))
+        sys.exit(1)
+    sys.exit(result)

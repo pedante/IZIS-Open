@@ -102,3 +102,6 @@ captures/
 *.img
 *.qcow2
 *.bin
+
+# Local installer preferences, diagnostics and Google tools
+.izis-*
