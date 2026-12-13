@@ -2,7 +2,7 @@
 
 Play Go with real stones on the UniWin M339. Smart Go brings local KataGo opponents, guided game review and Josekipedia study to the board's touchscreen. The original manufacturer launcher stays installed and provides access to the board sensors and lights.
 
-**[Download the 0.9.2 release candidate](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.1)** · [Install](smart-go/desktop/QUICKSTART.md) · [Player's guide](smart-go/MANUAL.md) · [Test status](smart-go/V0.9_STATUS.md)
+**[Download the 0.9.2 release candidate](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.2)** · [Install](smart-go/desktop/QUICKSTART.md) · [Player's guide](smart-go/MANUAL.md) · [Test status](smart-go/V0.9_STATUS.md)
 
 <img src="smart-go/screens/dark-home.png" width="245" alt="Smart Go home in dark mode"> <img src="smart-go/screens/light-setup.png" width="245" alt="Choosing a local opponent in light mode">
 

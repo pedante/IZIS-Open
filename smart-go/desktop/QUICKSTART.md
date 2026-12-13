@@ -4,7 +4,7 @@ Use a private folder on your own computer. Leave it in place after setup. Connec
 
 ## Get the files
 
-Download the desktop ZIP and **Smart-Go-0.9.2.apk** from [the release candidate](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.1). Extract the ZIP, put the APK next to the scripts, and open a terminal there. Alternatively use Git and place the APK in the desktop directory.
+Download the desktop ZIP and **Smart-Go-0.9.2.apk** from [the release candidate](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.2). Extract the ZIP, put the APK next to the scripts, and open a terminal there. Alternatively use Git and place the APK in the desktop directory.
 
 ```sh
 git clone -b smart-go-v0.9.2 https://github.com/pedante/IZIS-Open.git
@@ -46,7 +46,7 @@ The simplest option is to copy the APK to USB storage and open it on IZIS if the
 1. Save your games and exit Smart Go. Keep the original launcher installed.
 2. Run `.venv/bin/python board.py` on Linux or `.venv\Scripts\python.exe board.py` on Windows. The helper accepts only this release's signed APK. Use `--apk "path to APK"` if necessary.
 3. If prompted to choose a device, rerun with `--serial SERIAL` using the value in the displayed list. If offline, reconnect. If unauthorized, approve the computer on IZIS.
-4. Check the device name. Type **INSTALL**. Android performs an in-place install and checks signing compatibility. The helper verifies installed version and bytes. If signing differs, keep the old installation and contact the maintainer. Never uninstall to bypass a mismatch.
+4. Check the device name. Type **INSTALL**. Android performs an in-place install and checks signing compatibility. The helper verifies installed version and bytes. On slow systems leave the cable connected and allow up to 15 minutes. If installation times out, let Android finish before running the helper again. If signing differs, keep the old installation and contact the maintainer. Never uninstall to bypass a mismatch.
 
 ## First connection
 
