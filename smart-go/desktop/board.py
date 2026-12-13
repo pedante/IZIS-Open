@@ -1,0 +1,82 @@
+"""Install only the verified Smart Go release. Never remove another application."""
+import argparse
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+PACKAGE = "cn.izis.local.smartgo.dev"
+VERSION = "0.9.2"
+APK = f"Smart-Go-{VERSION}.apk"
+DIGEST = "6e87150e30211ef6d15b9320891790677fd13354d0c57a4dc1ed46191b8a9365"
+SIGNER = "c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc"
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True, errors="replace", timeout=240).strip()
+
+
+def select_device(output, selected):
+    devices = [line.split() for line in output.splitlines()[1:] if line.strip()]
+    if not devices:
+        raise SystemExit("No device. Connect IZIS, enable ADB and accept the authorization prompt.")
+    for row in devices:
+        print(" ".join(row))
+    if len(devices) > 1 and not selected:
+        raise SystemExit("Several devices. Repeat with --serial SERIAL for your IZIS.")
+    row = next((r for r in devices if not selected or r[0] == selected), None)
+    if not row or row[1] != "device":
+        raise SystemExit("Device missing, unauthorized or offline. Unlock IZIS, authorize this computer and reconnect.")
+    return row[0]
+
+
+def verify(path):
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != DIGEST:
+        raise SystemExit(f"Select the original signed {APK} from this release. File missing or SHA-256 mismatch.")
+    # Exact file pin includes the signing block. Check Android's signature scheme too when SDK tools exist.
+    signer = shutil.which("apksigner")
+    if signer:
+        result = subprocess.check_output([signer, "verify", "--print-certs", str(path.resolve())], text=True)
+        if SIGNER not in result.lower():
+            raise SystemExit("Different signing certificate. Installation cancelled.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--serial")
+    parser.add_argument("--apk", type=Path, default=Path(__file__).with_name(APK))
+    parser.add_argument("--check", action="store_true", help="Verify APK only")
+    args = parser.parse_args()
+    verify(args.apk)
+    print("Verified exact signed build", VERSION, "certificate SHA-256", SIGNER)
+    if args.check:
+        return
+    if not shutil.which("adb"):
+        raise SystemExit("Install Android Platform Tools and add adb to PATH. See QUICKSTART.md.")
+    serial = select_device(adb("devices", "-l"), args.serial)
+    target = ("-s", serial)
+    print("Device", adb(*target, "shell", "getprop", "ro.product.model"))
+    if int(adb(*target, "shell", "getprop", "ro.build.version.sdk")) < 25:
+        raise SystemExit("Requires Android API 25 or later.")
+    if input("Exit Smart Go and stock board games first. Type INSTALL to install or update Smart Go: ") != "INSTALL":
+        raise SystemExit("Cancelled.")
+    result = adb(*target, "install", "--no-streaming", "-r", str(args.apk.resolve()))
+    if "Success" not in result:
+        raise SystemExit(result)
+    package = adb(*target, "shell", "dumpsys", "package", PACKAGE)
+    if f"versionName={VERSION}" not in package:
+        raise SystemExit("Could not verify the installed version.")
+    remote = adb(*target, "shell", "pm", "path", PACKAGE).splitlines()[0].removeprefix("package:")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "installed.apk"
+        adb(*target, "pull", remote, str(path))
+        verify(path)
+    print("Verified Smart Go", VERSION, "on", serial, "Open Smart Go and select New Game.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"ADB check failed: {error}. Keep existing data. Check authorization and the signing identity.")
