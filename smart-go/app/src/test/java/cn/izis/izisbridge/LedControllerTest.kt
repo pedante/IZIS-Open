@@ -6,7 +6,7 @@ import org.junit.Test
 class LedControllerTest {
     @Test fun mixedRecommendationTiersFitOneAcknowledgedBatch() {
         for (level in listOf(3, 6, 8)) {
-            val points = listOf(0x000800, 0x000006, 0x000500, 0x000008)
+            val points = listOf(0x000800, JosekiPreference.GOOD.ledRgb, JosekiPreference.IDEAL.ledRgb, 0x000008)
                 .mapIndexed { i, rgb -> i + 1 to LedController.color(rgb, level) }.toMap()
             assertTrue(LedController.allowed(LedController.batch(points)))
             assertNotEquals(points[1], points[3])

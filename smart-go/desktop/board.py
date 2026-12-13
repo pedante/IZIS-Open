@@ -9,12 +9,12 @@ import tempfile
 PACKAGE = "cn.izis.local.smartgo.dev"
 VERSION = "0.9.2"
 APK = f"Smart-Go-{VERSION}.apk"
-DIGEST = "6e87150e30211ef6d15b9320891790677fd13354d0c57a4dc1ed46191b8a9365"
+DIGEST = "533e47cd4302b664be9e7d073acd341683c829a986e0faf0af15602f961c5ed8"
 SIGNER = "c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc"
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *args], text=True, errors="replace", timeout=240).strip()
+    return subprocess.check_output(["adb", *args], stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=240).strip()
 
 
 def select_device(output, selected):
@@ -37,7 +37,7 @@ def verify(path):
     # Exact file pin includes the signing block. Check Android's signature scheme too when SDK tools exist.
     signer = shutil.which("apksigner")
     if signer:
-        result = subprocess.check_output([signer, "verify", "--print-certs", str(path.resolve())], text=True)
+        result = subprocess.check_output([signer, "verify", "--print-certs", str(path.resolve())], stdin=subprocess.DEVNULL, text=True)
         if SIGNER not in result.lower():
             raise SystemExit("Different signing certificate. Installation cancelled.")
 
@@ -78,5 +78,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (EOFError, OSError, ValueError, subprocess.SubprocessError) as error:
         raise SystemExit(f"ADB check failed: {error}. Keep existing data. Check authorization and the signing identity.")

@@ -154,7 +154,7 @@ internal fun josekiMetadata(node: StudyNode): JSONObject? =
     node[JP_DATA].takeIf { it.isNotBlank() }?.let { JSONObject(it) }
 
 internal enum class JosekiPreference(val label: String, val screenRgb: Int, val ledRgb: Int) {
-    IDEAL("Ideal move", 0x176342, 0x000500), GOOD("Good move", 0x265887, 0x000006),
+    IDEAL("Ideal move", 0x176342, 0x000300), GOOD("Good move", 0x265887, 0x000006),
     BAD("Bad move", 0x962e37, 0x080000), TRICK("Trick move", 0x80500a, 0x040400),
     QUESTION("Question", 0x68437a, 0x080808)
 }
