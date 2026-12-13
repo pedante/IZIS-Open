@@ -34,3 +34,25 @@ def test_removal_keeps_data_and_unowned_paths(tmp_path, monkeypatch):
     assert env.exists() and profile.exists()
     manage.uninstall(False)
     assert not env.exists() and profile.exists()
+
+
+def test_slow_install_does_not_repeat_or_remove(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["board.py"])
+    monkeypatch.setattr(board, "verify", lambda path: None)
+    monkeypatch.setattr(board.shutil, "which", lambda name: name)
+    monkeypatch.setattr("builtins.input", lambda prompt: "INSTALL")
+    calls = []
+
+    def respond(command, **kwargs):
+        calls.append(command)
+        if "install" in command:
+            assert kwargs["timeout"] == 900
+            raise board.subprocess.TimeoutExpired(command, kwargs["timeout"])
+        assert kwargs["timeout"] == 240
+        return "List of devices attached\none device" if "devices" in command else "25"
+
+    monkeypatch.setattr(board.subprocess, "check_output", respond)
+    with pytest.raises(SystemExit, match="still be installing"):
+        board.main()
+    assert sum("install" in cmd for cmd in calls) == 1
+    assert all("uninstall" not in cmd for cmd in calls)

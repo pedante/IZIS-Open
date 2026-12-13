@@ -13,8 +13,8 @@ DIGEST = "533e47cd4302b664be9e7d073acd341683c829a986e0faf0af15602f961c5ed8"
 SIGNER = "c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc"
 
 
-def adb(*args):
-    return subprocess.check_output(["adb", *args], stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=240).strip()
+def adb(*args, timeout=240):
+    return subprocess.check_output(["adb", *args], stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=timeout).strip()
 
 
 def select_device(output, selected):
@@ -61,7 +61,11 @@ def main():
         raise SystemExit("Requires Android API 25 or later.")
     if input("Exit Smart Go and stock board games first. Type INSTALL to install or update Smart Go: ") != "INSTALL":
         raise SystemExit("Cancelled.")
-    result = adb(*target, "install", "--no-streaming", "-r", str(args.apk.resolve()))
+    print("Installing Smart Go. Keep the device connected while Android prepares the app.", flush=True)
+    try:
+        result = adb(*target, "install", "--no-streaming", "-r", str(args.apk.resolve()), timeout=900)
+    except subprocess.TimeoutExpired:
+        raise SystemExit("Android may still be installing Smart Go. Wait until the device responds, then rerun this updater. Keep the existing app and data.")
     if "Success" not in result:
         raise SystemExit(result)
     package = adb(*target, "shell", "dumpsys", "package", PACKAGE)
