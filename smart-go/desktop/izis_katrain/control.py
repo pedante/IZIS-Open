@@ -124,7 +124,7 @@ class DesktopSession:
             cursor = cursor.parent
         path.reverse()
         signature = (id(game), tuple(path), game.end_result, self.play.evaluation_revision,
-                     self.play.opponent_speed, self.play.visits, self.play.after_each)
+                     self.play.visits, self.play.after_each, self.play.opponent_speed)
         self.last_analysis = getattr(self.app.engine, "last_analysis_response", None)
         if signature != self.signature:
             if not self.review:
@@ -153,8 +153,10 @@ class DesktopSession:
                 self.save_error = True
                 raise ControlError("Autosave failed; free desktop storage before continuing") from None
             self.save_error = False
+            # A speed-only autosave must not invalidate physical guidance or pending moves.
+            if self.signature is None or self.signature[:-1] != signature[:-1]:
+                self.revision += 1
             self.signature = signature
-            self.revision += 1
         return json.loads((self.directory / f"{self.game_id}.json").read_text())
 
     def quality(self, node):

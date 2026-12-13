@@ -153,7 +153,9 @@ class ServiceGameplayTest {
                 i.runOnMainSync {
                     val busy = TrainingService::class.java.getDeclaredField("desktopBusy").apply { isAccessible = true }
                     if (!standalone) busy.setBoolean(s, true)
-                    s.startGame(9, if (automatic) "W" else "B", false, "ai:default") { ok -> started = ok }
+                    val options = if (standalone || automatic) JSONObject() else
+                        JSONObject("""{"program":"katrain","strength":"rank","rank":"10k","threshold":null}""")
+                    s.startGame(9, if (automatic) "W" else "B", false, "ai:default", options) { ok -> started = ok }
                     if (!standalone) {
                         assertNull(started)
                         try { s.newGame(9, "W", false, "ai:default"); fail("Duplicate New Game") } catch (_: IllegalStateException) {}
@@ -197,6 +199,10 @@ class ServiceGameplayTest {
                     if (standalone) {
                         onView(withContentDescription("Game menu")).perform(click())
                         onView(withText("Settings")).perform(click())
+                        androidx.test.espresso.Espresso.pressBack()
+                        scenario.onActivity { assertEquals("Match", it.page) }
+                        onView(withContentDescription("Game menu")).perform(click())
+                        onView(withText("Settings")).perform(click())
                         onView(withText("Confirm physical move")).perform(scrollTo(), click())
                     } else {
                         var sent = false
@@ -222,6 +228,24 @@ class ServiceGameplayTest {
                 }
                 send(resulting)
                 waitFor { if (standalone) s.sync.ready else s.desktop?.optBoolean("ready") == true }
+                if (!standalone && !automatic) {
+                    val before = s.desktop!!
+                    for (speed in listOf(OpponentSpeed.FAST, OpponentSpeed.DEEP)) {
+                        onView(withContentDescription("Game menu")).perform(click())
+                        if (speed == OpponentSpeed.FAST) onView(withText("Settings")).perform(click())
+                        onView(withText("AI playing speed")).perform(click())
+                        onView(withText("${speed.label} · up to ${speed.visits} visits")).perform(click())
+                        waitFor { mainState { s.desktop?.optString("opponent_speed") == speed.name } }
+                        scenario.onActivity { assertEquals("Match", it.page) }
+                        val after = s.desktop!!
+                        for (key in listOf("game_id", "controller_epoch", "depth", "stones", "next_player"))
+                            assertEquals(key, before.get(key).toString(), after.get(key).toString())
+                        assertEquals(before.getJSONObject("record").getString("sgf"), after.getJSONObject("record").getString("sgf"))
+                        assertTrue(s.position.ready(SystemClock.elapsedRealtime()))
+                        val saved = s.store.all().single { it.optString("id") == after.getString("game_id") }
+                        assertEquals(speed.name, saved.getString("opponent_speed"))
+                    }
+                }
                 val acceptedDepth = if (standalone) s.game!!.moves.size else s.desktop!!.getInt("depth")
                 for (color in 1..2) {
                     val original = resulting.indexOfFirst { it == color }

@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private var service: TrainingService? = null
     private var visible = false
     private var bound = false
+    private var matchSettings = false
     internal var page = "Home"
         private set
     private val playerPanels = mutableListOf<LinearLayout>()
@@ -92,6 +93,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() = handleBack()
         })
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        matchSettings = savedInstanceState?.getBoolean("matchSettings") == true
         page = savedInstanceState?.getString("page")?.takeUnless { it in setOf("Game details", "Review") } ?: "Home"
         exportId = savedInstanceState?.getString("exportId")?.takeIf { it.matches(Regex("[0-9a-f-]{36}")) }
         studyUi.restoreImport(savedInstanceState)
@@ -102,6 +104,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState); outState.putString("page", page); outState.putString("exportId", exportId)
+        outState.putBoolean("matchSettings", matchSettings)
         studyUi.saveImport(outState)
     }
     internal lateinit var dock: LinearLayout
@@ -121,7 +124,12 @@ class MainActivity : AppCompatActivity() {
     }
     internal val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
     internal val palette by lazy { SmartPalette(!uiPrefs.getBoolean("lightMode", false)) }
-    internal fun go(pageName: String) { page = pageName; build() }
+    internal fun go(pageName: String) {
+        if (pageName == "Settings" || pageName == "Connections" && page in listOf("Match", "Home"))
+            matchSettings = page == "Match"
+        page = pageName
+        build()
+    }
     private fun qrBitmap(url: String): Bitmap {
         val matrix = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, 400, 400)
         val pixels = IntArray(400 * 400) { if (matrix[it % 400, it / 400]) Color.BLACK else Color.WHITE }
@@ -142,6 +150,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun parentPage() = when (page) {
         "Configure connections", "Connection details" -> "Connections"
+        "Settings", "Connections" -> if (matchSettings && service?.gameInProgress == true) "Match" else "Home"
         "Analysis", "Result" -> "Match"
         "Game details", "Library sources", "Historical Sources" -> "Library"
         "Review" -> if (studyUi.review?.entry?.source == LibrarySource.JOSEKIPEDIA) "Study" else "Game details"
@@ -260,8 +269,7 @@ class MainActivity : AppCompatActivity() {
                         PopupMenu(this@MainActivity, view).apply {
                             listOf("Home", "New Game", "Library", "Study", "Settings", "Connections").forEach { menu.add(it) }
                             if (screenPosition(s) != null) menu.add(if (s.gameInProgress) "Save and leave" else "Close game")
-                            if (!s.remoteGame && !s.finishedGame && !s.review &&
-                                s.desktop?.optJSONObject("capabilities")?.optBoolean("opponent_speed") == true)
+                            if (canChangeSpeed(s))
                                 menu.add("AI playing speed")
                             if (!s.automaticMoves) menu.add("Confirm move")
                             if (!s.finishedGame && !s.review && screenPosition(s)?.rules == GameRules.JAPANESE) {
@@ -273,11 +281,7 @@ class MainActivity : AppCompatActivity() {
                                     when (item.title.toString()) {
                                         "New Game" -> newGame(s)
                                         "Save and leave", "Close game" -> s.closeGame { go("Home") }
-                                        "AI playing speed" -> chooseOpponentSpeed(s.desktop?.optString("opponent_speed")) {
-                                            s.desktopCommand("opponent_speed", JSONObject().put("preset", it.name)) { ok ->
-                                                if (!ok) showNotice(s)
-                                            }
-                                        }
+                                        "AI playing speed" -> changeSpeed(s)
                                         "Confirm move" -> s.confirmPhysicalMove()
                                         "Retry save" -> s.retrySave()
                                         "Agree no result" -> AlertDialog.Builder(this@MainActivity)
@@ -372,7 +376,20 @@ class MainActivity : AppCompatActivity() {
     internal fun showNotice(s: TrainingService) {
         Toast.makeText(this, s.notice.ifBlank { "Action unavailable" }, Toast.LENGTH_LONG).show()
     }
+    private fun canChangeSpeed(s: TrainingService) = !s.remoteGame && s.gameInProgress &&
+        s.desktop?.optJSONObject("capabilities")?.optBoolean("opponent_speed") == true
+
+    private fun changeSpeed(s: TrainingService) {
+        chooseOpponentSpeed(s.desktop?.optString("opponent_speed")) { speed ->
+            s.setOpponentSpeed(speed) { ok ->
+                if (!ok) showNotice(s)
+                else if (page == "Settings" && matchSettings && !isDestroyed) go("Match")
+            }
+        }
+    }
+
     private fun settings(s: TrainingService) {
+        if (matchSettings && canChangeSpeed(s)) button("AI playing speed") { changeSpeed(s) }
         text("Appearance")
         row().also {
             val light = uiPrefs.getBoolean("lightMode", false)
@@ -1697,7 +1714,9 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         setupDialog?.dismiss()
         localDialog?.dismiss()
-        visible = false; service?.visibility(false); super.onStop()
+        visible = false
+        if (!isChangingConfigurations) service?.visibility(false)
+        super.onStop()
     }
     private fun handleBack() {
         when (page) {

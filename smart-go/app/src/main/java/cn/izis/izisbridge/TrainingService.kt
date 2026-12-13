@@ -528,6 +528,22 @@ class TrainingService : Service() {
         } else { store.delete(record); completed(true) }
     }
     internal fun envelope(op: String): JSONObject = JSONObject().put("op", op).put("id", UUID.randomUUID().toString()).put("client", clientId)
+    internal fun setOpponentSpeed(speed: OpponentSpeed, completed: (Boolean) -> Unit) {
+        val generation = desktopGeneration
+        val id = desktop?.optString("game_id")
+        val deadline = SystemClock.elapsedRealtime() + 5000
+        fun send() {
+            if (generation != desktopGeneration || id != desktop?.optString("game_id") || !gameInProgress) {
+                completed(false)
+                return
+            }
+            // Let an in-flight sensor poll finish before sending the setting.
+            if (desktopBusy && SystemClock.elapsedRealtime() < deadline) handler.postDelayed(::send, 100)
+            else desktopCommand("opponent_speed", JSONObject().put("preset", speed.name), completed)
+        }
+        send()
+    }
+
     fun desktopCommand(op: String, extra: JSONObject = JSONObject(), completed: ((Boolean) -> Unit)? = null) {
         if (releasing || !foreground) { completed?.invoke(false); return }
         if (op !in listOf("status", "acquire", "library", "delete_game") && (!desktopConnected || desktop?.has("controller_epoch") != true)) {
@@ -605,7 +621,7 @@ class TrainingService : Service() {
                                 val stone = stones.getJSONArray(i)
                                 full[BoardPosition.fullPoint(stone.getInt(1) * size + stone.getInt(0), size)] = if (stone.getString(2) == "B") 1 else 2
                             }
-                            val opponentPoint = if (op == "observe" && previous != null &&
+                            val opponentPoint = if ((op == "observe" || op == "opponent_speed") && previous != null &&
                                 previous.optString("controller_epoch") == result.optString("controller_epoch") &&
                                 previous.optString("game_id") == result.optString("game_id") &&
                                 previous.optInt("depth") + 1 == result.optInt("depth") &&
