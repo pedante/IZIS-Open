@@ -45,11 +45,17 @@ def prepare_pairing(directory):
     cert, key, config = (directory / name for name in ("cert.pem", "key.pem", "pairing.json"))
     if not config.exists():
         # Never replace an existing identity silently after partial setup.
-        if not cert.exists() or not key.exists():
+        if cert.exists() != key.exists():
+            raise ValueError("Incomplete pairing identity. Restore the matching certificate and key from backup.")
+        if not cert.exists():
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes",
                             "-keyout", str(key), "-out", str(cert), "-days", "3650",
                             "-subj", "/CN=Izis Desktop"], check=True, capture_output=True)
-            key.chmod(0o600)
+            if os.name == "nt":
+                # Git's MSYS OpenSSL may set a POSIX-style DACL instead of inheriting the private folder ACL.
+                subprocess.run(["icacls", str(key), "/reset"], check=True, capture_output=True)
+            else:
+                key.chmod(0o600)
         der = ssl.PEM_cert_to_DER_cert(cert.read_text())
         atomic_json(config, {"token": secrets.token_urlsafe(32),
                              "fingerprint": hashlib.sha256(der).hexdigest()})

@@ -246,3 +246,12 @@ def test_readiness_waits_for_one_engine_response_without_acquiring_game(system, 
     app.engine.check_alive = lambda: False
     with pytest.raises(ControlError, match="failed to start"):
         request(control, "study_capabilities")
+
+
+def test_incomplete_pairing_preserves_the_original_key(tmp_path):
+    from izis_katrain.control import prepare_pairing
+    key = tmp_path / "key.pem"
+    key.write_bytes(b"partial fixture")
+    with pytest.raises(ValueError, match="Incomplete pairing"):
+        prepare_pairing(tmp_path)
+    assert key.read_bytes() == b"partial fixture"
