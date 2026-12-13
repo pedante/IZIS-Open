@@ -32,7 +32,7 @@ internal class StudySources(context: Context) {
 
     private fun get(url: String, limit: Int, service: String, accept: String): ByteArray {
         val request = Request.Builder().url(url).header("Accept", accept)
-            .header("User-Agent", "Smart Go/0.6 (Android; SGF review)").build()
+            .header("User-Agent", "IZIS Open Go/0.6 (Android; SGF review)").build()
         http.newCall(request).execute().use { response ->
             check(response.isSuccessful) {
                 if (response.code == 429) "$service rate limit reached. Try again later."
@@ -154,7 +154,7 @@ internal fun josekiMetadata(node: StudyNode): JSONObject? =
     node[JP_DATA].takeIf { it.isNotBlank() }?.let { JSONObject(it) }
 
 internal enum class JosekiPreference(val label: String, val screenRgb: Int, val ledRgb: Int) {
-    IDEAL("Ideal move", 0x176342, 0x000500), GOOD("Good move", 0x265887, 0x000006),
+    IDEAL("Ideal move", 0x176342, 0x000300), GOOD("Good move", 0x265887, 0x000006),
     BAD("Bad move", 0x962e37, 0x080000), TRICK("Trick move", 0x80500a, 0x040400),
     QUESTION("Question", 0x68437a, 0x080808)
 }

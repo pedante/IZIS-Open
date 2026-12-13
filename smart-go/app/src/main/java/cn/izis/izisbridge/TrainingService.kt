@@ -227,8 +227,14 @@ class TrainingService : Service() {
                             notice = "Connect the computer to open this game."; changed?.invoke(); done(false); return
                         }
                         if (!desktopConnected || desktopBusy) { handler.postDelayed(this, 100); return }
+                        if (!reviewing && gameInProgress && desktop?.optString("game_id") == id) {
+                            desktopMoveInFlight = null
+                            done(true)
+                            return
+                        }
                         desktopCommand(if (reviewing) "review" else "resume", JSONObject().put("saved_id", id)) { ok ->
                             if (ok) { stream = UUID.randomUUID().toString(); sensorSequence = 0 }
+                            if (ok) desktopMoveInFlight = null
                             done(ok)
                         }
                     }
@@ -310,6 +316,11 @@ class TrainingService : Service() {
         if (!wantProvider || starting || desktopBusy || SystemClock.elapsedRealtime() < reconnectAt) return
         if (profile == "desktop" && !desktopConnected || remoteGame && !remote.connected && remote.status.state != ConnectionState.CONNECTING) {
             reconnectAt = SystemClock.elapsedRealtime() + 5000
+            if (profile == "desktop" && gameInProgress && !resumePending && recoverComputer != null) {
+                wantProvider = false
+                recoverComputer?.invoke()
+                return
+            }
             try { connect() } catch (e: IllegalStateException) { wantProvider = false; notice = e.message ?: "Provider unavailable" }
         }
     }
@@ -331,7 +342,7 @@ class TrainingService : Service() {
             updateLights()
             changed?.invoke()
             sync.fresh(SystemClock.elapsedRealtime())
-            if (desktopConnected && !desktopBusy && !newGamePending && !endingGame && (pollTicks % 2 == 0 || position.differs())) {
+            if (desktopConnected && !desktopBusy && !resumePending && !newGamePending && !endingGame && (pollTicks % 2 == 0 || position.differs())) {
                 val board = hardware.observed
                 if (studyReview == null && hardware.active && board != null) desktopCommand("observe", JSONObject()
                     .put("physical", JSONArray(board.toList())).put("stream", stream).put("sequence", ++sensorSequence).put("analysis_options", analysisOptions()))
@@ -373,12 +384,12 @@ class TrainingService : Service() {
             } catch (_: Exception) {}
         }
         if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("board", "Izis training connection", NotificationManager.IMPORTANCE_LOW))
+            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("board", "IZIS Open Go board connection", NotificationManager.IMPORTANCE_LOW))
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, TrainingService::class.java).setAction("stop"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        startForeground(1, NotificationCompat.Builder(this, "board").setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("Izis Go training").setContentText("Tap to return; Stop releases board access")
+        startForeground(1, NotificationCompat.Builder(this, "board").setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(getString(R.string.app_name)).setContentText("Tap to return; Stop releases board access")
             .setContentIntent(open).setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop).build())
         handler.post(heartbeat)
     }
@@ -517,10 +528,26 @@ class TrainingService : Service() {
         } else { store.delete(record); completed(true) }
     }
     internal fun envelope(op: String): JSONObject = JSONObject().put("op", op).put("id", UUID.randomUUID().toString()).put("client", clientId)
+    internal fun setOpponentSpeed(speed: OpponentSpeed, completed: (Boolean) -> Unit) {
+        val generation = desktopGeneration
+        val id = desktop?.optString("game_id")
+        val deadline = SystemClock.elapsedRealtime() + 5000
+        fun send() {
+            if (generation != desktopGeneration || id != desktop?.optString("game_id") || !gameInProgress) {
+                completed(false)
+                return
+            }
+            // Let an in-flight sensor poll finish before sending the setting.
+            if (desktopBusy && SystemClock.elapsedRealtime() < deadline) handler.postDelayed(::send, 100)
+            else desktopCommand("opponent_speed", JSONObject().put("preset", speed.name), completed)
+        }
+        send()
+    }
+
     fun desktopCommand(op: String, extra: JSONObject = JSONObject(), completed: ((Boolean) -> Unit)? = null) {
         if (releasing || !foreground) { completed?.invoke(false); return }
         if (op !in listOf("status", "acquire", "library", "delete_game") && (!desktopConnected || desktop?.has("controller_epoch") != true)) {
-            notice = "Connect the SmartGo desktop controller first"; changed?.invoke(); completed?.invoke(false); return
+            notice = "Connect IZIS Open Companion first"; changed?.invoke(); completed?.invoke(false); return
         }
         val connection = desktopClient ?: run { notice = "Configure desktop pairing first"; changed?.invoke(); completed?.invoke(false); return }
         if (desktopBusy) { notice = "Desktop request in progress"; changed?.invoke(); completed?.invoke(false); return }
@@ -551,7 +578,7 @@ class TrainingService : Service() {
                                 store.save(record, "desktop")
                                 savedDesktopRecord = encoded
                             }
-                            check(result.has("controller_epoch")) { "Use the SmartGo desktop controller" }
+                            check(result.has("controller_epoch")) { "Use IZIS Open Companion" }
                             if (desktop?.optInt("revision") != result.optInt("revision") ||
                                 desktop?.optBoolean("review") != result.optBoolean("review")) analysisPositionChanged()
                             if (op == "acquire") {
@@ -594,7 +621,7 @@ class TrainingService : Service() {
                                 val stone = stones.getJSONArray(i)
                                 full[BoardPosition.fullPoint(stone.getInt(1) * size + stone.getInt(0), size)] = if (stone.getString(2) == "B") 1 else 2
                             }
-                            val opponentPoint = if (op == "observe" && previous != null &&
+                            val opponentPoint = if ((op == "observe" || op == "opponent_speed") && previous != null &&
                                 previous.optString("controller_epoch") == result.optString("controller_epoch") &&
                                 previous.optString("game_id") == result.optString("game_id") &&
                                 previous.optInt("depth") + 1 == result.optInt("depth") &&
@@ -634,7 +661,7 @@ class TrainingService : Service() {
                 handler.post {
                     if (version != desktopGeneration) { notice = "Request interrupted; reconnect to reconcile its outcome"; completed?.invoke(false); return@post }
                     desktopBusy = false
-                    if (op in listOf("analyze", "delete_game", "library", "finish", "opponent_speed") && e is DesktopCommandRejected) {
+                    if (op in listOf("new", "analyze", "delete_game", "library", "finish", "opponent_speed") && e is DesktopCommandRejected) {
                         if (op == "analyze") generalFailed = true
                         notice = e.message.orEmpty()
                         changed?.invoke(); completed?.invoke(false); return@post
@@ -835,10 +862,10 @@ class TrainingService : Service() {
             check(!storageError)
             check(desktopConnected) { "Connect the computer first" }
             check(options.length() == 0 || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v04") == true) {
-                "Update the local desktop companion to Smart Go 0.4"
+                "Update IZIS Open Companion for opponent options"
             }
             check(!options.has("rules") || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v05") == true) {
-                "Update the local desktop companion to Smart Go 0.5"
+                "Update IZIS Open Companion for custom rules"
             }
             val style = options.optString("strength")
             val capabilities = desktop?.optJSONObject("capabilities")
@@ -1061,7 +1088,7 @@ class TrainingService : Service() {
         changed?.invoke()
     }
     private fun autoSubmit() {
-        if (!foreground || starting || endingGame || releasing || !automaticMoves || storageError || !hardware.active || newGamePending || resumePending) return
+        if (studyReview != null || !foreground || starting || endingGame || releasing || !automaticMoves || storageError || !hardware.active || newGamePending || resumePending) return
         if (profile == "desktop" && (!desktopConnected || desktopBusy)) return
         if (remoteGame && !remote.connected) return
         try { confirmPhysicalMove() } catch (_: IllegalStateException) { /* Not a stable human proposal yet. */ }

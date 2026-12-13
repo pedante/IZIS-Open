@@ -28,6 +28,7 @@ checks, errors = [], []
 
 def exercise():
     try:
+        assert app.title == "IZIS Open Companion" and Path(app.icon).is_file()
         pairing = json.loads((runtime / 'pairing/pairing.json').read_text())
         context = ssl.create_default_context(cafile=str(runtime / 'pairing/cert.pem'))
         context.check_hostname = False

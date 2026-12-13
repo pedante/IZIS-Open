@@ -19,6 +19,49 @@ import org.hamcrest.Matchers.containsString
 
 @RunWith(AndroidJUnit4::class)
 class TrainingDeviceTest {
+    @Test fun smallScreenSetup() {
+        org.junit.Assume.assumeTrue(android.os.Build.HARDWARE in listOf("ranchu", "goldfish") &&
+            InstrumentationRegistry.getArguments().getString("screens") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+        val old = prefs.getBoolean("lightMode", false)
+        try {
+            for (theme in listOf("dark", "light")) {
+                prefs.edit().putBoolean("lightMode", theme == "light").commit()
+                fun capture(name: String) {
+                    onView(isRoot()).check { view, error ->
+                        if (error != null) throw error
+                        val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                        view.draw(android.graphics.Canvas(bitmap))
+                        context.openFileOutput("$theme-$name.png", 0).use {
+                            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                        bitmap.recycle()
+                    }
+                }
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    onView(withText("New Game")).check(matches(isDisplayed()))
+                    capture("home")
+                    onView(withText("New Game")).perform(click())
+                    onView(withText("Local Computer")).perform(scrollTo(), click())
+                    onView(withText("KaTrain")).perform(scrollTo(), click())
+                    capture("setup")
+                    onView(withText(containsString("Playing style"))).perform(scrollTo(), click())
+                    capture("styles")
+                    pressBack()
+                    onView(withText(containsString("Game options"))).perform(scrollTo(), click())
+                    onView(withText(containsString("Analysis depth"))).perform(scrollTo())
+                    capture("options")
+                    pressBack()
+                    onView(withText("Settings")).perform(scrollTo(), click())
+                    capture("settings")
+                }
+            }
+        } finally {
+            prefs.edit().putBoolean("lightMode", old).commit()
+        }
+    }
+
     @Test fun savedRead19ProfileRestartsWithoutConnecting() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -62,11 +105,15 @@ class TrainingDeviceTest {
             onView(withText("New Game")).perform(scrollTo(), click())
             onView(withText("Local Computer")).perform(scrollTo(), click())
             onView(withText("KaTrain")).perform(scrollTo(), click())
-            onView(withText("Opponent rank")).check(matches(isDisplayed()))
+            onView(withText("Approximate rank")).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText(containsString("Playing style"))).perform(scrollTo(), click())
+            onView(withText(containsString("Historical Pro"))).perform(click())
+            onView(withText(containsString("Professional games"))).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText("Approximate rank")).check(doesNotExist())
             onView(withText("Teaching")).perform(scrollTo(), click())
             onView(withText(containsString("Mistake threshold"))).perform(scrollTo()).check(matches(isDisplayed()))
             onView(withText("Read19")).perform(scrollTo(), click())
-            onView(withText("Opponent rank")).check(doesNotExist())
+            onView(withText(containsString("Playing style"))).check(doesNotExist())
             onView(withText("Teaching")).check(doesNotExist())
             onView(withText("Reduced search")).check(matches(isDisplayed()))
             pressBack()

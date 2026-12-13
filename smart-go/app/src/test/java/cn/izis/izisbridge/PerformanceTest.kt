@@ -18,6 +18,7 @@ class PerformanceTest {
         assertEquals(43.9574186575, accuracy(report.filter { it.move.color == 1 })!!, 1e-7)
         assertEquals(75.0, accuracy(listOf(report[1]))!!, 1e-7)
         assertEquals(listOf(false, false, true), report.map { it.approved })
+        assertEquals(listOf(true, false, true), report.map { it.topFive })
         assertEquals(3.0, report.first().realized!!, 0.0)
         assertEquals(2, reviewedMoves(game, line.dropLast(1) + line[2].children.last(), data).size)
         assertEquals(1, reviewedMoves(game, line, data + (line[1] to data.getValue(line[1]).copy(engine = "other"))).size)

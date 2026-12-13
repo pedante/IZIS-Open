@@ -151,7 +151,8 @@ class TouchPlay:
                 summary = {
                     "engine": "KaTrain · KataGo",
                     "moveInfos": [{k: d[k] for k in ("move", "prior", "order", "scoreLead", "winrate", "visits", "pv") if k in d}
-                                  for d in result.get("moveInfos", [])[:5]],
+                                  if i < 5 else {k: d[k] for k in ("move", "prior", "order", "scoreLead") if k in d}
+                                  for i, d in enumerate(result.get("moveInfos", []))],
                     "rootInfo": result["rootInfo"],
                     "settings": {"maxVisits": visits, "komi": node.komi, "rules": str(node.ruleset),
                                  "reportAnalysisWinratesAs": "BLACK"},

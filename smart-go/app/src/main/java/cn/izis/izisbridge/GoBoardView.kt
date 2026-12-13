@@ -86,7 +86,7 @@ class GoBoardView(context: Context) : View(context) {
         paint.style = Paint.Style.FILL
         paint.shader = wood
         paint.color = Color.WHITE
-        canvas.drawRoundRect(0f, 0f, side, side, 13f, 13f, paint)
+        canvas.drawRoundRect(0f, 0f, side, side, min(13f, edge), min(13f, edge), paint)
         paint.shader = null
         paint.strokeWidth = 1f
         for (i in 1 until grain.size step 2) {
@@ -116,7 +116,7 @@ class GoBoardView(context: Context) : View(context) {
         for (row in listOf(star, size / 2, size - 1 - star)) {
             for (col in listOf(star, size / 2, size - 1 - star)) {
                 if (size == 19 || (row == size / 2) == (col == size / 2)) {
-                    canvas.drawCircle(x(row * size + col), y(row * size + col), 2.4f, paint)
+                    canvas.drawCircle(x(row * size + col), y(row * size + col), min(2.4f, step * .18f), paint)
                 }
             }
         }
@@ -288,16 +288,26 @@ class GoBoardView(context: Context) : View(context) {
             isSingleLine = true
             hint = "Coordinate, e.g. A1"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         }
         val dialog = android.app.AlertDialog.Builder(context).setTitle("Select intersection")
-            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Select", null).show()
-        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Select", null).create()
+        input.requestFocus()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+        val selectButton = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+        selectButton.setOnClickListener {
             val point = selectedIntersection(input.text.toString(), size)
             if (point == null) input.error = "Use A1 through ${columns.last()}$size. Skip I."
             else {
                 dialog.dismiss()
                 select(point)
             }
+        }
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            selectButton.performClick()
+            true
         }
         return true
     }

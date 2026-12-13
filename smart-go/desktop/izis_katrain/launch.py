@@ -65,7 +65,8 @@ def configure(runtime, katago, size, visits, backend="local", remote_url=None, h
         # Create private before writing: the remote URL contains an access token.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as stream:
-            os.fchmod(stream.fileno(), 0o600)
+            if os.name != "nt":
+                os.fchmod(stream.fileno(), 0o600)
             json.dump(config, stream, indent=2)
     if backend == "remote":
         path.chmod(0o600)
@@ -181,7 +182,7 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
                         except OSError:
                             pass
                     code = self.control_server.pairing
-                    Popup(title="Pairing details for Smart Go",
+                    Popup(title="Pairing details for IZIS Open Go",
                           content=TextInput(text=f"IP / hostname: {host}\nPort: {control_port}\n"
                                                  f"SHA-256: {code['fingerprint']}\nPairing key: {code['token']}",
                                             readonly=True), size_hint=(0.95, 0.55)).open()
@@ -273,6 +274,12 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
     main.KaTrainGui = IzisGui
 
     class IzisApp(main.KaTrainApp):
+        def build(self):
+            root = super().build()
+            self.title = "IZIS Open Companion"
+            self.icon = str(Path(__file__).with_name("izis-open.png"))
+            return root
+
         def on_stop(self):
             if getattr(self.gui, "control_server", None):
                 self.gui.control_server.close()
@@ -299,10 +306,14 @@ def wait_for_board(runtime, port, show_pairing):
             future.set_exception(ControlError("KataGo starting. Retry when ready."))
 
     listener = ControlServer(waiting, runtime / "pairing", port=port)
-    print(f"Smart Go listening on {port}. Waiting for paired IZIS.", flush=True)
+    print(f"IZIS Open Companion listening on {port}. Waiting for paired IZIS.", flush=True)
     if show_pairing and sys.stdout.isatty():
         print("SHA-256:", listener.pairing["fingerprint"], "\nPairing key:", listener.pairing["token"])
-    start.wait()
+    try:
+        start.wait()
+    except KeyboardInterrupt:
+        listener.close()
+        raise SystemExit(0)
     return listener
 
 

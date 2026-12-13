@@ -110,12 +110,35 @@ def test_playing_speed_applies_to_owned_match_without_changing_strength_or_teach
     origin = app.game.current_node
     with pytest.raises(ControlError, match="Acquire control"):
         request(control, "opponent_speed", client="other", controller_epoch=control.epoch, preset="DEEP")
+    revision = control.revision
     speed = request(control, "opponent_speed", controller_epoch=control.epoch, preset="VERY_FAST")
     assert speed["opponent_speed"] == "VERY_FAST"
     assert control.capture()["opponent_speed"] == "VERY_FAST"
     assert speed["analysis_visits"] == play.visits == 160
     assert play.options["rank"] == "3d" and play.options["threshold"] == 3.0
     assert app.game.current_node is origin
+    assert control.revision == revision
+    from katrain.core.game import Move
+    from katrain.core.constants import PLAYER_AI
+    app.players_info["B"].player_type = PLAYER_AI
+    sent = []
+    def record_search(node, **kwargs):
+        if kwargs.get("smartgo"):
+            sent.append((kwargs["visits"], kwargs["extra_settings"]["maxTime"]))
+    app.engine.request_analysis = record_search
+    play.tick(True)
+    assert sent == [(16, 0.35)]
+    for preset in ("FAST", "DEEP"):
+        request(control, "opponent_speed", controller_epoch=control.epoch, preset=preset)
+        play.tick(True)
+    assert sent == [(16, 0.35)]
+    assert control.capture()["opponent_speed"] == "DEEP"
+    assert len(list(control.directory.glob("*.json"))) == 1
+    play.job = None
+    app.game.play(Move((3, 3), "B"))
+    app.game.play(Move((4, 4), "W"))
+    play.tick(True)
+    assert sent == [(16, 0.35), (400, 8.0)]
 
 
 def test_style_capabilities_and_optional_model(system):

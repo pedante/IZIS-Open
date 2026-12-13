@@ -1,4 +1,5 @@
 import json
+import sys
 from types import SimpleNamespace
 import uuid
 
@@ -116,7 +117,8 @@ def test_atomic_json_preserves_previous_on_serialization_failure(tmp_path):
     with pytest.raises(ValueError):
         atomic_json(path, {"moves": float("nan")})
     assert json.loads(path.read_text()) == {"moves": [1]}
-    assert path.stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows uses inherited NTFS ACLs, checked on the installer VM.
+        assert path.stat().st_mode & 0o777 == 0o600
 
 
 def test_review_never_overwrites_saved_cursor_or_result(system, tmp_path):
@@ -244,3 +246,12 @@ def test_readiness_waits_for_one_engine_response_without_acquiring_game(system, 
     app.engine.check_alive = lambda: False
     with pytest.raises(ControlError, match="failed to start"):
         request(control, "study_capabilities")
+
+
+def test_incomplete_pairing_preserves_the_original_key(tmp_path):
+    from izis_katrain.control import prepare_pairing
+    key = tmp_path / "key.pem"
+    key.write_bytes(b"partial fixture")
+    with pytest.raises(ValueError, match="Incomplete pairing"):
+        prepare_pairing(tmp_path)
+    assert key.read_bytes() == b"partial fixture"

@@ -12,8 +12,8 @@ android {
         applicationId = "cn.izis.local.smartgo.dev"
         minSdk = 25
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.9.2"
+        versionCode = 18
+        versionName = "1.0.0-rc.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

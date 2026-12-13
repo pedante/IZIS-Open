@@ -6,7 +6,7 @@ internal val lossLevels = listOf(12.0, 6.0, 3.0, 1.5, 0.5, 0.0)
 
 internal data class MoveReview(val before: StudyNode, val number: Int, val move: GoMove, val played: String,
     val evaluation: StudyEvaluation, val loss: Double, val weight: Double?, val top: Boolean?,
-    val approved: Boolean?, val winChange: Double?, val realized: Double?) {
+    val topFive: Boolean?, val approved: Boolean?, val winChange: Double?, val realized: Double?) {
     val level get() = lossLevels.first { loss >= it }
 }
 
@@ -50,7 +50,9 @@ internal fun reviewedMoves(game: StudyGame, line: List<StudyNode>, evaluations: 
         fun win(n: StudyNode) = evaluations[n]?.result?.optJSONObject("rootInfo")?.optDouble("winrate") ?: Double.NaN
         MoveReview(before, number, move, played, evaluation, loss,
             best?.let { maxOf(complexity, loss / 4).coerceIn(.05, 1.0) },
-            best?.optString("move")?.equals(played, true), best?.let {
+            best?.optString("move")?.equals(played, true),
+            best?.let { candidates.any { it.optInt("order") < 5 && it.optString("move").equals(played, true) } },
+            best?.let {
                 candidates.any { it.optString("move").equals(played, true) &&
                     (it.optInt("order") == 0 || it.optInt("order") < 5 && candidateLoss(it) < .5) }
             }, (sign * (win(node) - win(before)) * 100).takeIf(Double::isFinite),

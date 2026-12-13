@@ -2,6 +2,8 @@ package cn.izis.izisbridge
 
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +22,7 @@ import androidx.appcompat.widget.SwitchCompat
 import android.widget.TextView
 import android.widget.ScrollView
 import android.widget.Toast
+import androidx.core.view.doOnPreDraw
 import androidx.core.widget.doAfterTextChanged
 import org.json.JSONArray
 import org.json.JSONObject
@@ -143,6 +146,134 @@ internal class StudyUi(private val activity: MainActivity) {
         activity.go("Library")
     }
 
+    private val layouts = listOf("Compact list", "Thumbnails", "Grid")
+    private val layout get() = activity.uiPrefs.getString("libraryLayout", "Thumbnails")
+
+    fun layoutSelector(bar: LinearLayout) {
+        activity.toolbarButton(bar, "$layout  ▾", 126) {
+            choose("Library layout", layouts) { index ->
+                activity.uiPrefs.edit().putString("libraryLayout", layouts[index]).apply()
+                activity.go("Library")
+            }
+        }.contentDescription = "Library layout, $layout"
+    }
+
+    private fun libraryCards(s: TrainingService, list: LinearLayout, groups: List<List<LibraryGame>>,
+                             signal: android.os.CancellationSignal) {
+        val grid = layout == "Grid"
+        val columns = if (grid) (activity.resources.configuration.screenWidthDp / 200).coerceAtLeast(2) else 1
+        val gap = activity.dp(6)
+        val pending = linkedMapOf<View, LibraryGame>()
+        for (line in groups.chunked(columns)) {
+            val row = activity.row(list).apply {
+                gravity = Gravity.TOP
+                weightSum = columns.toFloat()
+                setPadding(0, 0, 0, gap)
+            }
+            for (versions in line) {
+                val record = versions.first()
+                val card = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = activity.cardBackground()
+                    setPadding(gap, gap, gap, gap)
+                    isFocusable = true
+                    setOnClickListener {
+                        if (versions.size == 1) openDetails(record)
+                        else choose("Source versions", versions.map {
+                            "${it.title}\n${origin(it)} · ${recordTags(it)}" + if (it.favorite) " · Favorite" else ""
+                        }) { openDetails(versions[it]) }
+                    }
+                }
+                row.addView(card, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                    if (row.childCount > 0) marginStart = gap
+                })
+                val body = if (grid) card else activity.row(card)
+                if (layout != "Compact list") {
+                    val side = if (grid) -1 else activity.dp(88)
+                    val board = object : View(activity) {
+                        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                            val width = MeasureSpec.getSize(widthMeasureSpec)
+                            setMeasuredDimension(width, width)
+                        }
+                    }
+                    board.setBackgroundColor(activity.palette.border)
+                    if (record.offline) pending[board] = record
+                    body.addView(board, LinearLayout.LayoutParams(side, -2).apply { if (!grid) marginEnd = gap })
+                }
+                val info = if (grid) card else LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    body.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+                activity.text(record.title, info).apply {
+                    setTypeface(typeface, Typeface.BOLD)
+                    textSize = 15f
+                    maxLines = if (grid) 3 else 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, if (grid) gap else 0, 0, 0)
+                }
+                val stats = listOfNotNull(
+                    record.size.takeIf { it > 0 }?.let { "$it×$it" },
+                    record.moveCount.takeIf { it >= 0 }?.let { "$it moves" }, record.outcome)
+                val date = record.date.takeUnless { it.equals("none", true) || it == "?" }.orEmpty()
+                val source = listOf(date, record.sourceLabel, if (!record.offline) "Online" else "",
+                    if (versions.size > 1) "${versions.size} source versions" else "",
+                    if (versions.size > 1 && versions.any { it.favorite }) "★" else "",
+                    if (record.comments) "Comments" else "", record.analysis)
+                val footer = if (grid) activity.row(info) else info
+                activity.text(stats.joinToString(" · ") + "\n" + source.filter(String::isNotBlank).joinToString(" · "), footer).apply {
+                    textSize = 13f
+                    setTextColor(activity.palette.muted)
+                    setPadding(0, activity.dp(2), 0, 0)
+                    if (grid) layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                }
+                if (versions.size == 1) {
+                    activity.rowButton(if (grid) footer else body, if (record.favorite) "★" else "☆",
+                        size = 22f, selected = record.favorite) {
+                        materialize(record) { loaded ->
+                            s.library.update(loaded, "favorite", !record.favorite)
+                            activity.go("Library")
+                        }
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(activity.dp(48), activity.dp(48))
+                        contentDescription = if (record.favorite) "Remove ${record.title} from favorites" else "Favorite ${record.title}"
+                    }
+                }
+                if (record.resumable) {
+                    activity.rowButton(activity.row(card), "Continue game", selected = true) {
+                        activity.continueGame(s, requireNotNull(record.legacy))
+                    }
+                }
+            }
+        }
+        if (pending.isEmpty()) return
+        // ScrollView may draw its entire page. Replay one visible record at a time, even during flings.
+        val renderer = GoBoardView(activity)
+        val visible = android.graphics.Rect()
+        var loading = false
+        fun loadVisible() {
+            if (loading || signal.isCanceled) return
+            val (view, record) = pending.entries.firstOrNull { it.key.getLocalVisibleRect(visible) } ?: return
+            pending.remove(view)
+            loading = true
+            background({ if (signal.isCanceled) null else s.library.preview(record) }) { result ->
+                if (signal.isCanceled) return@background
+                result.getOrNull()?.let { board ->
+                    val side = view.width.coerceIn(1, 320)
+                    renderer.layout(0, 0, side, side)
+                    renderer.size = kotlin.math.sqrt(board.size.toDouble()).toInt()
+                    renderer.expected = board
+                    val image = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+                    renderer.draw(Canvas(image))
+                    view.background = android.graphics.drawable.BitmapDrawable(activity.resources, image)
+                }
+                loading = false
+                loadVisible()
+            }
+        }
+        (activity.body.parent as ScrollView).setOnScrollChangeListener { _, _, _, _, _ -> loadVisible() }
+        list.doOnPreDraw { loadVisible() }
+    }
+
     private fun library(s: TrainingService) {
         activity.row().also { bar ->
             for (name in listOf("My Games", "Favorites", "Historical", "All Games"))
@@ -234,36 +365,7 @@ internal class StudyUi(private val activity: MainActivity) {
                         playerFilter.isNotBlank() || eventFilter.isNotBlank() || yearFilter != null || cwiCollection != null)
                         activity.button("Clear search and filters", list) { openCollection(tab) }
                 }
-                for (versions in groups.take(LIBRARY_PAGE)) {
-                    val record = versions.first()
-                    val tags = if (versions.size > 1) "${versions.size} source versions" else recordTags(record)
-                    activity.row(list).also { row ->
-                        activity.rowButton(row, "${record.title}\n$tags", 6f, 13f) {
-                            if (tab == "Unfinished") activity.continueGame(s, requireNotNull(record.legacy))
-                            else if (versions.size == 1) openDetails(record)
-                            else choose("Source versions", versions.map { "${it.title}\n${origin(it)} · ${recordTags(it)}" + (if (it.favorite) " · Favorite" else "") }) { openDetails(versions[it]) }
-                        }.apply {
-                            gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                            setPadding(activity.dp(10), 0, activity.dp(6), 0)
-                            val titleEnd = record.title.length
-                            text = android.text.SpannableString(text).apply {
-                                setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, titleEnd, 0)
-                                setSpan(android.text.style.ForegroundColorSpan(activity.palette.muted), titleEnd, length, 0)
-                            }
-                            textSize = 15f
-                            minHeight = activity.dp(62)
-                            layoutParams.height = LinearLayout.LayoutParams.WRAP_CONTENT
-                            maxLines = if (record.resumable) 5 else 4
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                        }
-                        if (versions.size == 1) activity.rowButton(row, if (record.favorite) "★" else "☆", 1f, 22f, selected = record.favorite) {
-                            materialize(record) { loaded ->
-                                s.library.update(loaded, "favorite", !record.favorite)
-                                activity.go("Library")
-                            }
-                        }.contentDescription = if (record.favorite) "Remove ${record.title} from favorites" else "Favorite ${record.title}"
-                    }
-                }
+                libraryCards(s, list, groups.take(LIBRARY_PAGE), signal)
                 if (page > 0 || groups.size > LIBRARY_PAGE) activity.row(list).also { row ->
                     if (page > 0) activity.rowButton(row, "Previous games") { indexedPage--; activity.go("Library") }
                     if (groups.size > LIBRARY_PAGE) activity.rowButton(row, "More games") { indexedPage++; activity.go("Library") }
@@ -679,6 +781,9 @@ internal class StudyUi(private val activity: MainActivity) {
     fun openReview(s: TrainingService, record: LibraryGame, report: Boolean = false) {
         materialize(record) { loaded ->
             val next = StudyReview(loaded, s.library)
+            if (report) loaded.legacy?.optJSONArray("path")?.let { path ->
+                next.go(next.game.node(List(path.length()) { path.getInt(it) }))
+            }
             mistakeActions = null
             review = next
             if (loaded.source != LibrarySource.JOSEKIPEDIA) entry = loaded
@@ -1401,8 +1506,8 @@ internal class StudyUi(private val activity: MainActivity) {
 
     private fun matchControls(panel: LinearLayout, r: StudyReview, match: Takeover) {
         activity.text(if (match.engine == StudyEngine.LOCAL)
-            "Smart Go on IZIS runs this variation. The desktop supplies KataGo analysis."
-        else "Smart Go on IZIS runs this variation with ${match.engine.label} analysis.", panel).textSize = 13f
+            "IZIS Open Go on IZIS runs this variation. The desktop supplies KataGo analysis."
+        else "IZIS Open Go on IZIS runs this variation with ${match.engine.label} analysis.", panel).textSize = 13f
         if (match.engine == StudyEngine.LOCAL) activity.button(
             "AI playing speed · ${match.speed?.label ?: "Default"}", panel
         ) { activity.chooseOpponentSpeed(match.speed?.name) { match.speed = it; redraw(r) } }
@@ -1719,7 +1824,7 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private fun performance(r: StudyReview, filter: Int = 0) {
-        val line = r.node.ancestors() + r.game.main(r.node).drop(1).takeWhile { it[PERSONAL].isEmpty() }
+        val line = r.node.ancestors() + r.game.main(r.node).drop(1).takeWhile { r.insidePersonalLine || it[PERSONAL].isEmpty() }
         val data = line.mapNotNull { n -> (evals[n] ?: recordedAnalysis(r.game, n).firstOrNull())?.let { n to it } }.toMap()
         val moves = reviewedMoves(r.game, line, data).groupBy { it.evaluation.sourceKey() }
             .maxByOrNull { it.value.size }?.value.orEmpty()
@@ -1740,13 +1845,13 @@ internal class StudyUi(private val activity: MainActivity) {
             val ranked = side.filter { it.top != null }
             activity.text("Accuracy " + (accuracy(side)?.let { "%.1f / 100".format(it) } ?: "—") +
                 " · Mean loss %.2f pt\n".format(side.map { it.loss }.average()) +
-                "Top move ${percent(ranked.count { it.top == true }, ranked.size)} · KaTrain top 5 ${percent(ranked.count { it.approved == true }, ranked.size)} (${ranked.size} ranked)\n" +
+                "Top move ${percent(ranked.count { it.top == true }, ranked.size)} · Top 5 ${percent(ranked.count { it.topFive == true }, ranked.size)}\nKaTrain approved ${percent(ranked.count { it.approved == true }, ranked.size)} (${ranked.size} ranked)\n" +
                 lossLevels.dropLast(1).joinToString("  ") { level -> "≥${formatPoints(level)}: ${side.count { it.level == level }}" }, panel)
         }
         activity.text("Each loss counts once at its highest threshold. KaTrain accepts alternatives in the top five under 0.5 points loss.", panel).textSize = 13f
-        activity.button("Analyze main line…", panel) {
+        activity.button("Analyze this line…", panel) {
             dialog.dismiss()
-            selectEngine("Review the main line") { requestFull(r, it) }
+            selectEngine("Review this line") { requestFull(r, it, line.asSequence()) }
         }
         val mistakes = moves.filter { it.loss >= .5 && (filter == 0 || it.move.color == filter) }.sortedByDescending { it.loss }
         heading("Mistakes · largest first", panel)
@@ -1846,9 +1951,10 @@ internal class StudyUi(private val activity: MainActivity) {
         redraw(r)
     }
 
-    private fun requestFull(r: StudyReview, provider: StudyEngine) {
+    private fun requestFull(r: StudyReview, provider: StudyEngine,
+                            line: Sequence<StudyNode> = r.game.main().takeWhile { it[PERSONAL].isEmpty() }) {
         check(fullReview == null && analyzer?.busy != true) { "Cancel or wait for the active analysis" }
-        val main = r.game.main().takeWhile { it[PERSONAL].isEmpty() }.filter { it === r.game.root || r.game.move(it) != null ||
+        val main = line.filter { it === r.game.root || r.game.move(it) != null ||
             listOf("AB", "AW", "AE", "PL").any(it.properties::containsKey) }.toList()
         require(main.isNotEmpty())
         fullReview = main
@@ -1969,7 +2075,7 @@ internal class StudyUi(private val activity: MainActivity) {
             error is java.net.SocketTimeoutException || detail.contains("timed out", true) ->
                 "The engine did not respond in time. Check its connection and retry."
             error is java.io.IOException ->
-                "Smart Go could not reach the engine. Check its connection and retry."
+                "IZIS Open Go could not reach the engine. Check its connection and retry."
             else -> detail.ifBlank { "The engine could not choose a move. Check its connection and retry." }
         }
     }

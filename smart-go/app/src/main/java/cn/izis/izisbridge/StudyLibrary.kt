@@ -56,10 +56,15 @@ internal data class LibraryGame(
         val path = legacy?.optJSONArray("path")
         when {
             game == null -> null
-            path != null -> game.node(List(path.length()) { path.getInt(it) }).ancestors()
+            source == LibrarySource.JOSEKIPEDIA -> game.node(savedPath(this)).ancestors()
+            path != null && legacy.isNull("result") && meta("RE").isBlank() ->
+                game.node(List(path.length()) { path.getInt(it) }).ancestors()
+            game.root[PERSONAL].isNotEmpty() -> game.main().toList()
             else -> game.main().takeWhile { it[PERSONAL].isEmpty() }.toList()
         }
     }
+    fun recordedBoard() = requireNotNull(game).recordedBoard(requireNotNull(played))
+
     val moveCount by lazy {
         played?.count { "B" in it.properties || "W" in it.properties } ?: metadata.optInt("moveCount", -1)
     }
@@ -271,6 +276,33 @@ internal class StudyLibrary(context: Context, private val old: GameStore) {
         val groups = (matching.filter { it.groupKey() in ids } + (indexedVersions + indexedSingles).map { signal?.throwIfCanceled(); hydrated(it, unreadable) })
             .groupBy { it.groupKey() }
         return keys.mapNotNull { groups[it]?.sortedWith(comparator) }
+    }
+
+    private val previews = File(context.cacheDir, "library-boards")
+
+    fun preview(entry: LibraryGame): IntArray? {
+        if (!entry.offline) return null
+        // Archive IDs include the source and SGF. Mutable records also need both saved documents.
+        val path = if (entry.source == LibrarySource.JOSEKIPEDIA) savedPath(entry) else entry.legacy?.optJSONArray("path")
+        val key = if (entry.id.matches(Regex("hist-[0-9a-f]{64}")) && !entry.overlay.has("sgf")) entry.id
+            else fingerprint(JSONArray(listOf(entry.id, entry.legacy?.optString("sgf"),
+                entry.legacy?.optString("result"), entry.overlay.optString("sgf"), path)).toString())
+        val file = File(previews, key)
+        val count = entry.size * entry.size
+        if (entry.size in 2..25 && file.length() == count.toLong()) {
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            if (bytes != null && bytes.size == count && bytes.all { it.toInt() in 0..2 })
+                return IntArray(count) { bytes[it].toInt() }
+        }
+        val loaded = if (entry.game != null) entry else materialized(entry) ?: return null
+        val board = loaded.recordedBoard()
+        runCatching {
+            previews.mkdirs()
+            val files = previews.listFiles().orEmpty()
+            if (files.size >= 160) files.sortedBy { it.lastModified() }.take(files.size - 120).forEach { it.delete() }
+            file.writeBytes(ByteArray(board.size) { board[it].toByte() })
+        }
+        return board
     }
 
     fun materialized(entry: LibraryGame): LibraryGame? {

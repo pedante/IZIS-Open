@@ -44,7 +44,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         get() = when {
             playingAgainstAi -> null
             pickedCandidate != null -> GoMove(position.next, pickedCandidate)
-            mode == ReviewMode.GUESS && !hint -> null
+            preview || mode == ReviewMode.GUESS && !hint -> null
             else -> next?.let(game::move)
         }
     private val sync = PhysicalPosition()

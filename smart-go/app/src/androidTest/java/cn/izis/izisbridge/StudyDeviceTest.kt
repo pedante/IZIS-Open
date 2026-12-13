@@ -22,6 +22,7 @@ class StudyDeviceTest {
         val directory = File(target.cacheDir, prefix)
         val context = object : ContextWrapper(target) {
             override fun getFilesDir() = directory
+            override fun getCacheDir() = directory
             override fun getSharedPreferences(name: String, mode: Int) =
                 target.getSharedPreferences("$prefix-$name", mode)
         }
@@ -33,6 +34,25 @@ class StudyDeviceTest {
             target.deleteSharedPreferences("$prefix-game_labels")
             target.deleteSharedPreferences("$prefix-study_sources")
         }
+    }
+
+    @Test fun libraryPreviewsFollowSavesAndStayLocal() = isolated { library, directory ->
+        val sgf = "(;SZ[9];B[ee];W[cc])"
+        library.import(sgf.toByteArray(), LibrarySource.CWI, false)
+        val entry = library.indexed(HistoricalFilter(), 0).single()
+        val board = requireNotNull(library.preview(entry))
+        assertEquals(2, board.count { it != 0 })
+        val cache = File(directory, "library-boards").listFiles()!!.single()
+        assertEquals(81L, cache.length())
+        assertNull(library.preview(LibraryGame("cwi-online", LibrarySource.CWI, entry.metadata, null)))
+        library.update(entry, "sgf", "(;SZ[9];B[cc])")
+        assertEquals(1, library.preview(library.indexed(HistoricalFilter(), 0).single())!!.count { it != 0 })
+
+        val saved = JSONObject("""{"path":[0],"players":{},"sgf":"$sgf"}""")
+        val match = LibraryGame("match", LibrarySource.IZIS, saved, StudyGame(readSgf(sgf).single()), saved)
+        assertEquals(1, library.preview(match)!!.count { it != 0 })
+        saved.getJSONArray("path").put(0)
+        assertArrayEquals(board, library.preview(match.copy()))
     }
 
     @Test fun cursorMovesDoNotRewriteTheAnnotatedDocument() = isolated { library, directory ->

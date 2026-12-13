@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private var service: TrainingService? = null
     private var visible = false
     private var bound = false
+    private var matchSettings = false
     internal var page = "Home"
         private set
     private val playerPanels = mutableListOf<LinearLayout>()
@@ -70,8 +71,12 @@ class MainActivity : AppCompatActivity() {
             service = (binder as TrainingService.LocalBinder).service
             service!!.recoverComputer = {
                 val current = service
-                if (visible && current != null) withComputer(current) {
-                    if (current.gameInProgress) current.connect()
+                val record = current?.desktop?.optJSONObject("record")
+                if (visible && current != null && record != null) withComputer(current) {
+                    if (current.gameInProgress && current.desktop?.optString("game_id") == record.optString("id"))
+                        current.resumeSaved(JSONObject(record.toString()).put("profile", "desktop")) { ok ->
+                            if (!ok) showNotice(current)
+                        }
                 }
             }
             service!!.changed = { refresh() }; service!!.visibility(visible)
@@ -88,6 +93,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() = handleBack()
         })
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        matchSettings = savedInstanceState?.getBoolean("matchSettings") == true
         page = savedInstanceState?.getString("page")?.takeUnless { it in setOf("Game details", "Review") } ?: "Home"
         exportId = savedInstanceState?.getString("exportId")?.takeIf { it.matches(Regex("[0-9a-f-]{36}")) }
         studyUi.restoreImport(savedInstanceState)
@@ -98,6 +104,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState); outState.putString("page", page); outState.putString("exportId", exportId)
+        outState.putBoolean("matchSettings", matchSettings)
         studyUi.saveImport(outState)
     }
     internal lateinit var dock: LinearLayout
@@ -112,12 +119,17 @@ class MainActivity : AppCompatActivity() {
     }
     internal fun safe(action: () -> Unit) {
         try { action() } catch (e: Exception) {
-            AlertDialog.Builder(this).setTitle("Izis").setMessage(e.message?.take(240) ?: "Action unavailable").setPositiveButton("OK", null).show()
+            AlertDialog.Builder(this).setTitle(R.string.app_name).setMessage(e.message?.take(240) ?: "Action unavailable").setPositiveButton("OK", null).show()
         }
     }
-    private val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
+    internal val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
     internal val palette by lazy { SmartPalette(!uiPrefs.getBoolean("lightMode", false)) }
-    internal fun go(pageName: String) { page = pageName; build() }
+    internal fun go(pageName: String) {
+        if (pageName == "Settings" || pageName == "Connections" && page in listOf("Match", "Home"))
+            matchSettings = page == "Match"
+        page = pageName
+        build()
+    }
     private fun qrBitmap(url: String): Bitmap {
         val matrix = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, 400, 400)
         val pixels = IntArray(400 * 400) { if (matrix[it % 400, it / 400]) Color.BLACK else Color.WHITE }
@@ -138,6 +150,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun parentPage() = when (page) {
         "Configure connections", "Connection details" -> "Connections"
+        "Settings", "Connections" -> if (matchSettings && service?.gameInProgress == true) "Match" else "Home"
         "Analysis", "Result" -> "Match"
         "Game details", "Library sources", "Historical Sources" -> "Library"
         "Review" -> if (studyUi.review?.entry?.source == LibrarySource.JOSEKIPEDIA) "Study" else "Game details"
@@ -149,6 +162,8 @@ class MainActivity : AppCompatActivity() {
         setColor(fill)
         if (edge != fill) setStroke(dp(1).coerceAtLeast(1), edge)
     }
+
+    internal fun cardBackground() = RippleDrawable(ColorStateList.valueOf(0x2877938c), shape(palette.surface, palette.border), null)
 
     private fun style(control: Button, selected: Boolean = false, primary: Boolean = false, dangerous: Boolean = false) {
         val fill = when { primary -> palette.jade; selected -> palette.jadeSurface; dangerous -> palette.dangerSurface; else -> palette.surface }
@@ -241,6 +256,7 @@ class MainActivity : AppCompatActivity() {
             val bar = title(root, heading, if (page == "Match") null else {
                 { backPage() }
             })
+            if (page == "Library" || page == "Games") studyUi.layoutSelector(bar)
             if (page == "Review" && s != null) studyUi.addMenu(bar, s)
             if (page == "Match" && s != null) {
                 toolbarButton(bar, "▥  Analysis", selected = true) {
@@ -253,8 +269,7 @@ class MainActivity : AppCompatActivity() {
                         PopupMenu(this@MainActivity, view).apply {
                             listOf("Home", "New Game", "Library", "Study", "Settings", "Connections").forEach { menu.add(it) }
                             if (screenPosition(s) != null) menu.add(if (s.gameInProgress) "Save and leave" else "Close game")
-                            if (!s.remoteGame && !s.finishedGame && !s.review &&
-                                s.desktop?.optJSONObject("capabilities")?.optBoolean("opponent_speed") == true)
+                            if (canChangeSpeed(s))
                                 menu.add("AI playing speed")
                             if (!s.automaticMoves) menu.add("Confirm move")
                             if (!s.finishedGame && !s.review && screenPosition(s)?.rules == GameRules.JAPANESE) {
@@ -266,11 +281,7 @@ class MainActivity : AppCompatActivity() {
                                     when (item.title.toString()) {
                                         "New Game" -> newGame(s)
                                         "Save and leave", "Close game" -> s.closeGame { go("Home") }
-                                        "AI playing speed" -> chooseOpponentSpeed(s.desktop?.optString("opponent_speed")) {
-                                            s.desktopCommand("opponent_speed", JSONObject().put("preset", it.name)) { ok ->
-                                                if (!ok) showNotice(s)
-                                            }
-                                        }
+                                        "AI playing speed" -> changeSpeed(s)
                                         "Confirm move" -> s.confirmPhysicalMove()
                                         "Retry save" -> s.retrySave()
                                         "Agree no result" -> AlertDialog.Builder(this@MainActivity)
@@ -298,7 +309,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(dock, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
-        if (s == null) { text("Opening Smart Go…"); return }
+        if (s == null) { text("Opening IZIS Open Go…"); return }
         when (page) {
             "Home" -> home(s)
             "Settings" -> settings(s)
@@ -315,19 +326,17 @@ class MainActivity : AppCompatActivity() {
     private fun home(s: TrainingService) {
         space(body, 20)
         val masthead = row()
-        text("Smart Go", masthead).apply {
+        val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        masthead.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+        text(getString(R.string.app_name), name).apply {
             typeface = Typeface.SERIF
-            textSize = 42f
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            textSize = 31f
         }
-        masthead.addView(GoBoardView(this).apply {
-            size = 9
-            expected = IntArray(81).also {
-                for (p in listOf(56, 48, 49, 59, 30)) it[p] = 1
-                for (p in listOf(57, 50, 40, 41, 24)) it[p] = 2
-            }
+        text("Play · Learn · Analyze", name).textSize = 15f
+        masthead.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(88), dp(88)))
+        }, LinearLayout.LayoutParams(dp(72), dp(72)))
         space(body, 24)
         text("Play").apply { textSize = 23f; typeface = Typeface.SERIF }
         button("New Game") { newGame(s) }.apply { style(this, primary = true); minHeight = dp(58); textSize = 19f }
@@ -365,7 +374,20 @@ class MainActivity : AppCompatActivity() {
     internal fun showNotice(s: TrainingService) {
         Toast.makeText(this, s.notice.ifBlank { "Action unavailable" }, Toast.LENGTH_LONG).show()
     }
+    private fun canChangeSpeed(s: TrainingService) = !s.remoteGame && s.gameInProgress &&
+        s.desktop?.optJSONObject("capabilities")?.optBoolean("opponent_speed") == true
+
+    private fun changeSpeed(s: TrainingService) {
+        chooseOpponentSpeed(s.desktop?.optString("opponent_speed")) { speed ->
+            s.setOpponentSpeed(speed) { ok ->
+                if (!ok) showNotice(s)
+                else if (page == "Settings" && matchSettings && !isDestroyed) go("Match")
+            }
+        }
+    }
+
     private fun settings(s: TrainingService) {
+        if (matchSettings && canChangeSpeed(s)) button("AI playing speed") { changeSpeed(s) }
         text("Appearance")
         row().also {
             val light = uiPrefs.getBoolean("lightMode", false)
@@ -398,6 +420,7 @@ class MainActivity : AppCompatActivity() {
         val brightness = spinner(listOf("Night", "Normal", "Daylight"), body)
         brightness.setSelection(prefs.getInt("brightness", 1).coerceIn(0, 2))
         onSelection(brightness, s::setBrightness)
+        text("IZIS Open Go · Board Edition\nIndependent community project, unaffiliated with the manufacturer.").textSize = 13f
     }
     private fun providers(s: TrainingService) = listOf(
         Triple("desktop", "Local Computer", s.desktopStatus),
@@ -723,8 +746,12 @@ class MainActivity : AppCompatActivity() {
             }
             retryAnalysis = button("Analyze position") {
                 withComputer(s, s.profile == "desktop" && !s.desktopConnected) {
-                    if (s.profile == "desktop" && !s.desktopConnected) s.connect()
-                    s.analyzePosition()
+                    if (s.profile == "desktop" && !s.desktopConnected) {
+                        val record = requireNotNull(s.desktop?.optJSONObject("record"))
+                        s.resumeSaved(JSONObject(record.toString()).put("profile", "desktop"), s.finishedGame) { ok ->
+                            if (ok) s.analyzePosition() else showNotice(s)
+                        }
+                    } else s.analyzePosition()
                 }
             }
         }
@@ -1305,7 +1332,7 @@ class MainActivity : AppCompatActivity() {
                 .setItems(GameRules.entries.map { it.sgf }.toTypedArray()) { _, index -> show(GameRules.entries[index]) }
                 .setNegativeButton("Cancel", null).show()
             else -> AlertDialog.Builder(this).setTitle("Position count unavailable")
-                .setMessage("Smart Go cannot count a position under the recorded ${game.rules} rules.")
+                .setMessage("IZIS Open Go cannot count a position under the recorded ${game.rules} rules.")
                 .setPositiveButton("Close", null).show()
         }
     }
@@ -1686,14 +1713,16 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         setupDialog?.dismiss()
         localDialog?.dismiss()
-        visible = false; service?.visibility(false); super.onStop()
+        visible = false
+        if (!isChangingConfigurations) service?.visibility(false)
+        super.onStop()
     }
     private fun handleBack() {
         when (page) {
             "Home" -> Unit
             else -> { backPage(); return }
         }
-        AlertDialog.Builder(this).setTitle("Exit Smart Go and release the board?")
+        AlertDialog.Builder(this).setTitle("Exit IZIS Open Go and release the board?")
             .setNegativeButton("Stay", null).setPositiveButton("Exit") { _, _ -> finish() }.show()
     }
     override fun onDestroy() { studyUi.close(); service?.recoverComputer = null; service?.changed = null; if (isFinishing) startService(Intent(this, TrainingService::class.java).setAction("stop")); if (bound) unbindService(connection); super.onDestroy() }

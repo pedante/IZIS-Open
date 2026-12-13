@@ -29,6 +29,8 @@ def atomic_json(path, value):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, path)
+    if os.name == "nt":  # Windows cannot open a directory for fsync.
+        return
     descriptor = os.open(path.parent, os.O_RDONLY)
     try:
         os.fsync(descriptor)
@@ -43,11 +45,19 @@ def prepare_pairing(directory):
     cert, key, config = (directory / name for name in ("cert.pem", "key.pem", "pairing.json"))
     if not config.exists():
         # Never replace an existing identity silently after partial setup.
-        if not cert.exists() or not key.exists():
+        if cert.exists() != key.exists():
+            raise ValueError("Incomplete pairing identity. Restore the matching certificate and key from backup.")
+        if not cert.exists():
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes",
                             "-keyout", str(key), "-out", str(cert), "-days", "3650",
                             "-subj", "/CN=Izis Desktop"], check=True, capture_output=True)
-            key.chmod(0o600)
+            if os.name == "nt":
+                # Python's Windows mode 0700 includes Administrators. Limit the key to this user and SYSTEM.
+                sid = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True).strip().split(",")[-1].strip('"')
+                subprocess.run(["icacls", str(key), "/inheritance:r", "/grant:r", f"*{sid}:F", "*S-1-5-18:F"],
+                               check=True, capture_output=True)
+            else:
+                key.chmod(0o600)
         der = ssl.PEM_cert_to_DER_cert(cert.read_text())
         atomic_json(config, {"token": secrets.token_urlsafe(32),
                              "fingerprint": hashlib.sha256(der).hexdigest()})
@@ -114,7 +124,7 @@ class DesktopSession:
             cursor = cursor.parent
         path.reverse()
         signature = (id(game), tuple(path), game.end_result, self.play.evaluation_revision,
-                     self.play.opponent_speed, self.play.visits, self.play.after_each)
+                     self.play.visits, self.play.after_each, self.play.opponent_speed)
         self.last_analysis = getattr(self.app.engine, "last_analysis_response", None)
         if signature != self.signature:
             if not self.review:
@@ -143,8 +153,10 @@ class DesktopSession:
                 self.save_error = True
                 raise ControlError("Autosave failed; free desktop storage before continuing") from None
             self.save_error = False
+            # A speed-only autosave must not invalidate physical guidance or pending moves.
+            if self.signature is None or self.signature[:-1] != signature[:-1]:
+                self.revision += 1
             self.signature = signature
-            self.revision += 1
         return json.loads((self.directory / f"{self.game_id}.json").read_text())
 
     def quality(self, node):
@@ -296,7 +308,7 @@ class DesktopSession:
                     or not self.play.options or not isinstance(preset, str)
                     or preset not in OPPONENT_SPEEDS or request.get("game_id") != self.game_id
                     or request.get("controller_epoch") != self.epoch):
-                raise ControlError("Refresh the active Smart Go game before changing playing speed")
+                raise ControlError("Refresh the active IZIS Open Go game before changing playing speed")
             self.play.opponent_speed = preset
         elif op in ("analyze", "keep_move"):
             node = self.app.game.current_node
