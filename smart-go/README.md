@@ -1,8 +1,17 @@
-# Smart Go 0.9.2 candidate
+# Smart Go 0.9.2 developer guide
 
 Smart Go runs on the IZIS touchscreen. For **Local Computer** games it sends board observations over paired TLS to the desktop companion. The companion keeps game history and runs a local KataGo process. Read19 and Kifubara can connect directly for KataGo games and study. The Android app talks to the installed IZIS launcher for sensors, buttons and LEDs.
 
 [Redesign and navigation](audit/v0.8.0/DESIGN.md) · [Visual comparisons](audit/v0.8.0/VISUAL_COMPARISONS.md) · [0.9 findings, installation and acceptance](audit/v0.9.0/RELEASE.md)
+
+[Player’s manual](MANUAL.md) · [Installation](desktop/QUICKSTART.md) · [Acceptance status](V0.9_STATUS.md)
+
+## Architecture
+
+- MainActivity and StudyUi render standard Android views. TrainingService owns foreground board access, request lifetimes and provider connections. BoardHardware, PhysicalPosition and LedController handle observation, correction and acknowledged light batches. See the [hardware guide](../hardware/README.md).
+- GoGame stores cloud matches. GameStore uses private atomic files. StudyGame, StudyLibrary and HistoricalIndex handle SGF trees, personal overlays, cursors and the archive index. StudyReview validates temporary sequences. Performance uses comparable position evaluations.
+- The desktop launcher starts a paired TLS listener. UDP is a discovery hint only. The client must match the pinned certificate and authenticate before engine startup. DesktopSession routes commands through KaTrain’s queue and checks lease, revision and request identity. TouchPlay schedules engine searches. Isolated study requests leave the active match alone.
+- Keep Android credentials encrypted by Android Keystore. Do not log provider tokens, pairing keys, private game data or local profiles. Preserve FLAG_SECURE in production.
 
 ## Build and install Android
 
@@ -22,9 +31,9 @@ The [targeted regression and fixture commands](audit/v0.7.1/VERIFICATION.md) cov
 
 ## Run the desktop companion
 
-[Install and start on Linux](desktop/QUICKSTART.md) with `./install.sh` and `./run.sh`. Optional login startup uses `./install.sh --autostart`. Select Local KataGo to search and pair in place.
+[Install and start on Linux or Windows](desktop/QUICKSTART.md) with `./install.sh` and `./run.sh`. Optional login startup uses `./install.sh --autostart`. Select Local KataGo to search and pair in place.
 
-In **New Game → Local Computer → KaTrain**, choose a preset or enter a rank from 20k through 9d. KaTrain uses its calibrated strategy from 15k through 4d. Other KaTrain ranks use Human SL. KataGo offers Standard and Reduced search. The standard network still handles analysis and teaching. [Human SL release](https://github.com/lightvector/KataGo/releases/tag/v1.15.0) · [Model license and notice](desktop/HUMAN-SL-LICENSE.txt)
+In **New Game → Local Computer → KaTrain**, choose a preset or enter a rank from 20k through 9d. KaTrain uses its calibrated strategy from 15k through 3d. Other KaTrain ranks use Human SL. KataGo offers Standard and Reduced search. The standard network still handles analysis and teaching. [Human SL release](https://github.com/lightvector/KataGo/releases/tag/v1.15.0) · [Model license and notice](desktop/HUMAN-SL-LICENSE.txt)
 
 Keep using your existing launch command and runtime to retain desktop pairing and saved games. If you use another compatible KataGo executable, pass `--katago /path/to/katago`. Keep the runtime, certificate, and provider credentials private.
 
@@ -76,8 +85,12 @@ Use the [browser simulator and TCP/WebSocket bridge](../hardware/README.md#simul
 xvfb-run -a .venv/bin/python -u tests/service_virtual_proof.py
 ```
 
-## Physical acceptance
+## Contributing
 
-See the [0.7.0 correction report](audit/v0.7-corrections/IMPLEMENTATION.md) for the release APK, validation and data recovery decisions. The [0.6.0 validation report](VALIDATION-0.6.md) records the earlier baseline.
+Branch from the release branch for candidate fixes. Keep changes and tests focused. Run the Android commands above with `:app:lintDebug :app:assembleDebugAndroidTest`. Run instrumentation only on a disposable emulator with the matching test APK. The optional `-e screens true` instrumentation argument renders fixture views in the emulator app's private files. Inspect them for privacy before sharing. Run desktop tests from the desktop directory. The Windows workflow checks a fresh VM and a path containing spaces and Unicode. Report actual hardware results separately using the [physical checklist](audit/v0.9.0/PHYSICAL-ACCEPTANCE.md).
 
-Follow the [Smart Go 0.7 physical acceptance procedure](audit/v0.7-corrections/PHYSICAL_ACCEPTANCE.md) on the IZIS board. Use the [0.5 checklist](PHYSICAL-ACCEPTANCE-0.5.md) for existing match and pairing regression checks.
+Submit a pull request describing affected workflows, commands, results, remaining risks and UI images for both themes. Exclude builds, credentials, games, proprietary SDK files and downloaded models. Keep release APKs as signed release assets. Update board.py's exact file pin after signing a new version and verify the certificate against the previous release.
+
+## Dependencies and notices
+
+[Project license](../LICENSE) · [KaTrain and included assets](https://github.com/sanderland/katrain/blob/f4981cf905cece90085ce4e3967415d0c16d525f/LICENSE) · [KataGo and third-party notices](https://github.com/lightvector/KataGo) · [Human SL](desktop/HUMAN-SL-LICENSE.txt). Installers fetch upstream components separately. See [Python dependencies](desktop/requirements.txt) and [Android dependencies](app/build.gradle.kts), including AndroidX, Material, OkHttp and ZXing. Game records, book references and online services retain their owners’ terms.

@@ -1,11 +1,37 @@
-# IZIS Open — 隐智电子棋盘
+# IZIS Open · Smart Go
 
-Unofficial community project for the IZIS electronic Go board. The board documented here is the UniWin M339 with a Rockchip RK3399, Android 7.1 (API 25), and 4 GB RAM.
+Play Go with real stones on the UniWin M339. Smart Go brings local KataGo opponents, guided game review and Josekipedia study to the board's touchscreen. The original manufacturer launcher stays installed and provides access to the board sensors and lights.
 
-- [Hardware developer guide](hardware/README.md) covers the internal UART, the installed Android Binder service, sensor snapshots, LEDs and clock buttons. It includes a read-only UART example and links to the working Smart Go service client.
-- [Smart Go](smart-go/README.md) covers the Android app, Library, Josekipedia Study, and local KaTrain/KataGo.
-- [Local KataGo quick start](smart-go/desktop/QUICKSTART.md)
-- [Browser simulator and TCP/WebSocket bridge](hardware/README.md#simulator-and-bridge) let you exercise protocol commands without a board.
+**[Download the 0.9.2 release candidate](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.1)** · [Install](smart-go/desktop/QUICKSTART.md) · [Player's guide](smart-go/MANUAL.md) · [Test status](smart-go/V0.9_STATUS.md)
+
+<img src="smart-go/screens/dark-home.png" width="245" alt="Smart Go home in dark mode"> <img src="smart-go/screens/light-setup.png" width="245" alt="Choosing a local opponent in light mode">
+
+## Start playing
+
+1. Download the APK and desktop ZIP. Unpack the ZIP into a private folder on your computer. Place the APK next to the scripts.
+2. Follow the [desktop prerequisites](smart-go/desktop/QUICKSTART.md). Open a terminal in the folder and run the two commands for your system.
+
+| Computer | Install once | Start |
+| --- | --- | --- |
+| Linux x86-64 | `./install.sh` | `./run.sh` |
+| Windows x64 candidate | `install.bat` | `run.bat` |
+
+3. Install the APK on IZIS using the [guided updater or USB](smart-go/desktop/QUICKSTART.md#install-on-izis). Close stock games and clear the board.
+4. Choose **New Game → Local Computer**. Select your computer and pair with the details shown in the terminal. Keep the computer awake on the same trusted network.
+
+The companion starts KaTrain and the KataGo CPU engine when requested. A graphics card is optional. Offline game review works without a computer. Read19 and experimental Kifubara connections need a provider account. macOS and other IZIS models are unverified.
+
+## What you can do
+
+- Play 9×9, 13×13 or 19×19. Choose a rank, style, teaching behavior or fixed handicap. Save unfinished games and continue later.
+- Bring your own SGFs or browse supported historical sources. Review mistakes, follow candidate sequences, focus analysis on a rectangle and save personal variations.
+- Explore Josekipedia with numbered continuations, source explanations, Guided and Guess modes. Adjust the physical LEDs for different lighting.
+
+This unofficial community project is in physical acceptance. Review [known limitations](smart-go/V0.9_STATUS.md) before installing. Back up your records and keep the original signing identity for updates. No manufacturer firmware changes are required.
+
+## For developers
+
+[Architecture, builds and tests](smart-go/README.md) · [Hardware and Android service](hardware/README.md) · [Browser simulator and bridge](hardware/README.md#simulator-and-bridge)
 
 ## Credits
 
