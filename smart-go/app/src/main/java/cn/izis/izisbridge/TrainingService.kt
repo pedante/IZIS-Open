@@ -384,12 +384,12 @@ class TrainingService : Service() {
             } catch (_: Exception) {}
         }
         if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("board", "Izis training connection", NotificationManager.IMPORTANCE_LOW))
+            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("board", "IZIS Open Go board connection", NotificationManager.IMPORTANCE_LOW))
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, TrainingService::class.java).setAction("stop"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        startForeground(1, NotificationCompat.Builder(this, "board").setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("Izis Go training").setContentText("Tap to return; Stop releases board access")
+        startForeground(1, NotificationCompat.Builder(this, "board").setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(getString(R.string.app_name)).setContentText("Tap to return; Stop releases board access")
             .setContentIntent(open).setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop).build())
         handler.post(heartbeat)
     }
@@ -547,7 +547,7 @@ class TrainingService : Service() {
     fun desktopCommand(op: String, extra: JSONObject = JSONObject(), completed: ((Boolean) -> Unit)? = null) {
         if (releasing || !foreground) { completed?.invoke(false); return }
         if (op !in listOf("status", "acquire", "library", "delete_game") && (!desktopConnected || desktop?.has("controller_epoch") != true)) {
-            notice = "Connect the SmartGo desktop controller first"; changed?.invoke(); completed?.invoke(false); return
+            notice = "Connect IZIS Open Companion first"; changed?.invoke(); completed?.invoke(false); return
         }
         val connection = desktopClient ?: run { notice = "Configure desktop pairing first"; changed?.invoke(); completed?.invoke(false); return }
         if (desktopBusy) { notice = "Desktop request in progress"; changed?.invoke(); completed?.invoke(false); return }
@@ -578,7 +578,7 @@ class TrainingService : Service() {
                                 store.save(record, "desktop")
                                 savedDesktopRecord = encoded
                             }
-                            check(result.has("controller_epoch")) { "Use the SmartGo desktop controller" }
+                            check(result.has("controller_epoch")) { "Use IZIS Open Companion" }
                             if (desktop?.optInt("revision") != result.optInt("revision") ||
                                 desktop?.optBoolean("review") != result.optBoolean("review")) analysisPositionChanged()
                             if (op == "acquire") {
@@ -862,10 +862,10 @@ class TrainingService : Service() {
             check(!storageError)
             check(desktopConnected) { "Connect the computer first" }
             check(options.length() == 0 || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v04") == true) {
-                "Update the local desktop companion to Smart Go 0.4"
+                "Update IZIS Open Companion for opponent options"
             }
             check(!options.has("rules") || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v05") == true) {
-                "Update the local desktop companion to Smart Go 0.5"
+                "Update IZIS Open Companion for custom rules"
             }
             val style = options.optString("strength")
             val capabilities = desktop?.optJSONObject("capabilities")

@@ -6,7 +6,7 @@ umask 077
 [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] || { echo 'Start from a graphical desktop session'; exit 1; }
 if [[ ${1:-} != --pair ]]; then
     exec 9>runtime/smart-go.lock
-    flock -n 9 || { echo 'Smart Go companion already running'; exit 1; }
+    flock -n 9 || { echo 'IZIS Open Companion already running'; exit 1; }
 fi
 profile=${IZIS_RUNTIME:-runtime/local-9}
 if [[ ! -e $profile && -f runtime/session/config.json ]]; then profile=runtime/session; fi

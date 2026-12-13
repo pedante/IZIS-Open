@@ -182,7 +182,7 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
                         except OSError:
                             pass
                     code = self.control_server.pairing
-                    Popup(title="Pairing details for Smart Go",
+                    Popup(title="Pairing details for IZIS Open Go",
                           content=TextInput(text=f"IP / hostname: {host}\nPort: {control_port}\n"
                                                  f"SHA-256: {code['fingerprint']}\nPairing key: {code['token']}",
                                             readonly=True), size_hint=(0.95, 0.55)).open()
@@ -274,6 +274,12 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
     main.KaTrainGui = IzisGui
 
     class IzisApp(main.KaTrainApp):
+        def build(self):
+            root = super().build()
+            self.title = "IZIS Open Companion"
+            self.icon = str(Path(__file__).with_name("izis-open.png"))
+            return root
+
         def on_stop(self):
             if getattr(self.gui, "control_server", None):
                 self.gui.control_server.close()
@@ -300,7 +306,7 @@ def wait_for_board(runtime, port, show_pairing):
             future.set_exception(ControlError("KataGo starting. Retry when ready."))
 
     listener = ControlServer(waiting, runtime / "pairing", port=port)
-    print(f"Smart Go listening on {port}. Waiting for paired IZIS.", flush=True)
+    print(f"IZIS Open Companion listening on {port}. Waiting for paired IZIS.", flush=True)
     if show_pairing and sys.stdout.isatty():
         print("SHA-256:", listener.pairing["fingerprint"], "\nPairing key:", listener.pairing["token"])
     try:

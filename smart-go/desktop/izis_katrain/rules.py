@@ -1,4 +1,4 @@
-"""Move validation and agreed scoring for games played through Smart Go."""
+"""Move validation and agreed scoring for games played through IZIS Open Go."""
 from decimal import Decimal
 from weakref import WeakKeyDictionary
 
@@ -12,7 +12,7 @@ def passed_twice(node):
 class SmartGame(Game):
     @property
     def end_result(self):
-        # Smart Go confirms a result after scoring; an engine estimate is not a final score.
+        # IZIS Open Go confirms a result after scoring; an engine estimate is not a final score.
         return self.current_node.end_state
 
     def _validate_move_and_update_chains(self, move, ignore_ko):

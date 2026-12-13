@@ -136,7 +136,7 @@ internal class PhoneSetupServer(
                                 desktops = runCatching(discover).getOrDefault(emptyList()).distinct().take(8)
                                 if (desktops.size == 1) selectedDesktop = desktops.single()
                                 when (desktops.size) {
-                                    0 -> "No computer found. Start the Smart Go desktop companion on the same network and allow UDP port 8767, or enter its address below."
+                                    0 -> "No computer found. Start the IZIS Open Companion on the same network and allow UDP port 8767, or enter its address below."
                                     1 -> "Computer found. Check the fingerprint and pairing key from the desktop."
                                     else -> "Choose the computer you want to pair."
                                 }
@@ -157,7 +157,7 @@ internal class PhoneSetupServer(
                     require(provider in setOf("desktop", "cloud", "kifubara"))
                     if (!save(provider!!, fields)) return fail("400 Bad Request", "Could not save. Check the fields and try again.")
                     // A browser disconnect after a successful save must still close the session.
-                    runCatching { reply(socket, "200 OK", "<main><h1>Configuration saved</h1><p>Return to Smart Go on the board to test the connection.</p></main>") }
+                    runCatching { reply(socket, "200 OK", "<main><h1>Configuration saved</h1><p>Return to IZIS Open Go on the board to test the connection.</p></main>") }
                     return true
                 }
                 else -> return fail("405 Method Not Allowed", "Open the setup link in your browser.")
@@ -171,7 +171,7 @@ internal class PhoneSetupServer(
     private fun reply(socket: SSLSocket, status: String, body: String) {
         val html = ("""<!doctype html><html lang="en"><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Smart Go setup</title>
+            <title>IZIS Open Go setup</title>
             <style>:root{color-scheme:light dark;--jade:#176451;--paper:#f1f5f0;--card:#fcfdf9;--ink:#1d2e29;--border:#809a8d}
             @media(prefers-color-scheme:dark){:root{--jade:#9ad9cd;--paper:#111920;--card:#1a252e;--ink:#edf3f4;--border:#638078}}
             body{font:1rem system-ui,sans-serif;margin:1.2rem auto;padding:0 1rem;max-width:36rem;background:var(--paper);color:var(--ink)}
@@ -237,7 +237,7 @@ private fun html(value: String) = value.replace("&", "&amp;").replace("<", "&lt;
     .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
 private fun setupPage(fields: Map<String, String>, message: String, canDiscover: Boolean, desktops: List<String>) = """
-    <main><h1>Configure Smart Go</h1>
+    <main><h1>Configure IZIS Open Go</h1>
     <p>Save one connection per session. Use Test connection on the IZIS board after saving.</p>
     ${if (message.isEmpty()) "" else "<p role=\"alert\">${html(message)}</p>"}
     <section>

@@ -308,7 +308,7 @@ class DesktopSession:
                     or not self.play.options or not isinstance(preset, str)
                     or preset not in OPPONENT_SPEEDS or request.get("game_id") != self.game_id
                     or request.get("controller_epoch") != self.epoch):
-                raise ControlError("Refresh the active Smart Go game before changing playing speed")
+                raise ControlError("Refresh the active IZIS Open Go game before changing playing speed")
             self.play.opponent_speed = preset
         elif op in ("analyze", "keep_move"):
             node = self.app.game.current_node

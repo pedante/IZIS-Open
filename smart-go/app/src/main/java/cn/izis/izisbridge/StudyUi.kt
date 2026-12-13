@@ -1506,8 +1506,8 @@ internal class StudyUi(private val activity: MainActivity) {
 
     private fun matchControls(panel: LinearLayout, r: StudyReview, match: Takeover) {
         activity.text(if (match.engine == StudyEngine.LOCAL)
-            "Smart Go on IZIS runs this variation. The desktop supplies KataGo analysis."
-        else "Smart Go on IZIS runs this variation with ${match.engine.label} analysis.", panel).textSize = 13f
+            "IZIS Open Go on IZIS runs this variation. The desktop supplies KataGo analysis."
+        else "IZIS Open Go on IZIS runs this variation with ${match.engine.label} analysis.", panel).textSize = 13f
         if (match.engine == StudyEngine.LOCAL) activity.button(
             "AI playing speed · ${match.speed?.label ?: "Default"}", panel
         ) { activity.chooseOpponentSpeed(match.speed?.name) { match.speed = it; redraw(r) } }
@@ -2075,7 +2075,7 @@ internal class StudyUi(private val activity: MainActivity) {
             error is java.net.SocketTimeoutException || detail.contains("timed out", true) ->
                 "The engine did not respond in time. Check its connection and retry."
             error is java.io.IOException ->
-                "Smart Go could not reach the engine. Check its connection and retry."
+                "IZIS Open Go could not reach the engine. Check its connection and retry."
             else -> detail.ifBlank { "The engine could not choose a move. Check its connection and retry." }
         }
     }

@@ -32,7 +32,7 @@ internal class StudySources(context: Context) {
 
     private fun get(url: String, limit: Int, service: String, accept: String): ByteArray {
         val request = Request.Builder().url(url).header("Accept", accept)
-            .header("User-Agent", "Smart Go/0.6 (Android; SGF review)").build()
+            .header("User-Agent", "IZIS Open Go/0.6 (Android; SGF review)").build()
         http.newCall(request).execute().use { response ->
             check(response.isSuccessful) {
                 if (response.code == 429) "$service rate limit reached. Try again later."

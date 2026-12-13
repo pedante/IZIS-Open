@@ -119,7 +119,7 @@ class MainActivity : AppCompatActivity() {
     }
     internal fun safe(action: () -> Unit) {
         try { action() } catch (e: Exception) {
-            AlertDialog.Builder(this).setTitle("Izis").setMessage(e.message?.take(240) ?: "Action unavailable").setPositiveButton("OK", null).show()
+            AlertDialog.Builder(this).setTitle(R.string.app_name).setMessage(e.message?.take(240) ?: "Action unavailable").setPositiveButton("OK", null).show()
         }
     }
     internal val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
@@ -309,7 +309,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(dock, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
-        if (s == null) { text("Opening Smart Go…"); return }
+        if (s == null) { text("Opening IZIS Open Go…"); return }
         when (page) {
             "Home" -> home(s)
             "Settings" -> settings(s)
@@ -326,19 +326,17 @@ class MainActivity : AppCompatActivity() {
     private fun home(s: TrainingService) {
         space(body, 20)
         val masthead = row()
-        text("Smart Go", masthead).apply {
+        val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        masthead.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+        text(getString(R.string.app_name), name).apply {
             typeface = Typeface.SERIF
-            textSize = 42f
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            textSize = 31f
         }
-        masthead.addView(GoBoardView(this).apply {
-            size = 9
-            expected = IntArray(81).also {
-                for (p in listOf(56, 48, 49, 59, 30)) it[p] = 1
-                for (p in listOf(57, 50, 40, 41, 24)) it[p] = 2
-            }
+        text("Play · Learn · Analyze", name).textSize = 15f
+        masthead.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(88), dp(88)))
+        }, LinearLayout.LayoutParams(dp(72), dp(72)))
         space(body, 24)
         text("Play").apply { textSize = 23f; typeface = Typeface.SERIF }
         button("New Game") { newGame(s) }.apply { style(this, primary = true); minHeight = dp(58); textSize = 19f }
@@ -422,6 +420,7 @@ class MainActivity : AppCompatActivity() {
         val brightness = spinner(listOf("Night", "Normal", "Daylight"), body)
         brightness.setSelection(prefs.getInt("brightness", 1).coerceIn(0, 2))
         onSelection(brightness, s::setBrightness)
+        text("IZIS Open Go · Board Edition\nIndependent community project, unaffiliated with the manufacturer.").textSize = 13f
     }
     private fun providers(s: TrainingService) = listOf(
         Triple("desktop", "Local Computer", s.desktopStatus),
@@ -1333,7 +1332,7 @@ class MainActivity : AppCompatActivity() {
                 .setItems(GameRules.entries.map { it.sgf }.toTypedArray()) { _, index -> show(GameRules.entries[index]) }
                 .setNegativeButton("Cancel", null).show()
             else -> AlertDialog.Builder(this).setTitle("Position count unavailable")
-                .setMessage("Smart Go cannot count a position under the recorded ${game.rules} rules.")
+                .setMessage("IZIS Open Go cannot count a position under the recorded ${game.rules} rules.")
                 .setPositiveButton("Close", null).show()
         }
     }
@@ -1723,7 +1722,7 @@ class MainActivity : AppCompatActivity() {
             "Home" -> Unit
             else -> { backPage(); return }
         }
-        AlertDialog.Builder(this).setTitle("Exit Smart Go and release the board?")
+        AlertDialog.Builder(this).setTitle("Exit IZIS Open Go and release the board?")
             .setNegativeButton("Stay", null).setPositiveButton("Exit") { _, _ -> finish() }.show()
     }
     override fun onDestroy() { studyUi.close(); service?.recoverComputer = null; service?.changed = null; if (isFinishing) startService(Intent(this, TrainingService::class.java).setAction("stop")); if (bound) unbindService(connection); super.onDestroy() }

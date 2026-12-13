@@ -56,3 +56,17 @@ def test_slow_install_does_not_repeat_or_remove(monkeypatch):
         board.main()
     assert sum("install" in cmd for cmd in calls) == 1
     assert all("uninstall" not in cmd for cmd in calls)
+
+
+@pytest.mark.skipif(manage.WIN, reason="XDG startup file")
+def test_startup_upgrades_only_our_previous_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = tmp_path / "autostart/smart-go.desktop"
+    path.parent.mkdir()
+    path.write_text(f'[Desktop Entry]\nType=Application\nName=Smart Go\nExec="{manage.ROOT}/run.sh"\n')
+    manage.startup()
+    assert "Name=IZIS Open Companion\n" in path.read_text()
+    path.write_text("unrelated")
+    with pytest.raises(SystemExit, match="Different startup"):
+        manage.startup(remove=True)
+    assert path.read_text() == "unrelated"

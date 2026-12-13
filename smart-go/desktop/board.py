@@ -1,4 +1,4 @@
-"""Install only the verified Smart Go release. Never remove another application."""
+"""Install only the verified IZIS Open Go release. Never remove another application."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -59,13 +59,13 @@ def main():
     print("Device", adb(*target, "shell", "getprop", "ro.product.model"))
     if int(adb(*target, "shell", "getprop", "ro.build.version.sdk")) < 25:
         raise SystemExit("Requires Android API 25 or later.")
-    if input("Exit Smart Go and stock board games first. Type INSTALL to install or update Smart Go: ") != "INSTALL":
+    if input("Exit IZIS Open Go and stock board games first. Type INSTALL to install or update IZIS Open Go: ") != "INSTALL":
         raise SystemExit("Cancelled.")
-    print("Installing Smart Go. Keep the device connected while Android prepares the app.", flush=True)
+    print("Installing IZIS Open Go. Keep the device connected while Android prepares the app.", flush=True)
     try:
         result = adb(*target, "install", "--no-streaming", "-r", str(args.apk.resolve()), timeout=900)
     except subprocess.TimeoutExpired:
-        raise SystemExit("Android may still be installing Smart Go. Wait until the device responds, then rerun this updater. Keep the existing app and data.")
+        raise SystemExit("Android may still be installing IZIS Open Go. Wait until the device responds, then rerun this updater. Keep the existing app and data.")
     if "Success" not in result:
         raise SystemExit(result)
     package = adb(*target, "shell", "dumpsys", "package", PACKAGE)
@@ -76,7 +76,7 @@ def main():
         path = Path(tmp) / "installed.apk"
         adb(*target, "pull", remote, str(path))
         verify(path)
-    print("Verified Smart Go", VERSION, "on", serial, "Open Smart Go and select New Game.")
+    print("Verified IZIS Open Go", VERSION, "on", serial, "Open IZIS Open Go and select New Game.")
 
 
 if __name__ == "__main__":

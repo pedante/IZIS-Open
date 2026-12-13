@@ -1,4 +1,4 @@
-"""Install and check the private Smart Go desktop environment."""
+"""Install and check the private IZIS Open Companion environment."""
 import argparse
 import hashlib
 import json
@@ -111,7 +111,7 @@ def install():
             run("git", "-C", repo, "checkout", "--detach", REV)
             repo.rename(VENDOR)
     if run("git", "-C", VENDOR, "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip() != REV:
-        raise SystemExit("Different KaTrain revision. Use a separate Smart Go folder.")
+        raise SystemExit("Different KaTrain revision. Use a separate IZIS Open Companion folder.")
     if hashlib.sha256(MODEL.read_bytes()).hexdigest() != "0ba27eced5180b3e3d0b898b280c541112989765e789d1eb6cd0d31b2b2c1229":
         raise SystemExit("Unexpected standard model checksum.")
     run(sys.executable, "-m", "pip", "install", "-r", "requirements.txt")
@@ -129,20 +129,25 @@ def startup(remove=False):
         import winreg
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
             command = f'cmd.exe /d /c ""{ROOT / "run.bat"}""'
-            try:
-                old = winreg.QueryValueEx(key, "Smart Go")[0]
-            except FileNotFoundError:
-                old = None
-            if old and old != command:
-                raise SystemExit("Different startup entry exists. Check Windows Startup Apps.")
-            if remove and old:
-                winreg.DeleteValue(key, "Smart Go")
-            elif not remove:
-                winreg.SetValueEx(key, "Smart Go", 0, winreg.REG_SZ, command)
+            entries = []
+            for name in ("IZIS Open Companion", "Smart Go"):
+                try:
+                    old = winreg.QueryValueEx(key, name)[0]
+                except FileNotFoundError:
+                    continue
+                if old != command:
+                    raise SystemExit("Different startup entry exists. Check Windows Startup Apps.")
+                entries.append(name)
+            if not remove:
+                winreg.SetValueEx(key, "IZIS Open Companion", 0, winreg.REG_SZ, command)
+            for name in entries:
+                if remove or name == "Smart Go":
+                    winreg.DeleteValue(key, name)
     else:
         path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config") / "autostart/smart-go.desktop"
-        command = f'[Desktop Entry]\nType=Application\nName=Smart Go\nExec="{ROOT}/run.sh"\n'
-        if path.exists() and path.read_text() != command:
+        command = f'[Desktop Entry]\nType=Application\nName=IZIS Open Companion\nExec="{ROOT}/run.sh"\n'
+        legacy = command.replace("Name=IZIS Open Companion", "Name=Smart Go")
+        if path.exists() and path.read_text() not in (command, legacy):
             raise SystemExit("Different startup entry exists. Check your login settings.")
         if remove:
             path.unlink(missing_ok=True)
@@ -158,7 +163,7 @@ def uninstall(clean):
     owned = [p for p in paths if p.resolve() == ROOT/p and (p/MARK).is_file()
              and (p/MARK).read_text(encoding="utf-8") == str(ROOT)]
     print("Removing this login entry and installer-owned folders only:", *owned)
-    if clean and input("Back up games and pairing first. Type DELETE SMART GO to confirm: ") != "DELETE SMART GO":
+    if clean and input("Back up games and pairing first. Type DELETE IZIS OPEN COMPANION to confirm: ") != "DELETE IZIS OPEN COMPANION":
         raise SystemExit("Cancelled.")
     startup(remove=True)
     for path in owned:
@@ -181,13 +186,13 @@ def main():
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
-            raise SystemExit("Close the running Smart Go companion first.")
+            raise SystemExit("Close the running IZIS Open Companion first.")
     if args.action == "run":
         tools()
         from izis_katrain.launch import main as launch
         folder = profile()
         size = json.loads((folder/"config.json").read_text())["game"]["size"]
-        sys.argv = ["Smart Go", "--runtime", str(folder), "--size", str(size), "--katago", str(ENGINE.resolve()),
+        sys.argv = ["IZIS Open Companion", "--runtime", str(folder), "--size", str(size), "--katago", str(ENGINE.resolve()),
                     "--control-port", "8767", "--on-demand", *extra]
         launch()
         return
@@ -202,11 +207,11 @@ def main():
     if args.autostart:
         startup()
     print("Ready. Start with", "run.bat" if WIN else "./run.sh")
-    print("Install Smart Go on IZIS using the signed release APK. See QUICKSTART.md for ADB and pairing.")
+    print("Install IZIS Open Go on IZIS using the signed release APK. See QUICKSTART.md for ADB and pairing.")
 
 
 if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        raise SystemExit(f"Smart Go setup failed: {error}. Check QUICKSTART.md and retry.")
+        raise SystemExit(f"IZIS Open Companion setup failed: {error}. Check QUICKSTART.md and retry.")

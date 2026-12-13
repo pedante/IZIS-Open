@@ -1,13 +1,13 @@
-# Smart Go on your IZIS
+# IZIS Open Go on your IZIS
 
 [Installation and updates](desktop/QUICKSTART.md) · [Test record](V0.9_STATUS.md) · [Advanced setup and sources](README.md)
 
-Smart Go runs alongside the original apps on the UniWin M339. Use one board app at a time. An empty board and a short 9×9 game are the easiest way to check a new setup.
+IZIS Open Go runs alongside the original apps on the UniWin M339. Use one board app at a time. An empty board and a short 9×9 game are the easiest way to check a new setup.
 
 ## First game
 
 1. [Install the companion and APK](desktop/QUICKSTART.md). Start the companion on your computer. Leave the terminal open.
-2. On IZIS, exit the stock game, clear the stones and open Smart Go. Tap **New Game**, **9×9**, **Local Computer**, then **KaTrain**. Choose an approximate rank such as 7k. Select **Black** and **Start game**.
+2. On IZIS, exit the stock game, clear the stones and open IZIS Open Go. Tap **New Game**, **9×9**, **Local Computer**, then **KaTrain**. Choose an approximate rank such as 7k. Select **Black** and **Start game**.
 3. Choose your computer if prompted. Copy the fingerprint and pairing key from the private desktop terminal. The engine can take a moment to start. Keep KaTrain open.
 4. Wait for synchronization. Place one black stone inside the centered grid. Wait for the reply, then place the indicated white stone. Follow any instructions to remove prisoners. For a wrong placement, lift the stone and let the board synchronize before trying again.
 5. Use **Pass** to pass. After both sides pass, use **Score game**, mark dead groups, review territory and komi, and confirm the result. A score estimate during review does not change the recorded result.
@@ -41,11 +41,11 @@ For a local handicap game, open **Game options → Handicap**. Choose two to nin
 
 Use **Game menu → Save and leave**. **Continue Game** opens the most recent available match. **Unfinished Games** lets you choose another. Reconnect to the same desktop profile or cloud provider. Follow the corrections until the screen shows the expected board. Check whose turn it is before adding a stone. Imported games with no result belong in Review.
 
-Use **Back → Exit** from Home. Wait for the lights to go out and Smart Go to release the board before opening a manufacturer game. If lights stay on, pause the handoff and check the connection. Keep the manufacturer launcher installed.
+Use **Back → Exit** from Home. Wait for the lights to go out and IZIS Open Go to release the board before opening a manufacturer game. If lights stay on, pause the handoff and check the connection. Keep the manufacturer launcher installed.
 
 ## Browse the Library
 
-Tap the layout name in the upper right. Smart Go remembers the choice across restarts. Switching views keeps the collection, search, filters, sort order and page.
+Tap the layout name in the upper right. IZIS Open Go remembers the choice across restarts. Switching views keeps the collection, search, filters, sort order and page.
 
 | Compact list | Thumbnails (default) | Grid |
 | --- | --- | --- |
