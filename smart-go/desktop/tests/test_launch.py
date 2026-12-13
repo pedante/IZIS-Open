@@ -97,3 +97,42 @@ def test_on_demand_waits_for_authenticated_readiness_and_does_not_run_mutations(
 
     monkeypatch.setattr(control, "ControlServer", serve)
     assert launch.wait_for_board(tmp_path, 8767, False) == "listening"
+
+
+def test_installed_companion_on_isolated_runner():
+    """Only on the disposable VM, with run.bat already started."""
+    import os
+    import socket
+    import ssl
+    import time
+    import urllib.request
+    import uuid
+    from pathlib import Path
+    if os.getenv("SMART_GO_PROBE") != "1":
+        pytest.skip("Needs an isolated running installation")
+    pairing = Path("runtime/local-9/pairing")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(1)
+        for _ in range(45):
+            sock.sendto(b"IZIS_DISCOVER_1 test", ("127.0.0.1", 8767))
+            try:
+                assert sock.recv(128) == b"IZIS_DISCOVER_1 test 8767"
+                break
+            except socket.timeout:
+                continue
+        else:
+            pytest.fail("No discovery reply")
+    ctx = ssl.create_default_context(cafile=str(pairing / "cert.pem"))
+    ctx.check_hostname = False  # Only the ephemeral runner's self-signed certificate is trusted.
+    token = json.loads((pairing / "pairing.json").read_text())["token"]
+    for _ in range(90):
+        data = dict(op="study_capabilities", client="install-test", id=uuid.uuid4().hex)
+        request = urllib.request.Request("https://127.0.0.1:8767/v1/control", json.dumps(data).encode(),
+                                         {"Authorization": "Bearer " + token})
+        with urllib.request.urlopen(request, context=ctx, timeout=15) as response:
+            state = json.load(response)
+        if not state.get("starting"):
+            assert state["local"]
+            return
+        time.sleep(1)
+    pytest.fail("Engine did not answer the warm-up query")

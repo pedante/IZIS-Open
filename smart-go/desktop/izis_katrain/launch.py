@@ -65,7 +65,8 @@ def configure(runtime, katago, size, visits, backend="local", remote_url=None, h
         # Create private before writing: the remote URL contains an access token.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as stream:
-            os.fchmod(stream.fileno(), 0o600)
+            if os.name != "nt":
+                os.fchmod(stream.fileno(), 0o600)
             json.dump(config, stream, indent=2)
     if backend == "remote":
         path.chmod(0o600)
@@ -302,7 +303,11 @@ def wait_for_board(runtime, port, show_pairing):
     print(f"Smart Go listening on {port}. Waiting for paired IZIS.", flush=True)
     if show_pairing and sys.stdout.isatty():
         print("SHA-256:", listener.pairing["fingerprint"], "\nPairing key:", listener.pairing["token"])
-    start.wait()
+    try:
+        start.wait()
+    except KeyboardInterrupt:
+        listener.close()
+        raise SystemExit(0)
     return listener
 
 
