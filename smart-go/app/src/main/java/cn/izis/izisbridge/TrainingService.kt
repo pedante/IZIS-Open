@@ -227,8 +227,14 @@ class TrainingService : Service() {
                             notice = "Connect the computer to open this game."; changed?.invoke(); done(false); return
                         }
                         if (!desktopConnected || desktopBusy) { handler.postDelayed(this, 100); return }
+                        if (!reviewing && gameInProgress && desktop?.optString("game_id") == id) {
+                            desktopMoveInFlight = null
+                            done(true)
+                            return
+                        }
                         desktopCommand(if (reviewing) "review" else "resume", JSONObject().put("saved_id", id)) { ok ->
                             if (ok) { stream = UUID.randomUUID().toString(); sensorSequence = 0 }
+                            if (ok) desktopMoveInFlight = null
                             done(ok)
                         }
                     }
@@ -310,6 +316,11 @@ class TrainingService : Service() {
         if (!wantProvider || starting || desktopBusy || SystemClock.elapsedRealtime() < reconnectAt) return
         if (profile == "desktop" && !desktopConnected || remoteGame && !remote.connected && remote.status.state != ConnectionState.CONNECTING) {
             reconnectAt = SystemClock.elapsedRealtime() + 5000
+            if (profile == "desktop" && gameInProgress && !resumePending && recoverComputer != null) {
+                wantProvider = false
+                recoverComputer?.invoke()
+                return
+            }
             try { connect() } catch (e: IllegalStateException) { wantProvider = false; notice = e.message ?: "Provider unavailable" }
         }
     }
@@ -331,7 +342,7 @@ class TrainingService : Service() {
             updateLights()
             changed?.invoke()
             sync.fresh(SystemClock.elapsedRealtime())
-            if (desktopConnected && !desktopBusy && !newGamePending && !endingGame && (pollTicks % 2 == 0 || position.differs())) {
+            if (desktopConnected && !desktopBusy && !resumePending && !newGamePending && !endingGame && (pollTicks % 2 == 0 || position.differs())) {
                 val board = hardware.observed
                 if (studyReview == null && hardware.active && board != null) desktopCommand("observe", JSONObject()
                     .put("physical", JSONArray(board.toList())).put("stream", stream).put("sequence", ++sensorSequence).put("analysis_options", analysisOptions()))
@@ -634,7 +645,7 @@ class TrainingService : Service() {
                 handler.post {
                     if (version != desktopGeneration) { notice = "Request interrupted; reconnect to reconcile its outcome"; completed?.invoke(false); return@post }
                     desktopBusy = false
-                    if (op in listOf("analyze", "delete_game", "library", "finish", "opponent_speed") && e is DesktopCommandRejected) {
+                    if (op in listOf("new", "analyze", "delete_game", "library", "finish", "opponent_speed") && e is DesktopCommandRejected) {
                         if (op == "analyze") generalFailed = true
                         notice = e.message.orEmpty()
                         changed?.invoke(); completed?.invoke(false); return@post
@@ -1061,7 +1072,7 @@ class TrainingService : Service() {
         changed?.invoke()
     }
     private fun autoSubmit() {
-        if (!foreground || starting || endingGame || releasing || !automaticMoves || storageError || !hardware.active || newGamePending || resumePending) return
+        if (studyReview != null || !foreground || starting || endingGame || releasing || !automaticMoves || storageError || !hardware.active || newGamePending || resumePending) return
         if (profile == "desktop" && (!desktopConnected || desktopBusy)) return
         if (remoteGame && !remote.connected) return
         try { confirmPhysicalMove() } catch (_: IllegalStateException) { /* Not a stable human proposal yet. */ }

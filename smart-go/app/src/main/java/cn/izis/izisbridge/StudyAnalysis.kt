@@ -184,13 +184,15 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
             })
         }
         if (engine == StudyEngine.LOCAL) {
+            var retried = false
             fun send() {
                 if (version != generation) return
                 desktopCancellation = service.reviewQuery(request) { result ->
                     if (version != generation) return@reviewQuery
-                    if (result.exceptionOrNull() is java.io.IOException)
+                    if (!retried && result.exceptionOrNull() is java.io.IOException) {
+                        retried = true
                         activity.withComputer(service, cancelled = { finish(result) }) { send() }
-                    else finish(result)
+                    } else finish(result)
                 }
             }
             send()

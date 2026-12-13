@@ -285,7 +285,9 @@ class ServiceGameplayTest {
                 }
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
                 waitFor { !s.hardware.active }
-                i.runOnMainSync { s.disconnect() }
+                val closed = java.util.concurrent.CountDownLatch(1)
+                i.runOnMainSync { s.closeGame { closed.countDown() } }
+                assertTrue(closed.await(10, java.util.concurrent.TimeUnit.SECONDS))
             } finally {
                 i.runOnMainSync { service?.disconnect() }
                 val clientField = BoardHardware::class.java.getDeclaredField("client").apply { isAccessible = true }

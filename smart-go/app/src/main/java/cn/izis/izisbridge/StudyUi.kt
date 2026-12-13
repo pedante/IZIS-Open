@@ -679,6 +679,9 @@ internal class StudyUi(private val activity: MainActivity) {
     fun openReview(s: TrainingService, record: LibraryGame, report: Boolean = false) {
         materialize(record) { loaded ->
             val next = StudyReview(loaded, s.library)
+            if (report) loaded.legacy?.optJSONArray("path")?.let { path ->
+                next.go(next.game.node(List(path.length()) { path.getInt(it) }))
+            }
             mistakeActions = null
             review = next
             if (loaded.source != LibrarySource.JOSEKIPEDIA) entry = loaded
@@ -1719,7 +1722,7 @@ internal class StudyUi(private val activity: MainActivity) {
     }
 
     private fun performance(r: StudyReview, filter: Int = 0) {
-        val line = r.node.ancestors() + r.game.main(r.node).drop(1).takeWhile { it[PERSONAL].isEmpty() }
+        val line = r.node.ancestors() + r.game.main(r.node).drop(1).takeWhile { r.insidePersonalLine || it[PERSONAL].isEmpty() }
         val data = line.mapNotNull { n -> (evals[n] ?: recordedAnalysis(r.game, n).firstOrNull())?.let { n to it } }.toMap()
         val moves = reviewedMoves(r.game, line, data).groupBy { it.evaluation.sourceKey() }
             .maxByOrNull { it.value.size }?.value.orEmpty()
@@ -1740,13 +1743,13 @@ internal class StudyUi(private val activity: MainActivity) {
             val ranked = side.filter { it.top != null }
             activity.text("Accuracy " + (accuracy(side)?.let { "%.1f / 100".format(it) } ?: "—") +
                 " · Mean loss %.2f pt\n".format(side.map { it.loss }.average()) +
-                "Top move ${percent(ranked.count { it.top == true }, ranked.size)} · KaTrain top 5 ${percent(ranked.count { it.approved == true }, ranked.size)} (${ranked.size} ranked)\n" +
+                "Top move ${percent(ranked.count { it.top == true }, ranked.size)} · Top 5 ${percent(ranked.count { it.topFive == true }, ranked.size)}\nKaTrain approved ${percent(ranked.count { it.approved == true }, ranked.size)} (${ranked.size} ranked)\n" +
                 lossLevels.dropLast(1).joinToString("  ") { level -> "≥${formatPoints(level)}: ${side.count { it.level == level }}" }, panel)
         }
         activity.text("Each loss counts once at its highest threshold. KaTrain accepts alternatives in the top five under 0.5 points loss.", panel).textSize = 13f
-        activity.button("Analyze main line…", panel) {
+        activity.button("Analyze this line…", panel) {
             dialog.dismiss()
-            selectEngine("Review the main line") { requestFull(r, it) }
+            selectEngine("Review this line") { requestFull(r, it, line.asSequence()) }
         }
         val mistakes = moves.filter { it.loss >= .5 && (filter == 0 || it.move.color == filter) }.sortedByDescending { it.loss }
         heading("Mistakes · largest first", panel)
@@ -1846,9 +1849,10 @@ internal class StudyUi(private val activity: MainActivity) {
         redraw(r)
     }
 
-    private fun requestFull(r: StudyReview, provider: StudyEngine) {
+    private fun requestFull(r: StudyReview, provider: StudyEngine,
+                            line: Sequence<StudyNode> = r.game.main().takeWhile { it[PERSONAL].isEmpty() }) {
         check(fullReview == null && analyzer?.busy != true) { "Cancel or wait for the active analysis" }
-        val main = r.game.main().takeWhile { it[PERSONAL].isEmpty() }.filter { it === r.game.root || r.game.move(it) != null ||
+        val main = line.filter { it === r.game.root || r.game.move(it) != null ||
             listOf("AB", "AW", "AE", "PL").any(it.properties::containsKey) }.toList()
         require(main.isNotEmpty())
         fullReview = main

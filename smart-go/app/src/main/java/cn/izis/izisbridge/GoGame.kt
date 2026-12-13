@@ -118,8 +118,10 @@ class GoGame(val size: Int, val human: Int = 1, val teaching: Boolean = false, v
         val engine = if (provider == "kifubara") "Kifubara" else "Read19"
         evaluations[positions.last()] = JSONObject().put("engine", engine).put("rootInfo", root)
             .put("moveInfos", result.optJSONArray("moveInfos")?.let { candidates ->
-                JSONArray((0 until minOf(5, candidates.length())).map { i ->
-                    JSONObject(candidates.getJSONObject(i), arrayOf("move", "prior", "order", "scoreLead", "winrate", "visits", "pv"))
+                JSONArray((0 until candidates.length()).map { i ->
+                    val keys = if (i < 5) arrayOf("move", "prior", "order", "scoreLead", "winrate", "visits", "pv")
+                        else arrayOf("move", "prior", "order", "scoreLead")
+                    JSONObject(candidates.getJSONObject(i), keys)
                 })
             })
             .put("model", result.optString("model").takeIf { it.isNotEmpty() }).put("settings", settings)

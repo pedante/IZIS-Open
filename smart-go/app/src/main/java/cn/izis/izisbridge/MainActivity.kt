@@ -70,8 +70,12 @@ class MainActivity : AppCompatActivity() {
             service = (binder as TrainingService.LocalBinder).service
             service!!.recoverComputer = {
                 val current = service
-                if (visible && current != null) withComputer(current) {
-                    if (current.gameInProgress) current.connect()
+                val record = current?.desktop?.optJSONObject("record")
+                if (visible && current != null && record != null) withComputer(current) {
+                    if (current.gameInProgress && current.desktop?.optString("game_id") == record.optString("id"))
+                        current.resumeSaved(JSONObject(record.toString()).put("profile", "desktop")) { ok ->
+                            if (!ok) showNotice(current)
+                        }
                 }
             }
             service!!.changed = { refresh() }; service!!.visibility(visible)
@@ -723,8 +727,12 @@ class MainActivity : AppCompatActivity() {
             }
             retryAnalysis = button("Analyze position") {
                 withComputer(s, s.profile == "desktop" && !s.desktopConnected) {
-                    if (s.profile == "desktop" && !s.desktopConnected) s.connect()
-                    s.analyzePosition()
+                    if (s.profile == "desktop" && !s.desktopConnected) {
+                        val record = requireNotNull(s.desktop?.optJSONObject("record"))
+                        s.resumeSaved(JSONObject(record.toString()).put("profile", "desktop"), s.finishedGame) { ok ->
+                            if (ok) s.analyzePosition() else showNotice(s)
+                        }
+                    } else s.analyzePosition()
                 }
             }
         }
