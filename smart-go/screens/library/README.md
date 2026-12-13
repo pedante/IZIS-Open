@@ -17,6 +17,10 @@ The current archive produced 97,874 distinct games, 1,190 duplicates and 20 skip
 
 After a process restart, open Historical and reselect the tab twice. Read `SmartGoLibrary` firstResultDrawMs from Logcat. This includes the 120 ms search delay and ends at the first results draw, before all boards finish loading. Reset `dumpsys gfxinfo cn.izis.local.smartgo.dev`, then swipe four times from (228, 700) to (228, 260) and four times back. Use 290 ms per swipe with 400 ms pauses. Read the frame statistics from the same command without reset. These short runs describe one emulator and do not establish a hardware speedup.
 
+## Physical IZIS
+
+On the original 480 × 854 touchscreen at 180 dpi, all three layouts opened in both themes. Grid showed two columns. My Games initially cached four visible positions. Restarting with the thumbnail list selected reused those four, and the same eight swipes brought the cache to 24 positions. The restart took 676 ms to first results draw. The scroll sample measured 13 ms median and 18 ms at the 95th percentile, with 40 of 459 frames marked janky. This used the existing board Library. The large CWI comparison ran separately on the emulator.
+
 ## Regression checks
 
 - Run `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`. Run the StudyDeviceTest and GoBoardViewTest instrumentation classes. Some existing tests require optional external fixtures.
