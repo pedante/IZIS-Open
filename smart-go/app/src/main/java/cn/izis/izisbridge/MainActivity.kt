@@ -119,7 +119,7 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this).setTitle("Izis").setMessage(e.message?.take(240) ?: "Action unavailable").setPositiveButton("OK", null).show()
         }
     }
-    private val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
+    internal val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
     internal val palette by lazy { SmartPalette(!uiPrefs.getBoolean("lightMode", false)) }
     internal fun go(pageName: String) { page = pageName; build() }
     private fun qrBitmap(url: String): Bitmap {
@@ -153,6 +153,8 @@ class MainActivity : AppCompatActivity() {
         setColor(fill)
         if (edge != fill) setStroke(dp(1).coerceAtLeast(1), edge)
     }
+
+    internal fun cardBackground() = RippleDrawable(ColorStateList.valueOf(0x2877938c), shape(palette.surface, palette.border), null)
 
     private fun style(control: Button, selected: Boolean = false, primary: Boolean = false, dangerous: Boolean = false) {
         val fill = when { primary -> palette.jade; selected -> palette.jadeSurface; dangerous -> palette.dangerSurface; else -> palette.surface }
@@ -245,6 +247,7 @@ class MainActivity : AppCompatActivity() {
             val bar = title(root, heading, if (page == "Match") null else {
                 { backPage() }
             })
+            if (page == "Library" || page == "Games") studyUi.layoutSelector(bar)
             if (page == "Review" && s != null) studyUi.addMenu(bar, s)
             if (page == "Match" && s != null) {
                 toolbarButton(bar, "▥  Analysis", selected = true) {

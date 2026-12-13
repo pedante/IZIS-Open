@@ -43,13 +43,28 @@ Use **Game menu → Save and leave**. **Continue Game** opens the most recent av
 
 Use **Back → Exit** from Home. Wait for the lights to go out and Smart Go to release the board before opening a manufacturer game. If lights stay on, pause the handoff and check the connection. Keep the manufacturer launcher installed.
 
+## Browse the Library
+
+Tap the layout name in the upper right. Smart Go remembers the choice across restarts. Switching views keeps the collection, search, filters, sort order and page.
+
+| Compact list | Thumbnails (default) | Grid |
+| --- | --- | --- |
+| <img src="screens/library/dark-compact.png" width="240" alt="Compact historical results without boards"> | <img src="screens/library/dark-list.png" width="240" alt="Small final boards next to the game records"> | <img src="screens/library/dark-grid.png" width="240" alt="Two columns of large boards with player names below"> |
+| <img src="screens/library/light-compact.png" width="240" alt="Compact list in light mode"> | <img src="screens/library/light-list.png" width="240" alt="Thumbnail list in light mode"> | <img src="screens/library/light-grid.png" width="240" alt="Grid in light mode"> |
+
+On the 480 × 854 display, the same search shows six full records in **Compact list**, four in **Thumbnails** and two larger positions in **Grid**. The grid also fits [two columns on a phone](screens/library/phone.png) and [four on an 800 dp tablet](screens/library/tablet.png).
+
+Tap a game or its board for details. Use **Continue game** to resume play or the star to change a favorite. For grouped records, the preview belongs to the first listed version. Tap the group to choose a source.
+
+The board shows the end of the recorded main line or the saved position of an unfinished game. Moving through Review leaves that preview unchanged. Online entries without a local SGF show a plain square. Browsing never downloads a game or asks an engine for analysis.
+
 ## Review a professional game
 
 Open **Historical → Sources**. Choose a collection or import a permitted SGF archive. Large imports can take time. Filter or search for a game, select a source version if prompted, then open **Review game**. Browse on screen or select **Board synchronization** in the Review menu. Guided shows what to play. Guess hides the continuation until a hint or attempt. Use **Notes** for your own comments. Save a variation explicitly before leaving. Game details also offer SGF export.
 
-<img src="audit/v0.9.0/screens/02-library-search.png" width="260" alt="Library search in 0.9.0"> <img src="audit/v0.9.0/screens/03-josekipedia-guided.png" width="260" alt="Guided study in 0.9.0">
+<img src="audit/v0.9.0/screens/03-josekipedia-guided.png" width="260" alt="Guided study in 0.9.0">
 
-*The two review examples above show 0.9.0. In 0.9.2 the Library also shows results and move counts, and a star identifies a recommended continuation.*
+*Guided study in 0.9.0. In 0.9.2 a star identifies a recommended continuation.*
 
 ### Analyze and practice
 

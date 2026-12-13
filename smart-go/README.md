@@ -55,6 +55,8 @@ If discovery fails, enter the computer's IP manually. For TLS failures check the
 
 ## Library and Study
 
+[Compare the three Library layouts](MANUAL.md#browse-the-library). Use the toolbar to switch between the compact list, the default thumbnail list and a responsive grid. [Performance and verification](screens/library/README.md)
+
 Open **Library** for **My Games**, or choose **All Games**, **Favorites**, or **Historical**. **Sources** has the Android file picker, the GoGoD/ELF single-game download, desktop refresh, and OGS linking. Choose **I played** when importing your own SGF, or use **Add to My Games** in the game details. OGS linking uses a numeric profile ID and fetches public history. Use **Load older OGS games** to page back. The board stores the index and last-read positions locally. It keeps the game itself after a favorite, rename, or edit. Fox uses SGF import. [OGS developer documentation](https://docs.online-go.com/) · [Official Fox guide](https://www.foxwq.com/soft/userguide.html?lang=en) · [GoGoD/ELF downloads](https://smartgo.com/gogod.html)
 
 Game details open Review. Use the move slider to scrub the active line and the variation tree to switch branches. **Notes** in the toolbar opens the source comments and lets you edit a personal note for the current move. Choose **Browse** for touchscreen navigation and **Guess** to hide the recorded continuation until you ask for a hint. Use **Review menu → Board synchronization** to choose physical or touchscreen play. Guided LEDs are green for Black and white for White. With occupancy-only sensing, confirm colors when prompted. New variations appear in the tree and can be saved or discarded.

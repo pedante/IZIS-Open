@@ -320,6 +320,16 @@ internal class StudyGame(val root: StudyNode) {
         }
         return edited
     }
+    // Library previews need only the stones, without a board history for every move.
+    fun recordedBoard(line: List<StudyNode>): IntArray {
+        var board = IntArray(size * size)
+        for (node in line) {
+            setup(node, board)
+            move(node)?.let { board = recordedBoard(board, it) }
+        }
+        return board
+    }
+
     fun position(node: StudyNode): StudyPosition {
         var board = IntArray(size * size)
         val history = mutableListOf(board)
