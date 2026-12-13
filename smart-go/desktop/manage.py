@@ -115,6 +115,11 @@ def install():
     if hashlib.sha256(MODEL.read_bytes()).hexdigest() != "0ba27eced5180b3e3d0b898b280c541112989765e789d1eb6cd0d31b2b2c1229":
         raise SystemExit("Unexpected standard model checksum.")
     run(sys.executable, "-m", "pip", "install", "-r", "requirements.txt")
+    runtime = Path("runtime")
+    if WIN and not runtime.exists():
+        runtime.mkdir()
+        sid = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True).strip().split(",")[-1].strip('"')
+        run("icacls", runtime, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F")
     download_engine()
     run(sys.executable, "-c", "from manage import verify; verify()")
 

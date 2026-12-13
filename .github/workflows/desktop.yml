@@ -24,6 +24,9 @@ jobs:
           Set-Location $dest
           .\install.bat
           if ($LASTEXITCODE) { exit 1 }
+          $acl = Get-Acl runtime/local-9/pairing/key.pem
+          $allowed = @([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18')
+          if ($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -notin $allowed }) { throw 'Unexpected key access' }
           $identity = (Get-FileHash runtime/local-9/pairing/pairing.json).Hash
           .\install.bat
           if ($LASTEXITCODE -or (Get-FileHash runtime/local-9/pairing/pairing.json).Hash -ne $identity) { exit 1 }

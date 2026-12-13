@@ -1,4 +1,5 @@
 import json
+import sys
 from types import SimpleNamespace
 import uuid
 
@@ -116,7 +117,8 @@ def test_atomic_json_preserves_previous_on_serialization_failure(tmp_path):
     with pytest.raises(ValueError):
         atomic_json(path, {"moves": float("nan")})
     assert json.loads(path.read_text()) == {"moves": [1]}
-    assert path.stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows uses inherited NTFS ACLs, checked on the installer VM.
+        assert path.stat().st_mode & 0o777 == 0o600
 
 
 def test_review_never_overwrites_saved_cursor_or_result(system, tmp_path):
