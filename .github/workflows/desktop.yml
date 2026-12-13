@@ -32,13 +32,14 @@ jobs:
           .\install.bat --autostart
           if ($LASTEXITCODE -or (Get-FileHash runtime/local-9/pairing/pairing.json).Hash -ne $identity) { exit 1 }
           $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-          if (!(Get-ItemPropertyValue $startup 'IZIS Open Companion' -ErrorAction SilentlyContinue)) { exit 1 }
+          $entry = Get-ItemProperty -LiteralPath $startup
+          if (-not $entry.'IZIS Open Companion') { exit 1 }
           .\.venv\Scripts\python.exe -m pip install pytest
           .\.venv\Scripts\python.exe -m pytest -q tests/test_launch.py tests/test_control.py tests/test_v04_play.py tests/test_install.py
           if ($LASTEXITCODE) { exit 1 }
           .\uninstall.bat
           if ($LASTEXITCODE -or (Test-Path .venv) -or (Get-FileHash runtime/local-9/pairing/pairing.json).Hash -ne $identity) { exit 1 }
-          if (Get-ItemPropertyValue $startup 'IZIS Open Companion' -ErrorAction SilentlyContinue) { exit 1 }
+          if ((Get-ItemProperty -LiteralPath $startup).'IZIS Open Companion') { exit 1 }
           .\install.bat
           if ($LASTEXITCODE -or (Get-FileHash runtime/local-9/pairing/pairing.json).Hash -ne $identity) { exit 1 }
           .\.venv\Scripts\python.exe -m pip install pytest
