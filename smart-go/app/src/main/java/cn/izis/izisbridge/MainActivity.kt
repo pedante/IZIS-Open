@@ -429,27 +429,52 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun connections(s: TrainingService) {
-        text(if (s.hardware.active) "Physical board connected" else "Physical board unavailable · touchscreen available")
-        for ((_, name, status) in providers(s)) {
+        val saved = s.credentials.get("desktop")?.let(::JSONObject)
+        for ((id, name, status) in providers(s)) {
+            if (id == "cloud") text("Online AI · Accounts required. Charges may apply.").apply { textSize = 14f }
             val card = column().apply { background = shape(palette.surface, palette.border) }
             body.addView(card)
-            text(name, card).apply { setTypeface(Typeface.DEFAULT, Typeface.BOLD); setPadding(0, dp(2), 0, 0) }
-            val summary = text("", card).apply { textSize = 14f; setPadding(0, dp(3), 0, dp(2)) }
+            text(name, card).setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            val summary = text("", card).apply { textSize = 14f }
             connectionSummaries.add(summary to status)
-            space(body, 8)
+            if (id == "desktop") {
+                button(if (saved == null) "Find my computer" else "Test connection", card) {
+                    withComputer(s) {
+                        s.desktopStatus.state = ConnectionState.CONNECTED
+                        go("Connections")
+                    }
+                }.also { style(it, primary = true) }
+                if (saved != null) row(card).also {
+                    rowButton(it, "Disconnect") {
+                        s.disconnect { go("Connections") }
+                    }
+                    rowButton(it, "Forget computer") {
+                        AlertDialog.Builder(this).setTitle("Forget this computer?")
+                            .setMessage("Your games stay saved. You’ll need to pair again.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Forget") { _, _ -> safe { s.forgetDesktop(); go("Connections") } }.show()
+                    }
+                }
+            } else {
+                val configured = s.credentials.get(id) != null
+                button(if (configured) "Manage connection" else "Connect to ${name.substringBefore(" ·")}", card) {
+                    if (!configured) phoneSetup(s)
+                    else AlertDialog.Builder(this).setTitle(name)
+                        .setItems(arrayOf("Test connection", "Set up via browser", "Disconnect")) { _, i ->
+                            safe { when (i) {
+                                0 -> s.checkProvider(id)
+                                1 -> phoneSetup(s)
+                                else -> s.disconnect { go("Connections") }
+                            } }
+                        }.show()
+                }
+            }
+            space(body, 6)
         }
-        space(body, 4)
-        button("Configure connections") { go("Configure connections") }.also { style(it, primary = true) }
         row().also {
-            rowButton(it, "Test connection") { testConnection(s) }
-            rowButton(it, "Details") { go("Connection details") }
+            rowButton(it, "Advanced setup") { go("Configure connections") }
+            rowButton(it, "Advanced details") { go("Connection details") }
         }
-    }
-
-    private fun testConnection(s: TrainingService) {
-        val options = providers(s)
-        AlertDialog.Builder(this).setTitle("Test connection")
-            .setItems(options.map { it.second }.toTypedArray()) { _, i -> safe { s.checkProvider(options[i].first) } }.show()
     }
 
     private fun configureConnections(s: TrainingService) {
@@ -469,14 +494,21 @@ class MainActivity : AppCompatActivity() {
             if (connected) AlertDialog.Builder(this).setTitle("Disconnect $name?")
                 .setMessage("Your saved game will be available when you reconnect.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Disconnect") { _, _ ->
-                    s.disconnect { if (page == "Configure connections" && !isFinishing && !isDestroyed) safe { configureProvider(s, id) } }
+                    s.disconnect { if (page == "Configure connections" && !isFinishing && !isDestroyed) safe { manualProvider(s, id) } }
                 }.show()
-            else configureProvider(s, id)
+            else manualProvider(s, id)
         }
         button("Local setup instructions") { localComputerHelp() }
     }
 
     internal fun configureProvider(s: TrainingService, id: String) {
+        if (id == "desktop") withComputer(s) {
+            s.desktopStatus.state = ConnectionState.CONNECTED
+            Toast.makeText(this, "Computer connected", Toast.LENGTH_SHORT).show()
+        } else phoneSetup(s)
+    }
+
+    private fun manualProvider(s: TrainingService, id: String) {
         when (id) {
             "desktop" -> desktopDialog(s)
             "cloud" -> credentialDialog(s)
@@ -523,7 +555,7 @@ class MainActivity : AppCompatActivity() {
         val message = text("Starting private setup…", content)
         val scroll = ScrollView(this).apply { addView(content) }
         val dialog = AlertDialog.Builder(this).setTitle("Configure via phone").setView(scroll)
-            .setNeutralButton("Enter manually", null).setNegativeButton("Close", null).create()
+            .setNegativeButton("Close", null).create()
         setupDialog = dialog
         val handler = Handler(Looper.getMainLooper())
         val expire = Runnable {
@@ -566,10 +598,10 @@ class MainActivity : AppCompatActivity() {
                                         setImageBitmap(qr)
                                         contentDescription = "Phone setup QR code"
                                     }, LinearLayout.LayoutParams(-1, dp(230)))
-                                    text("IP ${address.hostAddress}   ·   Port ${server.port}\n${server.url}", content)
-                                        .setTextIsSelectable(true)
-                                    text("Your browser may show a certificate warning. Compare its SHA-256 fingerprint with the value below before continuing. Use manual settings if your browser cannot show the fingerprint.", content)
-                                    text(fingerprint, content).setTextIsSelectable(true)
+                                    text("If your browser warns you, check its certificate against Advanced details before continuing. If you can’t check, use Advanced setup on the board.", content)
+                                    button("Advanced details", content) {
+                                        text("${server.url}\nSHA-256\n$fingerprint", content).setTextIsSelectable(true)
+                                    }
                                     handler.postDelayed(expire, 300_000)
                                 }
                             }
@@ -621,7 +653,7 @@ class MainActivity : AppCompatActivity() {
     private fun desktopDialog(s: TrainingService, address: String? = null, paired: () -> Unit = {}) {
         val fields = column()
         val saved = s.credentials.get("desktop")?.let { JSONObject(it) }
-        text("Open Android pairing in the desktop companion for the fingerprint and key." +
+        text("Open Advanced pairing in the desktop companion for the fingerprint and key." +
             if (saved != null) " For the same certificate, you can leave the pairing key blank." else "", fields)
         lateinit var search: Button
         val host = field("Computer IP / hostname", fields, value = address ?: saved?.optString("host").orEmpty())
@@ -1101,19 +1133,19 @@ class MainActivity : AppCompatActivity() {
         }
         dialog.show()
         fun current() = dialog.isShowing && visible && localDialog === dialog
-        fun attempt(search: Boolean) {
+        fun attempt(target: Inet4Address? = null) {
             val version = ++generation
             val saved = s.credentials.get("desktop")?.let(::JSONObject)
             choices.removeAllViews()
-            message.text = if (search || saved == null) "Looking for computers…" else "Connecting to your computer…"
+            message.text = if (target != null || saved == null) "Looking for computers…" else "Connecting to your computer…"
             val network = runCatching { setupNetwork() }.getOrNull()
             fun pair(host: String? = null) {
-                if (current()) desktopDialog(s, host) { if (current()) attempt(false) }
+                if (current()) desktopDialog(s, host) { if (current()) attempt() }
             }
             thread {
                 fun active() = localDialog === dialog && generation == version
-                var hosts = emptyList<String>()
-                var problem = if (saved == null) "Pairing required." else "Computer unavailable or companion not responding."
+                var hosts = emptyList<Computer>()
+                var problem = "We couldn’t find your computer."
                 fun verify(profile: JSONObject): Boolean {
                     val client = DesktopConnection(profile.getString("host"), profile.getInt("port"),
                         profile.getString("fingerprint"), profile.getString("token"))
@@ -1131,16 +1163,18 @@ class MainActivity : AppCompatActivity() {
                     return false
                 }
                 val result = runCatching {
-                    if (!search && saved != null) {
+                    if (target == null && saved != null) {
                         try {
                             if (verify(saved)) return@runCatching saved
-                        } catch (e: java.io.IOException) {
-                            if (e is javax.net.ssl.SSLException) problem = "Certificate check failed. Verify pairing."
+                        } catch (e: Exception) {
+                            if (e is javax.net.ssl.SSLException) problem = "Your computer’s identity may have changed. Check before pairing again."
+                            else if (e.message?.startsWith("Authentication") == true) problem = "Your computer no longer recognizes this board. Pair again."
                             else if (e is java.net.SocketTimeoutException) problem = "Companion not responding."
                         }
                     }
-                    if (network != null && active()) hosts = DesktopConnection.discover(network.address as Inet4Address, network.prefixLength)
-                    if (!search && saved != null) for (host in hosts) {
+                    if (network != null && active()) hosts = DesktopConnection.computers(network.address as Inet4Address, network.prefixLength, target)
+                    if (target == null && saved != null) for (computer in hosts) {
+                        val host = computer.host
                         if (!active() || host == saved.optString("host")) continue
                         val candidate = JSONObject(saved.toString()).put("host", host).put("port", 8767)
                         if (runCatching { verify(candidate) }.getOrDefault(false)) return@runCatching candidate
@@ -1163,17 +1197,69 @@ class MainActivity : AppCompatActivity() {
                         }
                         problem = failure.message.orEmpty()
                     }
-                    message.text = (result.exceptionOrNull()?.message?.take(180) ?: problem) +
-                        "\nOn the same network, run ./run.sh in smart-go/desktop. Use the fingerprint and key shown on your computer."
-                    hosts.forEach { host -> button("Pair · $host", choices) { pair(host) } }
-                    button("Retry connection", choices) { attempt(false) }
-                    button("Search for computers", choices) { attempt(true) }
+                    message.text = if (hosts.isEmpty()) "$problem\nStart IZIS Open Companion and connect both devices to the same Wi-Fi."
+                        else (if (saved == null) "" else "$problem\n") + "Choose your computer."
+                    fun requestPairing(computer: Computer) {
+                        choices.removeAllViews()
+                        message.text = "Requesting permission…"
+                        var code = ""
+                        thread {
+                            val pairing = runCatching {
+                                DesktopConnection.pair(computer) { number ->
+                                    code = number
+                                    runOnUiThread {
+                                        if (current() && version == generation)
+                                            message.text = "Compare with ${computer.name}\n\n$number\n\nChoose Yes on your computer only if the numbers match."
+                                    }
+                                }
+                            }
+                            runOnUiThread finish@{
+                                if (!current() || version != generation) return@finish
+                                val paired = pairing.getOrNull()
+                                if (paired == null) {
+                                    message.text = "Connection declined, busy or expired. Check Companion and retry in ten seconds."
+                                    button("Retry", choices) { attempt() }
+                                } else {
+                                    message.text = "Did ${computer.name} show the same number?\n\n$code"
+                                    button("Numbers match · Connect", choices) {
+                                        check(saved?.toString() == s.credentials.get("desktop")) { "Connection changed. Retry." }
+                                        s.configureDesktop(paired)
+                                        attempt()
+                                    }
+                                    button("Different numbers · Reject", choices) { dialog.dismiss() }
+                                }
+                            }
+                        }
+                    }
+                    hosts.forEachIndexed { index, computer ->
+                        if (computer.pin.isEmpty()) text("Update the older Companion to use code pairing.", choices)
+                        else button("Connect · ${computer.name}" + if (hosts.count { it.name == computer.name } > 1) " (${index+1})" else "", choices) {
+                            if (saved == null) requestPairing(computer)
+                            else AlertDialog.Builder(this).setTitle("Replace the saved connection?")
+                                .setMessage("This may be a different computer. Continue only if you recognize it and can compare both screens.")
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Pair again") { _, _ -> if (current()) requestPairing(computer) }.show()
+                        }
+                    }
+                    button("Retry", choices) { attempt() }
                     button("Installation guide · QR", choices) { localComputerHelp() }
-                    button("Manual pairing", choices) { pair() }
+                    button("Advanced setup", choices) {
+                        val content = column()
+                        val host = field("Computer address on this Wi-Fi", content)
+                        host.inputType = InputType.TYPE_CLASS_PHONE
+                        AlertDialog.Builder(this).setTitle("Find by address").setView(content)
+                            .setNegativeButton("Cancel", null)
+                            .setNeutralButton("Legacy setup") { _, _ -> pair() }
+                            .setPositiveButton("Find") { _, _ -> safe {
+                                val ip = host.text.toString().trim()
+                                require(android.util.Patterns.IP_ADDRESS.matcher(ip).matches() && ':' !in ip) { "Check the computer address." }
+                                attempt(java.net.InetAddress.getByName(ip) as Inet4Address)
+                            } }.show()
+                    }
                 }
             }
         }
-        attempt(false)
+        attempt()
     }
 
     internal fun continueGame(s: TrainingService, record: JSONObject) {
@@ -1466,9 +1552,12 @@ class MainActivity : AppCompatActivity() {
                 val state = status.state
                 view.text = when (state) {
                     ConnectionState.UNTESTED -> "Ready to test"
-                    ConnectionState.CONNECTED -> "Connected"
-                    ConnectionState.READY -> "Ready"
-                    ConnectionState.DISCONNECTED -> "Disconnected"
+                    ConnectionState.CONNECTED, ConnectionState.READY -> if (status === s.desktopStatus)
+                        "Connected to " + (s.credentials.get("desktop")?.let(::JSONObject)?.optString("name", "computer") ?: "computer")
+                        else "Connected"
+                    ConnectionState.NOT_CONFIGURED -> if (status === s.desktopStatus) "Not connected" else "Account required"
+                    ConnectionState.AUTH_ERROR -> "Connection failed · Check account or pairing"
+                    ConnectionState.DISCONNECTED -> if (status.message.isBlank()) "Not connected" else "Connection failed · Retry"
                     else -> state.label
                 }
                 view.setTextColor(if (state in listOf(ConnectionState.CONNECTED, ConnectionState.READY)) palette.jade else palette.muted)

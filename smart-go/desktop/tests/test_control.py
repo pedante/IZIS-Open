@@ -255,3 +255,37 @@ def test_incomplete_pairing_preserves_the_original_key(tmp_path):
     with pytest.raises(ValueError, match="Incomplete pairing"):
         prepare_pairing(tmp_path)
     assert key.read_bytes() == b"partial fixture"
+
+
+@pytest.mark.parametrize("case", ["match", "declined", "expired", "different", "late"])
+def test_pairing_is_bound_to_commitment_and_single_use(monkeypatch, case):
+    import hashlib
+    from izis_katrain import control
+    clock = [1]
+    monkeypatch.setattr(control.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(control.secrets, "token_hex", lambda _: "c" * 64)
+    gate = control.PairingRequests({"fingerprint": "a" * 64, "token": "private"})
+    nonce = "b" * 64
+    commit = hashlib.sha256(("IZIS2:" + "a" * 64 + ":" + nonce).encode()).hexdigest()
+    request = gate.request({"commit": commit})
+    assert set(request) == {"challenge"}
+    with pytest.raises(ControlError):
+        gate.request({"commit": commit})
+    request["nonce"] = "d" * 64 if case == "different" else nonce
+    if case == "expired":
+        clock[0] += 11
+
+    def approve(code):
+        assert code == "80933280" and case not in ("different", "expired")
+        if case == "late":
+            clock[0] += 61
+        return case != "declined"
+
+    monkeypatch.setattr(control, "approve_pairing", approve)
+    if case == "match":
+        assert gate.request(request) == {"token": "private"}
+    else:
+        with pytest.raises(ControlError):
+            gate.request(request)
+    with pytest.raises(ControlError):
+        gate.request(request)

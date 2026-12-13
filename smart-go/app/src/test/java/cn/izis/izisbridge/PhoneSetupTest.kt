@@ -107,6 +107,14 @@ class PhoneSetupTest {
         }
     }
 
+    @Test fun pairingMatchesCompanionAndChangesWithCertificateOrChallenge() {
+        val transcript = "IZIS2:" + "a".repeat(64) + ":" + "b".repeat(64)
+        val challenge = "c".repeat(64)
+        assertEquals("80933280", pairingCode(transcript, challenge))
+        assertNotEquals("80933280", pairingCode(transcript.replace('a', 'd'), challenge))
+        assertNotEquals("80933280", pairingCode(transcript, "e".repeat(64)))
+    }
+
     @Test fun discoveryUsesTheSelectedInterfaceSubnet() {
         val address = InetAddress.getByName("192.168.1.41") as Inet4Address
         assertEquals("192.168.1.63", discoveryBroadcast(address, 27).hostAddress)

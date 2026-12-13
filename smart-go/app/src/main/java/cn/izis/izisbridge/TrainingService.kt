@@ -443,6 +443,14 @@ class TrainingService : Service() {
         if (profile != value) selectProfile(value)
         checkConnection()
     }
+    fun forgetDesktop() {
+        check(!desktopConnected && !desktopBusy && !gameInProgress) { "Close the game and disconnect first" }
+        credentials.remove("desktop")
+        desktopClient = null
+        desktopStatus.apply { state = ConnectionState.NOT_CONFIGURED; configuration = "Not configured"; message = ""; lastCheck = 0 }
+        changed?.invoke()
+    }
+
     fun configureDesktop(value: JSONObject, save: Boolean = true) {
         check(!desktopConnected && !desktopBusy) { "Disconnect before replacing pairing" }
         val connection = DesktopConnection(value.getString("host"), value.getInt("port"), value.getString("fingerprint"), value.getString("token"))
@@ -676,7 +684,7 @@ class TrainingService : Service() {
                         else -> ConnectionState.BUSY
                     }
                     notice = when (e) {
-                        is javax.net.ssl.SSLException -> "Certificate verification failed. Check the desktop pairing fingerprint."
+                        is javax.net.ssl.SSLException -> "Computer identity changed. Check your computer before pairing again."
                         is java.io.IOException -> if (op in listOf("new", "physical_proposal", "resign", "finish")) "Request outcome unknown; reconnect to reconcile before continuing." else "Computer unreachable; saved game retained. Check the network."
                         else -> message.take(200)
                     }

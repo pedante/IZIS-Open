@@ -241,24 +241,6 @@ private fun setupPage(fields: Map<String, String>, message: String, canDiscover:
     <p>Save one connection per session. Use Test connection on the IZIS board after saving.</p>
     ${if (message.isEmpty()) "" else "<p role=\"alert\">${html(message)}</p>"}
     <section>
-    <h2>Local computer</h2>
-    <p>Open Android pairing in the desktop companion for the certificate fingerprint and pairing key.</p>
-    ${if (canDiscover) """<form method="post">
-    <button type="submit" name="action" value="discover">Find local computer</button>
-    </form>""" else ""}
-    ${if (desktops.size > 1) """<form method="post" class="hosts">
-    <input type="hidden" name="action" value="select_host">
-    ${desktops.joinToString("") { "<button name=\"host\" value=\"${html(it)}\">${html(it)}</button>" }}
-    </form>""" else ""}
-    <form method="post" autocomplete="off">
-    <input type="hidden" name="provider" value="desktop">
-    <label>Server IP / hostname<input name="host" required value="${html(fields["host"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
-    <label>Port<input name="port" type="number" min="1024" max="65535" required value="${html(fields["port"] ?: "8767")}"></label>
-    <label>Certificate fingerprint<input name="fingerprint" required value="${html(fields["fingerprint"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
-    <label>Pairing key<input name="token" type="password" autocomplete="new-password"></label>
-    <p>Leave the key blank to keep it for the same certificate.</p>
-    <button>Save local computer</button></form></section>
-    <section>
     <form method="post" autocomplete="off">
     <h2>Read19</h2>
     <p>Create an analysis key in your Read19 account. Paste the kg_live_ key or your authenticated KaTrain WSS URL.
@@ -274,5 +256,24 @@ private fun setupPage(fields: Map<String, String>, message: String, canDiscover:
     <a href="https://kifubara.app/katrain" rel="noreferrer">Kifubara setup instructions</a></p>
     <input type="hidden" name="provider" value="kifubara">
     <label>Personal WSS URL<input name="credential" type="password" required autocomplete="new-password"></label>
-    <button>Save Kifubara</button></form></section></main>
+    <button>Save Kifubara</button></form></section>
+    <details><summary>Advanced · legacy computer pairing</summary>
+    <h2>Local computer</h2>
+    <p>Open Advanced pairing in the desktop companion for the certificate fingerprint and pairing key.</p>
+    ${if (canDiscover) """<form method="post">
+    <button type="submit" name="action" value="discover">Find local computer</button>
+    </form>""" else ""}
+    ${if (desktops.size > 1) """<form method="post" class="hosts">
+    <input type="hidden" name="action" value="select_host">
+    ${desktops.joinToString("") { "<button name=\"host\" value=\"${html(it)}\">${html(it)}</button>" }}
+    </form>""" else ""}
+    <form method="post" autocomplete="off">
+    <input type="hidden" name="provider" value="desktop">
+    <label>Server IP / hostname<input name="host" required value="${html(fields["host"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
+    <label>Port<input name="port" type="number" min="1024" max="65535" required value="${html(fields["port"] ?: "8767")}"></label>
+    <label>Certificate fingerprint<input name="fingerprint" required value="${html(fields["fingerprint"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
+    <label>Pairing key<input name="token" type="password" autocomplete="new-password"></label>
+    <p>Leave the key blank to keep it for the same certificate.</p>
+    <button>Save local computer</button></form></details>
+    </main>
 """.trimIndent()

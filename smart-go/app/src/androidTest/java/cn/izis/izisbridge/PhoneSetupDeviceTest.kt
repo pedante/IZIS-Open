@@ -25,13 +25,15 @@ class PhoneSetupDeviceTest {
             companion.soTimeout = 3000
             val worker = thread(isDaemon = true) {
                 val request = DatagramPacket(ByteArray(128), 128)
-                companion.receive(request)
-                val nonce = String(request.data, 0, request.length, Charsets.US_ASCII)
-                if (nonce.startsWith("IZIS_DISCOVER_1 ")) {
-                    val invalid = "invalid 8767".toByteArray(Charsets.US_ASCII)
-                    companion.send(DatagramPacket(invalid, invalid.size, request.socketAddress))
-                    val reply = "$nonce 8767".toByteArray(Charsets.US_ASCII)
-                    companion.send(DatagramPacket(reply, reply.size, request.socketAddress))
+                repeat(2) {
+                    companion.receive(request)
+                    val nonce = String(request.data, 0, request.length, Charsets.US_ASCII)
+                    if (nonce.startsWith("IZIS_DISCOVER_1 ")) {
+                        val invalid = "invalid 8767".toByteArray(Charsets.US_ASCII)
+                        companion.send(DatagramPacket(invalid, invalid.size, request.socketAddress))
+                        val reply = "$nonce 8767".toByteArray(Charsets.US_ASCII)
+                        companion.send(DatagramPacket(reply, reply.size, request.socketAddress))
+                    }
                 }
             }
             assertEquals(listOf("127.0.0.3"), DesktopConnection.discover(source, 30))

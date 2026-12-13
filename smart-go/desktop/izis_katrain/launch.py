@@ -168,7 +168,7 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
                 self.touch = DesktopSession(self, runtime)
                 self.control_server = listener or ControlServer(self, runtime / "pairing", port=control_port)
                 self.control_server.app = self
-                pairing_button = Button(text="Android pairing", size_hint=(1, None), height=40)
+                pairing_button = Button(text="Advanced pairing", size_hint=(1, None), height=40)
                 def pairing(*_):
                     import socket
                     from kivy.uix.popup import Popup
@@ -306,9 +306,10 @@ def wait_for_board(runtime, port, show_pairing):
             future.set_exception(ControlError("KataGo starting. Retry when ready."))
 
     listener = ControlServer(waiting, runtime / "pairing", port=port)
-    print(f"IZIS Open Companion listening on {port}. Waiting for paired IZIS.", flush=True)
-    if show_pairing and sys.stdout.isatty():
-        print("SHA-256:", listener.pairing["fingerprint"], "\nPairing key:", listener.pairing["token"])
+    language = Path(".izis-language")
+    print("等待棋盘连接。请在棋盘上打开 Connections，选择 Find my computer。"
+          if language.exists() and language.read_text().strip() == "2" else
+          "Waiting for your board. Open Connections on IZIS and choose Find my computer.", flush=True)
     try:
         start.wait()
     except KeyboardInterrupt:

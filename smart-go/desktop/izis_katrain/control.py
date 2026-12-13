@@ -13,6 +13,7 @@ import secrets
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -61,7 +62,11 @@ def prepare_pairing(directory):
         der = ssl.PEM_cert_to_DER_cert(cert.read_text())
         atomic_json(config, {"token": secrets.token_urlsafe(32),
                              "fingerprint": hashlib.sha256(der).hexdigest()})
-    return json.loads(config.read_text())
+    identity = json.loads(config.read_text())
+    der = ssl.PEM_cert_to_DER_cert(cert.read_text())
+    if identity["fingerprint"] != hashlib.sha256(der).hexdigest():
+        raise ValueError("Restore the original matching certificate and pairing file")
+    return identity
 
 
 class ControlError(Exception):
@@ -711,10 +716,60 @@ class DesktopSession:
             raise ControlError("Unsupported command")
 
 
+def approve_pairing(code):
+    try:
+        return subprocess.run([sys.executable, "-m", "izis_katrain.pair"], input=code,
+                              text=True, timeout=60).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+class PairingRequests:
+    """Commit before issuing the challenge so neither peer can grind a matching code."""
+    def __init__(self, identity):
+        self.identity = identity
+        self.lock = threading.Lock()
+        self.pending = None
+        self.next_attempt = 0
+
+    def request(self, data):
+        if not self.lock.acquire(False):
+            raise ControlError("Busy")
+        try:
+            now = time.monotonic()
+            if "commit" in data:
+                if now < self.next_attempt or self.pending and now < self.pending[2]:
+                    raise ControlError("Wait before retrying")
+                if not re.fullmatch("[a-f0-9]{64}", str(data["commit"])):
+                    raise ValueError()
+                challenge = secrets.token_hex(32)
+                self.pending = (data["commit"], challenge, now + 10)
+                self.next_attempt = now + 10
+                return {"challenge": challenge}
+            if not self.pending or data.get("challenge") != self.pending[1]:
+                raise ControlError("Expired")
+            commitment, challenge, deadline = self.pending
+            self.pending = None
+            nonce = data.get("nonce")
+            if now >= deadline or not re.fullmatch("[a-f0-9]{64}", str(nonce)):
+                raise ControlError("Expired")
+            transcript = "IZIS2:" + self.identity["fingerprint"] + ":" + nonce
+            if not secrets.compare_digest(hashlib.sha256(transcript.encode()).hexdigest(), commitment):
+                raise ControlError("Incorrect commitment")
+            digest = hashlib.sha256((transcript + ":" + challenge).encode()).hexdigest()
+            code = f"{int(digest[:12], 16) % 100000000:08d}"
+            if not approve_pairing(code) or time.monotonic() >= now + 60:
+                raise ControlError("Declined or expired")
+            return {"token": self.identity["token"]}
+        finally:
+            self.lock.release()
+
+
 class ControlServer:
     def __init__(self, app, directory, host="0.0.0.0", port=8767):
         self.app = app
         self.pairing = prepare_pairing(directory)
+        self.requests = PairingRequests(self.pairing)
         self.stopped = threading.Event()
         self.slots = threading.BoundedSemaphore(8)
         owner = self
@@ -729,11 +784,11 @@ class ControlServer:
                     return
                 try:
                     self.connection.settimeout(5)
-                    if self.path != "/v1/control":
+                    if self.path not in ("/v1/control", "/v1/pair"):
                         self.respond(404, {"error": "Unsupported endpoint"})
                         return
                     auth = self.headers.get("Authorization", "")
-                    if not secrets.compare_digest(auth.encode(), ("Bearer " + owner.pairing["token"]).encode()):
+                    if self.path == "/v1/control" and not secrets.compare_digest(auth.encode(), ("Bearer " + owner.pairing["token"]).encode()):
                         self.respond(401, {"error": "Authentication rejected; pair again"})
                         return
                     length = int(self.headers.get("Content-Length", "0"))
@@ -743,6 +798,9 @@ class ControlServer:
                     request = json.loads(self.rfile.read(length))
                     if not isinstance(request, dict):
                         raise ValueError()
+                    if self.path == "/v1/pair":
+                        self.respond(200, owner.requests.request(request))
+                        return
                     future = Future()
                     owner.app("touch_request", request, future, time.monotonic() + 8)
                     try:
@@ -805,6 +863,9 @@ class ControlServer:
                         continue
                     if data.startswith(b"IZIS_DISCOVER_1 ") and len(data) <= 80:
                         sock.sendto(data + b" " + str(port).encode(), address)
+                    elif re.fullmatch(rb"IZIS_DISCOVER_2 [a-f0-9-]{36}", data):
+                        name = re.sub(r"[^a-zA-Z0-9_.-]", "_", socket.gethostname())[:48] or "Computer"
+                        sock.sendto(data + f" {port} {name} {self.pairing['fingerprint']}".encode(), address)
             except OSError:
                 return
 

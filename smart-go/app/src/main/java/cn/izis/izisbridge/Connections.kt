@@ -262,15 +262,23 @@ internal fun phoneDesktopPairing(fields: Map<String, String>, saved: JSONObject?
 
 internal class DesktopCommandRejected(message: String) : IllegalStateException(message)
 
-class DesktopConnection(host: String, port: Int, fingerprint: String, private val token: String) {
+internal data class Computer(val host: String, val name: String, val pin: String)
+
+internal fun pairingHash(text: String) = MessageDigest.getInstance("SHA-256")
+    .digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+internal fun pairingCode(transcript: String, challenge: String): String =
+    (pairingHash("$transcript:$challenge").take(12).toLong(16) % 100000000).toString().padStart(8, '0')
+
+class DesktopConnection(host: String, port: Int, fingerprint: String, private val token: String?) {
     val hostname = host.trim()
     private val pin = fingerprint.lowercase().replace(":", "")
     private val url: HttpUrl
     private val client: OkHttpClient
     init {
-        require(pin.matches(Regex("[a-f0-9]{64}")) && token.matches(Regex("[A-Za-z0-9_-]{40,80}"))) { "Enter the desktop certificate fingerprint and pairing key" }
+        require(pin.matches(Regex("[a-f0-9]{64}")) && (token == null || token.matches(Regex("[A-Za-z0-9_-]{40,80}")))) { "Enter the desktop certificate fingerprint and pairing key" }
         require(port in 1024..65535 && host.isNotBlank())
-        url = HttpUrl.Builder().scheme("https").host(host.trim()).port(port).addPathSegments("v1/control").build()
+        url = HttpUrl.Builder().scheme("https").host(host.trim()).port(port).addPathSegments(if (token == null) "v1/pair" else "v1/control").build()
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) { throw java.security.cert.CertificateException() }
@@ -285,13 +293,20 @@ class DesktopConnection(host: String, port: Int, fingerprint: String, private va
         client = OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, trust)
             // The full certificate pin authenticates the host, including discovered IP addresses.
             .hostnameVerifier { _, _ -> true }.followRedirects(false).followSslRedirects(false)
-            .retryOnConnectionFailure(false).connectTimeout(5, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
+            .retryOnConnectionFailure(false).connectTimeout(5, TimeUnit.SECONDS).readTimeout(if (token == null) 65 else 12, TimeUnit.SECONDS)
+            .callTimeout(if (token == null) 70 else 15, TimeUnit.SECONDS).build()
     }
     fun request(value: JSONObject): JSONObject {
-        val request = Request.Builder().url(url).header("Authorization", "Bearer $token")
+        val request = Request.Builder().url(url).apply {
+            if (token != null) header("Authorization", "Bearer $token")
+        }
             .post(value.toString().toRequestBody("application/json".toMediaType())).build()
         client.newCall(request).execute().use { response ->
             if (response.code == 401) error("Authentication rejected; replace desktop pairing")
+            if (token == null) {
+                check(response.isSuccessful) { "Request declined, busy or expired. Wait ten seconds and retry." }
+                require(response.peekBody(1025).contentLength() <= 1024)
+            }
             val body = response.body?.string() ?: error("Empty desktop response")
             require(body.length < 8_000_000) { "Desktop response too large" }
             val result = JSONObject(body)
@@ -301,27 +316,47 @@ class DesktopConnection(host: String, port: Int, fingerprint: String, private va
         }
     }
     companion object {
-        fun discover(address: Inet4Address, prefix: Int): List<String> {
-            val found = mutableSetOf<String>()
-            val nonce = "IZIS_DISCOVER_1 " + UUID.randomUUID().toString()
+        internal fun pair(computer: Computer, show: (String) -> Unit): JSONObject {
+            // This provisional pin can only reach the pairing endpoint. Never send saved credentials.
+            val client = DesktopConnection(computer.host, 8767, computer.pin, null)
+            val nonce = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            val transcript = "IZIS2:${computer.pin}:$nonce"
+            val challenge = client.request(JSONObject().put("commit", pairingHash(transcript))).getString("challenge")
+            require(challenge.matches(Regex("[a-f0-9]{64}")))
+            show(pairingCode(transcript, challenge).chunked(4).joinToString("  "))
+            val reply = client.request(JSONObject().put("challenge", challenge).put("nonce", nonce))
+            return JSONObject().put("host", computer.host).put("port", 8767).put("name", computer.name)
+                .put("fingerprint", computer.pin).put("token", reply.getString("token"))
+        }
+
+        fun discover(address: Inet4Address, prefix: Int) = computers(address, prefix).map { it.host }
+
+        internal fun computers(address: Inet4Address, prefix: Int, target: Inet4Address? = null): List<Computer> {
+            require(target == null || target.isSiteLocalAddress)
+            val found = mutableMapOf<String, Computer>()
+            val id = UUID.randomUUID().toString()
             DatagramSocket(InetSocketAddress(address, 0)).use { socket ->
                 socket.broadcast = true
-                val data = nonce.toByteArray()
-                socket.send(DatagramPacket(data, data.size, discoveryBroadcast(address, prefix), 8767))
+                for (version in 2 downTo 1) {
+                    val data = "IZIS_DISCOVER_${version} $id".toByteArray()
+                    socket.send(DatagramPacket(data, data.size, target ?: discoveryBroadcast(address, prefix), 8767))
+                }
                 val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500)
                 while (found.size < 8) {
                     val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
                     if (remainingMs <= 0) break
                     socket.soTimeout = remainingMs.toInt()
-                    val packet = DatagramPacket(ByteArray(128), 128)
+                    val packet = DatagramPacket(ByteArray(256), 256)
                     try { socket.receive(packet) } catch (_: SocketTimeoutException) { break }
-                    if (packet.port == 8767 && sameSubnet(address, packet.address, prefix) &&
-                        String(packet.data, 0, packet.length) == "$nonce 8767") {
-                        packet.address.hostAddress?.let { found.add(it) }
-                    }
+                    if (packet.port != 8767 || (if (target != null) target != packet.address else !sameSubnet(address, packet.address, prefix))) continue
+                    val host = packet.address.hostAddress ?: continue
+                    val reply = String(packet.data, 0, packet.length)
+                    if (reply == "IZIS_DISCOVER_1 $id 8767") found.getOrPut(host) { Computer(host, "Older Companion", "") }
+                    val match = Regex("IZIS_DISCOVER_2 $id 8767 ([A-Za-z0-9_.-]{1,48}) ([a-f0-9]{64})").matchEntire(reply)
+                    if (match != null) found[host] = Computer(host, match.groupValues[1], match.groupValues[2])
                 }
             }
-            return found.sorted()
+            return found.values.sortedBy { it.name }
         }
     }
 }

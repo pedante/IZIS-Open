@@ -40,7 +40,7 @@ def build():
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
             for name in FILES:
                 archive.write(DESKTOP / name, name)
-            for module in "__init__ control human_model launch physical play protocol remote rules sync transport".split():
+            for module in "__init__ control human_model launch pair physical play protocol remote rules sync transport".split():
                 name = f"izis_katrain/{module}.py"
                 archive.write(DESKTOP / name, name)
             archive.write(ROOT.parent / "LICENSE", "LICENSE")

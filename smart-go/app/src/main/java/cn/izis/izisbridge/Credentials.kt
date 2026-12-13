@@ -29,6 +29,7 @@ class Credentials(context: Context) {
         val encrypted = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         check(preferences.edit().putString(name, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit())
     }
+    @Synchronized fun remove(name: String) { check(preferences.edit().remove(name).commit()) }
     @Synchronized fun get(name: String): String? {
         val encoded = preferences.getString(name, null) ?: return null
         val bytes = Base64.decode(encoded, Base64.NO_WRAP)
