@@ -1,6 +1,6 @@
 # IZIS Open Go on your IZIS
 
-[Installation and updates](desktop/QUICKSTART.md) · [Test record](V0.9_STATUS.md) · [Advanced setup and sources](README.md)
+[简体中文](../docs/zh-CN/PLAYER.md) · [Installation and updates](desktop/QUICKSTART.md) · [Test record](V0.9_STATUS.md) · [Advanced setup and sources](README.md)
 
 IZIS Open Go runs alongside the original apps on the UniWin M339. Use one board app at a time. An empty board and a short 9×9 game are the easiest way to check a new setup.
 

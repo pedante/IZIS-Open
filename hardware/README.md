@@ -1,5 +1,7 @@
 # Develop for the IZIS board
 
+[简体中文](../docs/zh-CN/HARDWARE.md)
+
 The tested board has a UniWin M339 controller (RK3399, Android API 25, 4 GB RAM). A separate MCU handles the Hall sensors, LED grid and clock buttons. Android and MCU firmware versions are independent.
 
 | Method | When to use it | Evidence on this board |

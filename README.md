@@ -4,47 +4,29 @@
 
 **Play · Learn · Analyze**
 
-IZIS Open Go and IZIS Open Companion are independent community software, unaffiliated with the board manufacturer. The linked release candidate and earlier screenshots still carry the previous name.
+Play Go with real stones on the **UniWin M339**. **IZIS Open Go** runs on the board's touchscreen and uses its stone sensors and intersection LEDs. **IZIS Open Companion** runs KaTrain and KataGo on your computer. An independent community project, unaffiliated with the board manufacturer.
 
-Play Go with real stones on the UniWin M339. IZIS Open Go brings local KataGo opponents, guided game review and Josekipedia study to the board's touchscreen. The original manufacturer launcher stays installed and provides access to the board sensors and lights.
+[Downloads](https://github.com/pedante/IZIS-Open/releases) · [Install and update](smart-go/desktop/QUICKSTART.md) · [Player guide](smart-go/MANUAL.md) · [简体中文](docs/zh-CN/README.md)
 
-**[Download the 0.9.2 release candidate](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.2)** · [Install](smart-go/desktop/QUICKSTART.md) · [Player's guide](smart-go/MANUAL.md) · [Test status](smart-go/V0.9_STATUS.md) · [Android assessment](smart-go/ANDROID-EDITION.md) · [Icons and launchers](branding/)
+| Play | Learn | Analyze |
+| --- | --- | --- |
+| <img src="docs/presentation/screens/dark-setup.png" width="240" alt="Dark new game screen with local AI settings"> | <img src="smart-go/screens/library/light-grid.png" width="240" alt="Light historical games grid with board thumbnails"> | <img src="smart-go/audit/v0.9.0/screens/08-review-score.png" width="240" alt="Review score shown in the app"> |
+| Choose a board size and opponent. Follow the LEDs to place replies and restore the position. | Browse professional and personal SGFs. Replay, guess, annotate, and explore Josekipedia. | Compare candidates, win rate, ownership and variations with KataGo. |
 
-<img src="smart-go/screens/dark-home.png" width="245" alt="IZIS Open Go home in dark mode"> <img src="smart-go/screens/light-setup.png" width="245" alt="Choosing a local opponent in light mode">
+[Explore the full showcase](docs/presentation/SHOWCASE.md) · [Feature inventory](docs/FEATURES.md) · [Launcher and icon gallery](branding/README.md)
 
 ## Start playing
 
-1. Download the APK and desktop ZIP. Unpack the ZIP into a private folder on your computer. Place the APK next to the scripts.
-2. Follow the [desktop prerequisites](smart-go/desktop/QUICKSTART.md). Open a terminal in the folder and run the two commands for your system.
+1. Download the board APK and desktop ZIP from the **same release**. Extract the desktop ZIP to a private folder. Follow the [installation guide](smart-go/desktop/QUICKSTART.md).
+2. On Linux x86-64, run `./install.sh`, then `./run.sh`. On Windows x64, run `install.bat`, then `run.bat`.
+3. Install the APK on the M339, keep the stock launcher enabled, and quit any stock match. Clear the board, then choose **New Game → Local Computer**. Pair privately on the same trusted network.
 
-| Computer | Install once | Start |
-| --- | --- | --- |
-| Linux x86-64 | `./install.sh` | `./run.sh` |
-| Windows x64 candidate | `install.bat` | `run.bat` |
-
-3. Install the APK on IZIS using the [guided updater or USB](smart-go/desktop/QUICKSTART.md#install-on-izis). Close stock games and clear the board.
-4. Choose **New Game → Local Computer**. Select your computer and pair with the details shown in the terminal. Keep the computer awake on the same trusted network.
-
-The companion starts KaTrain and the KataGo CPU engine when requested. A graphics card is optional. Offline game review works without a computer. Read19 and experimental Kifubara connections need a provider account. macOS and other IZIS models are unverified.
-
-## What you can do
-
-- Play 9×9, 13×13 or 19×19. Choose a rank, style, teaching behavior or fixed handicap. Save unfinished games and continue later.
-- Bring your own SGFs or browse supported historical sources. Review mistakes, follow candidate sequences, focus analysis on a rectangle and save personal variations.
-- Explore Josekipedia with numbered continuations, source explanations, Guided and Guess modes. Adjust the physical LEDs for different lighting.
-
-This unofficial community project is in physical acceptance. Review [known limitations](smart-go/V0.9_STATUS.md) before installing. Back up your records and keep the original signing identity for updates. No manufacturer firmware changes are required.
+The downloadable build and its status are listed on the Releases page. Some screenshots and earlier builds use the previous Smart Go branding. [Release acceptance and platform scope](docs/RELEASE.md)
 
 ## For developers
 
-[Architecture, builds and tests](smart-go/README.md) · [Hardware and Android service](hardware/README.md) · [Browser simulator and bridge](hardware/README.md#simulator-and-bridge)
+[Android build and development](smart-go/README.md) · [Hardware and AIDL](hardware/README.md) · [Wire protocol](hardware/protocol-reference.md) · [Browser simulator](hardware/simulator/izis_simulator.html)
 
-## Credits
+Thanks to [yzkj2213](https://github.com/yzkj2213/CodeLibSerialPort), [xieren58](https://github.com/xieren58/ProtocolDemo), [wjchen-vlsi](https://github.com/wjchen-vlsi/izis_go_board_reng), and [SaberZan](https://github.com/SaberZan/yinzhi_qipan_weiqi) for protocol and interoperability references, and the [KaTrain](https://github.com/sanderland/katrain) and [KataGo](https://github.com/lightvector/KataGo) contributors for the desktop and engine foundations.
 
-- **yzkj2213** published the Chinese IZIS serial SDK, including `SerialConnectDirect`, the service client and the manufacturer's protocol PDF. [CodeLibSerialPort](https://github.com/yzkj2213/CodeLibSerialPort)
-- **xieren58** published the Chinese IZIS protocol demo for the older PL2303 USB transport. [ProtocolDemo](https://github.com/xieren58/ProtocolDemo)
-- **wjchen-vlsi** published the reverse-engineered protocol notes, browser simulator, command CLI and original Android TCP bridge. [izis_go_board_reng](https://github.com/wjchen-vlsi/izis_go_board_reng) · [IZISBridge](https://github.com/wjchen-vlsi/IZISBridge)
-- **SaberZan** published an independent Unity integration that uses the direct serial SDK. [yinzhi_qipan_weiqi](https://github.com/SaberZan/yinzhi_qipan_weiqi)
-- **sanderland**, **lightvector** and their contributors maintain the desktop app and analysis engine used by IZIS Open Go. [KaTrain](https://github.com/sanderland/katrain) · [KataGo](https://github.com/lightvector/KataGo)
-
-The project retains its [MIT license](LICENSE) and the [simulator's original MIT notice](hardware/simulator/LICENSE). The Android source includes minimal AIDL declarations for interoperability with the installed launcher. The manufacturer APKs, native libraries, Chinese SDK and proprietary dependencies are external to this repository. Public source access alone does not grant redistribution rights for those components.
+[MIT license](LICENSE) · [Simulator license](hardware/simulator/LICENSE). Manufacturer APKs, firmware and proprietary SDK components are external to this repository.

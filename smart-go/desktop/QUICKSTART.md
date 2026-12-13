@@ -1,15 +1,12 @@
-# Connect IZIS to Local KataGo
+# Install IZIS Open Companion and connect Local KataGo
+
+[简体中文](../../docs/zh-CN/INSTALL.md)
 
 Use a private folder on your own computer. Leave it in place after setup. Connect the IZIS and computer to the same trusted home network. Quit the stock Go game before opening IZIS Open Go. Keep the manufacturer launcher enabled.
 
 ## Get the files
 
-Download the desktop ZIP and **Smart-Go-0.9.2.apk** from [the release candidate](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.2). Extract the ZIP, put the APK next to the scripts, and open a terminal there. Alternatively use Git and place the APK in the desktop directory.
-
-```sh
-git clone -b smart-go-v0.9.2 https://github.com/pedante/IZIS-Open.git
-cd IZIS-Open/smart-go/desktop
-```
+Download the desktop ZIP, matching APK and SHA256SUMS from [GitHub Releases](https://github.com/pedante/IZIS-Open/releases). Extract the ZIP and put the APK next to the scripts. The previously published 0.9.2 RC uses the Smart Go filenames and its own updater. The source branch's current updater is pinned to its matching 1.0 release candidate build. For an older release, use the updater inside its ZIP.
 
 ## Linux x86-64
 
@@ -22,7 +19,7 @@ Use a graphical desktop with Git, OpenSSL, curl, flock, Python 3 and either Pyth
 
 If ZIP extraction lost executable permissions, run `chmod +x install.sh run.sh uninstall.sh` first. For automatic login startup use `./install.sh --autostart`. Disable IZIS Open Companion in Startup Applications to undo.
 
-## Windows x64 candidate
+## Windows x64
 
 Install [Python 3.13 with the Python launcher](https://www.python.org/downloads/windows/) and [Git for Windows](https://gitforwindows.org/) including OpenSSL. Windows also needs curl. Use a private NTFS folder, for example under your local user profile. Avoid public or synchronized folders. Open **Command Prompt** in that folder.
 
@@ -60,10 +57,10 @@ IZIS Open Go remembers the computer. The first authenticated request opens KaTra
 
 ## Update, backup and removal
 
-Stop play, close KaTrain and exit the companion. Copy the entire **runtime** folder to private storage, including pairing, configuration and games. Keep a copy of any external profile and the previous signed APK. To restore, close the companion, preserve the current folder separately, restore the backup to its original path and reinstall in place. Keep existing vendor and runtime folders when updating scripts. Never merge another computer's keys.
+Stop play, close KaTrain and exit the companion. Copy the entire **runtime** folder to private storage, including pairing, configuration and games. Keep a copy of any external profile and the previous signed APK. To restore, close the companion, preserve the current folder separately, restore the backup to its original path and reinstall in place. Extract the new desktop ZIP over the program files in the same folder and rerun the install script. Keep the existing vendor and runtime folders. Never merge another computer's keys.
 
 - **Ordinary desktop removal** uses `./uninstall.sh` or `uninstall.bat`. This removes this installation's login entry and installer-created virtual environment. Reinstall in the same place to resume.
 - **Clean desktop removal** adds `--clean`. Review the listed directories before typing **DELETE IZIS OPEN COMPANION**. This also deletes managed local-9 games, configuration, pairing and the private CPU build. Unmarked, linked or external profiles, optional networks and the upstream source with bundled model remain for manual review. Keep shared assets and source code.
 - **Keep Android data** by exiting IZIS Open Go and leaving it installed. Export important games as SGF and keep the provider credentials separately. Android Keystore secrets cannot be restored from a copied preferences file. For **permanent removal**, only after backup, use Android App info → IZIS Open Go → Uninstall and confirm. This deletes private data and requires new pairing. Reinstall the APK and import SGFs for review. SGFs alone cannot restore resumable games or provider access. Never remove the manufacturer launcher.
 
-[Playing guide](https://github.com/pedante/IZIS-Open/blob/smart-go-v0.9.2/smart-go/MANUAL.md)
+[Playing guide](https://github.com/pedante/IZIS-Open/blob/main/smart-go/MANUAL.md)

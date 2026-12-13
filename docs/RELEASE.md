@@ -1,0 +1,39 @@
+# IZIS Open 1.0 release acceptance
+
+**Status: signed candidate built and tested. Stable publication awaits physical acceptance below.** The current public downloads remain on the [Releases page](https://github.com/pedante/IZIS-Open/releases). The Android Edition assessment is archived. The release scope is the IZIS electronic board and its desktop companion.
+
+## Verified candidate
+
+| Environment | Result |
+| --- | --- |
+| Android build | JDK 25, SDK 37. Version `1.0.0-rc.1`, code 18, minimum API 25, existing package `cn.izis.local.smartgo.dev`. Debug-signed with the existing upgrade-compatible certificate. Gradle assembly passed. JVM reported 64 tests, 61 passed and three skipped. Android lint reported zero errors and 72 warnings. |
+| Clean API 25 emulator | Current candidate installed on a fresh Google APIs x86-64 image. Screenshot, Library, SGF, storage and coordinate-picker run reported 23 tests and zero failures, including optional fixture-dependent assumptions. [Actual theme captures](presentation/SHOWCASE.md#switch-themes). |
+| Paired Android integration | Three tests passed with the candidate APK, real KataGo, authenticated TLS and the test-only simulated serial service. Covered confirmation, real AI replies and saving. |
+| Physical M339 | Guided updater verified the installed bytes, version and signing certificate. All 24 game files and encrypted credential storage matched before and after the upgrade. Existing seven-move game and study cursor were available. All three Library layouts opened. Resumed Josekipedia at move 3, then exited. LED clear acknowledged, clean unbind and stock launcher foreground confirmed. |
+| Physical match baseline | Previous renamed build preserved game ID, position, opponent and teaching settings when changing speed in a real match. It retained the speed across restart. Game remained in Unfinished Games. [Detailed acceptance record](../smart-go/ANDROID-EDITION.md#board-regression-record). |
+| Linux x86-64 | Fresh install, repeat install in a path with spaces and Chinese text, official CPU-engine test, XDG startup registration and removal, reinstall, profile and pairing preservation, discovery, authenticated on-demand startup and real KataGo analysis. 99 desktop tests passed, one isolated-runner test skipped in the normal suite. A running companion blocked an install attempt. An in-place overlay update from the exact candidate ZIP preserved configuration and pairing. |
+| Windows x64 hosted VM | Fresh Unicode-path install, engine smoke query, private key ACL inspection, repeat install with matching pairing, login entry creation and removal, uninstall and reinstall, then UDP discovery and authenticated startup with real KataGo. Actual login and Windows-to-M339 LAN were outside the hosted run. [Passing job](https://github.com/pedante/IZIS-Open/actions/runs/49153976734). |
+| Library performance baseline | All three layouts previously checked on the physical board in both themes. The 97,874-record historical corpus ran on an emulator. A separate physical scroll sample measured 13 ms median and 18 ms p95. [Method and screenshots](../smart-go/screens/library/README.md). |
+
+The first updated Windows run stopped after uninstall because the PowerShell assertion tried to read a deleted registry value. Checking the returned registry properties fixed the test harness. The corrected run passed.
+
+## Physical release gates
+
+Use a disposable game and the actual M339. ADB sensor and command logs can identify state changes and acknowledgements. Camera footage and a direct observation can verify the lights and the interaction with the original Go app.
+
+| Check | What constitutes a pass |
+| --- | --- |
+| Stock handoff | Exit IZIS Open Go and wait for cleanup. Open a stock Go application. The same stone placement and removal appear there immediately. Repeat once and leave the stock app on its original screen. |
+| Optical guidance and buttons | Compare Night, Normal and Daylight at fixed room light and camera settings. Verify a featured green point, a blue candidate and a second page of hints are distinguishable. Use the actual bezel buttons to check configured short and long press actions and record the screen outcome. |
+| Real candidate match | Start a clear 9×9 local match, change speed while it is visibly thinking and on the human turn, play the LED-indicated reply, then save and resume. With a disposable setup, cover a capture and fixed-handicap placement or note where the operator encountered a problem. Keep the saved-game count and records under observation. |
+
+Previous checks and remaining coverage are linked in the [0.9.2 record](../smart-go/V0.9_STATUS.md). [Exact photo checklist, storyboards and camera settings](presentation/MEDIA.md)
+
+## Publish after physical acceptance
+
+1. Record the model, launcher version, conditions and each result against the candidate. Keep private recordings outside Git until approved for publication. Fix repeatable failures and rerun affected checks.
+2. Build the stable APK as `1.0.0` with a higher version code using the existing signing identity. Verify package, signer and the final APK bytes on an API 25 clean install and in-place M339 upgrade. Update the desktop updater's version, filename and digest in the stable bundle.
+3. Build the companion ZIP from the tested source files. Exclude runtime directories, bundled environments, credentials, signing files and manufacturer binaries. Verify ZIP contents and SHA256SUMS, and smoke-test its matching updater. Compare the final artifacts to the checksums after publishing.
+4. Create the `v1.0.0` tag and GitHub release from the accepted commit. Attach the APK, companion ZIP and SHA256SUMS. Update download links after confirming the public files. Start with the [release notes](presentation/RELEASE-NOTES.md).
+
+[Reddit draft](presentation/REDDIT.md) · [中文社区公告](presentation/ANNOUNCEMENT.zh-CN.md)

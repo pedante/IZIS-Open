@@ -1,5 +1,7 @@
 # IZIS Open Go editions · compatibility assessment
 
+**Archived assessment.** The project has since chosen to focus on the IZIS electronic board. The findings and proposed work below are retained for future reference.
+
 **Recommendation B — ship Board Edition 1.0 independently.** Offer an experimental Android study preview alongside it only if the preview passes the isolation and device checks below. Otherwise defer the preview to 1.1 (C). Reserve full touchscreen matches for a subsequent milestone. This assessment introduces no flavors or new gameplay mode.
 
 A phone user can already open a game, practice the next moves, explore a joseki and ask a paired computer for candidates. That makes a useful preview even without New Game. Label its scope at download and on first use. Offline personal SGFs must work without an account, computer or board. A full dual release (A) puts the stable board path at risk because a match crosses two different game controllers and a physical reconciliation protocol.
