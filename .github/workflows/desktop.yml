@@ -39,6 +39,15 @@ jobs:
           .\install.bat
           if ($LASTEXITCODE -or (Get-FileHash runtime/local-9/pairing/pairing.json).Hash -ne $identity) { exit 1 }
           .\.venv\Scripts\python.exe -m pip install pytest
+          $env:KIVY_LOG_LEVEL = 'info'
           Start-Process .\run.bat -NoNewWindow
           $env:SMART_GO_PROBE = '1'
           .\.venv\Scripts\python.exe -m pytest -q tests/test_launch.py -k installed_companion
+      - name: Show renderer diagnostics on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP/Smart Go 碁/runtime/local-9/kivy/logs/*.txt" -ErrorAction SilentlyContinue |
+            Select-String -Pattern "GL version|GL renderer|CRITICAL|Exception|Error|Traceback" |
+            Where-Object { $_.Line -notmatch 'token|key|password|fingerprint|bearer' } |
+            Select-Object -Last 12 -ExpandProperty Line
