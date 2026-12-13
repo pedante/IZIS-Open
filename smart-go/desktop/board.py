@@ -7,9 +7,9 @@ import subprocess
 import tempfile
 
 PACKAGE = "cn.izis.local.smartgo.dev"
-VERSION = "0.9.2"
-APK = f"Smart-Go-{VERSION}.apk"
-DIGEST = "533e47cd4302b664be9e7d073acd341683c829a986e0faf0af15602f961c5ed8"
+VERSION = "1.0.0-rc.1"
+APK = f"IZIS-Open-Go-{VERSION}.apk"
+DIGEST = "90090ed9f56b38a51213cc6d98a4039b8f9bf1cbf8123849d348105bdca564e0"
 SIGNER = "c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc"
 
 

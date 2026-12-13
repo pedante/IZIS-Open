@@ -180,7 +180,7 @@ def main():
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--new-env", action="store_true")
     args, extra = parser.parse_known_args()
-    if WIN and args.action in ("run", "uninstall") and "--pair" not in extra and Path("runtime").exists():
+    if WIN and "--pair" not in extra and Path("runtime").exists():
         import msvcrt
         lock = open("runtime/smart-go.lock", "a+b")
         try:

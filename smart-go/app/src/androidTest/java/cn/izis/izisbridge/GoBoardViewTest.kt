@@ -5,10 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.pressImeActionButton
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.matcher.ViewMatchers.withHint
-import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
@@ -23,8 +22,7 @@ class GoBoardViewTest {
                 activity.setContentView(board)
                 assertTrue(board.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null))
             }
-            onView(withHint("Coordinate, e.g. A1")).perform(replaceText("E5"))
-            onView(withText("Select")).perform(click())
+            onView(withHint("Coordinate, e.g. A1")).perform(replaceText("E5"), pressImeActionButton())
             org.junit.Assert.assertEquals(40, selected)
         }
     }
