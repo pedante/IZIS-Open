@@ -1,18 +1,20 @@
 # IZIS Open 1.0 release acceptance
 
-**Status: signed candidate built and tested. Stable publication awaits physical acceptance below.** The current public downloads remain on the [Releases page](https://github.com/pedante/IZIS-Open/releases). The Android Edition assessment is archived. The release scope is the IZIS electronic board and its desktop companion.
+**1.0 is still a local release candidate.** The public downloads are the 0.9.2 release candidates that used the Smart Go name. For installation, use the APK and companion from the same public release. The board remains the supported target, and the ordinary Android assessment is archived. [Public downloads](https://github.com/pedante/IZIS-Open/releases) · [Install and pair](../smart-go/desktop/QUICKSTART.md)
+
+The candidate has passed a clean emulator install, a signed upgrade on the M339, and the desktop setup runs below. Physical light visibility and stock-app sensing after handoff still need acceptance. This page records what was tested and what remains.
 
 ## Verified candidate
 
 | Environment | Result |
 | --- | --- |
 | Android build | JDK 25, SDK 37. Version `1.0.0-rc.1`, code 18, minimum API 25, existing package `cn.izis.local.smartgo.dev`. Debug-signed with the existing upgrade-compatible certificate. Gradle assembly passed. JVM reported 64 tests, 61 passed and three skipped. Android lint reported zero errors and 72 warnings. |
-| Clean API 25 emulator | Current candidate installed on a fresh Google APIs x86-64 image. Screenshot, Library, SGF, storage and coordinate-picker run reported 23 tests and zero failures, including optional fixture-dependent assumptions. [Actual theme captures](presentation/SHOWCASE.md#switch-themes). |
+| Clean API 25 emulator | Current candidate installed on a fresh Google APIs x86-64 image. Screenshot, Library, SGF, storage and coordinate-picker run reported 23 tests and zero failures, including optional fixture-dependent assumptions. [Actual theme captures](presentation/SHOWCASE.md). |
 | Paired Android integration | Three tests passed with the candidate APK, real KataGo, authenticated TLS and the test-only simulated serial service. Covered confirmation, real AI replies and saving. |
 | Physical M339 | Guided updater verified the installed bytes, version and signing certificate. All 24 game files and encrypted credential storage matched before and after the upgrade. Existing seven-move game and study cursor were available. All three Library layouts opened. Resumed Josekipedia at move 3, then exited. LED clear acknowledged, clean unbind and stock launcher foreground confirmed. |
 | Physical match baseline | Previous renamed build preserved game ID, position, opponent and teaching settings when changing speed in a real match. It retained the speed across restart. Game remained in Unfinished Games. [Detailed acceptance record](../smart-go/ANDROID-EDITION.md#board-regression-record). |
 | Linux x86-64 | Fresh install, repeat install in a path with spaces and Chinese text, official CPU-engine test, XDG startup registration and removal, reinstall, profile and pairing preservation, discovery, authenticated on-demand startup and real KataGo analysis. 99 desktop tests passed, one isolated-runner test skipped in the normal suite. A running companion blocked an install attempt. An in-place overlay update from the exact candidate ZIP preserved configuration and pairing. |
-| Windows x64 hosted VM | Fresh Unicode-path install, engine smoke query, private key ACL inspection, repeat install with matching pairing, login entry creation and removal, uninstall and reinstall, then UDP discovery and authenticated startup with real KataGo. Actual login and Windows-to-M339 LAN were outside the hosted run. [Passing job](https://github.com/pedante/IZIS-Open/actions/runs/49153976734). |
+| Windows x64 hosted VM | Fresh Unicode-path install, engine smoke query, private key ACL inspection, repeat install with matching pairing, login entry creation and removal, uninstall and reinstall, then UDP discovery and authenticated startup with real KataGo. Actual login and Windows-to-M339 LAN were outside the hosted run. [Passing candidate job](https://github.com/pedante/IZIS-Open/actions/runs/49153976734) · [Verified run on main](https://github.com/pedante/IZIS-Open/actions/runs/49154582979). |
 | Library performance baseline | All three layouts previously checked on the physical board in both themes. The 97,874-record historical corpus ran on an emulator. A separate physical scroll sample measured 13 ms median and 18 ms p95. [Method and screenshots](../smart-go/screens/library/README.md). |
 
 The first updated Windows run stopped after uninstall because the PowerShell assertion tried to read a deleted registry value. Checking the returned registry properties fixed the test harness. The corrected run passed.
@@ -24,7 +26,7 @@ Use a disposable game and the actual M339. ADB sensor and command logs can ident
 | Check | What constitutes a pass |
 | --- | --- |
 | Stock handoff | Exit IZIS Open Go and wait for cleanup. Open a stock Go application. The same stone placement and removal appear there immediately. Repeat once and leave the stock app on its original screen. |
-| Optical guidance and buttons | Compare Night, Normal and Daylight at fixed room light and camera settings. Verify a featured green point, a blue candidate and a second page of hints are distinguishable. Use the actual bezel buttons to check configured short and long press actions and record the screen outcome. |
+| Optical guidance and buttons | Compare Night, Normal and Daylight at fixed room light and camera settings. Verify a featured green point, a blue candidate and a second page of hints are distinguishable. Use the actual bezel buttons to check the four fixed [short and long press mappings](../smart-go/MANUAL.md#use-the-buttons-and-lights) and record the screen outcome. |
 | Real candidate match | Start a clear 9×9 local match, change speed while it is visibly thinking and on the human turn, play the LED-indicated reply, then save and resume. With a disposable setup, cover a capture and fixed-handicap placement or note where the operator encountered a problem. Keep the saved-game count and records under observation. |
 
 Previous checks and remaining coverage are linked in the [0.9.2 record](../smart-go/V0.9_STATUS.md). [Exact photo checklist, storyboards and camera settings](presentation/MEDIA.md)

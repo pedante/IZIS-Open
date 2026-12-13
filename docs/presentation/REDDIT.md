@@ -1,15 +1,11 @@
-# I built IZIS Open for the IZIS electronic Go board — play KataGo with real stones
+# Playing KataGo with real stones on an IZIS Go board
 
-I've been working on **IZIS Open**, a free, independent project for the UniWin M339 IZIS electronic Go board.
+I've been working on IZIS Open, an independent open-source app for the UniWin M339. The interesting part of this board is that each point can sense a stone and light up. I wanted to be able to keep my eyes on the real board as much as possible, even when playing a computer.
 
-The interaction that got me hooked goes like this. I put down a stone, the board detects it, and KataGo replies through a companion on my computer. The app gives me a coordinate and lights the intersection. I place the reply myself and keep playing. The screen also tells me which stones to remove or restore when I get the position wrong.
+I put down Black, the board reads the position, and KataGo on my computer chooses White's reply. An intersection lights up and the touchscreen gives me the coordinate. I put White down myself and carry on. If I leave a captured stone or bump a stone onto the wrong point, the screen tells me what to remove or restore.
 
-There's more to do between games. I can open a local SGF, follow or guess the next move in a recorded game, save notes and variations, and use Josekipedia for corner practice. The Library has compact, thumbnail and grid layouts. With a paired computer I can ask KataGo for candidates, compare a variation, or focus analysis on part of the board.
+You can also open an SGF and follow a game on the grid, guess the next move, or look up a corner sequence in Josekipedia. When a KataGo variation looks interesting, you can step through it on the board. The stock launcher stays installed. I exit the app and wait for it to release the board before opening the original Go app.
 
-The project works alongside the stock launcher. The companion has Windows x64 and Linux x86-64 install scripts. The board APK is distributed through GitHub Releases, where the available build and its status are listed. The project is unaffiliated with IZIS. M339 is the tested board.
+The computer companion has install scripts for Linux and Windows x64. The tested board is the M339. The [project page](https://github.com/pedante/IZIS-Open) links to the build that is currently available, the setup guide and the [screenshots and walkthrough](https://github.com/pedante/IZIS-Open/blob/main/docs/presentation/SHOWCASE.md).
 
-- [Source, downloads and install guide](https://github.com/pedante/IZIS-Open)
-- [Feature showcase with actual screenshots](https://github.com/pedante/IZIS-Open/blob/main/docs/presentation/SHOWCASE.md)
-- [Hardware interface and protocol notes](https://github.com/pedante/IZIS-Open/tree/main/hardware)
-
-If you use an M339, I'd be interested in how legible the LED guidance is in your usual playing light and whether your stock Go app picks up the board immediately after you exit IZIS Open Go. Please include the model and launcher version if you report a compatibility issue.
+If you already use an M339, I'd be interested in how visible your board's lights are in the room where you normally play and what happens when you switch back to the stock Go app.

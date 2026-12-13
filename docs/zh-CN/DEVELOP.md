@@ -24,13 +24,12 @@ adb devices -l
 
 电脑端安装完毕后，在 `smart-go/desktop/` 用虚拟环境的 Python 安装 pytest 并运行 `python -m pytest -q tests`。Linux 下可用 `xvfb-run -a .venv/bin/python -u tests/service_virtual_proof.py` 验证配对 TLS 和真实 KataGo。Windows 工作流验证路径、ACL、装卸、登录注册及本地引擎。提交报告包含型号、软件版本、命令、实际结果，以及两种主题的截图。
 
-## 棋谱、来源和服务
+## 模拟器和数据
 
-SGF 导出为 UTF-8，保留原始属性。笔记和本地分析使用扩展属性。屏幕复盘支持 2×2 至 25×25，实物复盘为 9、13、19 路。引擎可能另有限制。缺少规则时用日本规则分析。局面设置编辑开启新分析历史段。
+从仓库根目录创建 Python 虚拟环境并安装 `websockets==17.4`。运行 `hardware/simulator/izis_simulator_bridge.py`，浏览器打开 [模拟器](../../hardware/simulator/izis_simulator.html)，再启动 `hardware/simulator/izis_cmd_test.py`，选择 00 查询 STA，M 发送手动测试命令。桥接的 TCP 5000 监听所有网卡，WebSocket 8080 在本机；只在受控网络使用。命令行有当前棋盘端白名单之外的命令，日常试验留在模拟器。 [协议参考](PROTOCOL.md)
 
-- **历史棋谱**。CWI 支持目录索引与压缩包导入，在线条目打开时下载。保存、收藏或编辑可保留离线版本。版本归组后可选注释不同的来源。GoGoD/ELF 可按 ID 取单局；记录已有的 ELF 分析与新分析分开。OGS 用数字用户 ID 加载公开历史，野狐棋谱可用 SGF 导入。
-- **压缩包限制**。支持 CWI ZIP、tar.gz 以及用户提供的 GoGoD ZIP，最多 200,000 个条目、每包展开 512 MiB、每份 SGF 最大 12 MiB。导入显示进度并可取消。APK 不内置历史棋谱。
-- **在线分析**。Read19 接受账号生成的分析密钥或 KaTrain WSS URL，URL 方式没有额度查询。Kifubara 使用账号的 WSS 地址，托管复盘另行确认。手机配置 HTTPS 页只保存一个服务，成功、取消或五分钟后关闭。先对照棋盘提供的指纹。保持令牌和配对信息私密。
-- **搜索深度**。Fast、Balanced、Deep 分别最多 64、160、400 次访问。默认按需。每手分析可能增加在线配额消耗。AI 应手及教学可发出对弈所需的分析。
+SGF 导出为 UTF-8，保留原始属性。笔记和本地分析使用扩展属性。屏幕复盘支持 2×2 至 25×25，实物复盘为 9、13、19 路。引擎可能另有限制。缺少规则时用日本规则分析。局面设置编辑开启新分析历史段。档案格式、各来源的边界和导入限制见 [棋谱来源](SOURCES.md)。
 
-继续开发时使用实际签名、固定依赖与测试过的发布路径。第三方引擎、模型、在线服务和棋谱各自适用其许可和条款。 [项目许可](../../LICENSE) · [Human SL 许可](../../smart-go/desktop/HUMAN-SL-LICENSE.txt)
+Read19 接受账号生成的分析密钥或 KaTrain WSS URL，URL 方式没有额度查询。Kifubara 使用账号的 WSS 地址，托管复盘另行确认。手机配置 HTTPS 页只保存一个服务，成功、取消或五分钟后关闭。先对照棋盘提供的指纹。保持令牌和配对信息私密。 [Read19](https://read19.com/en/developers) · [Kifubara](https://kifubara.app/katrain)
+
+实机故障可用调试构建中的 `files/lighting-diagnostics.txt` 区分 Binder 写入完成、MCU 确认和解绑。按 [验收记录](../RELEASE.md) 单独记录实物效果。继续开发时使用实际签名、固定依赖与测试过的发布路径。第三方引擎、模型、在线服务和棋谱各自适用其许可和条款。 [项目许可](../../LICENSE) · [Human SL 许可](../../smart-go/desktop/HUMAN-SL-LICENSE.txt)

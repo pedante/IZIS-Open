@@ -1,5 +1,9 @@
 # Record IZIS Open Go on a physical board
 
+[简体中文](MEDIA.zh-CN.md)
+
+The project has real application screenshots, including the M339 launcher. The public materials still need the four physical photos and the uninterrupted board interactions below. A screen capture cannot show a stone being detected or an LED lighting up.
+
 Deliver the original unedited clips plus the still photos. A single phone camera and a tripod are enough. Keep the shot steady and use the real app and stones throughout. Keep paired keys, addresses, QR codes, device serials, people and private games out of the frame.
 
 ## Setup
@@ -32,6 +36,6 @@ Deliver the original unedited clips plus the still photos. A single phone camera
 | 17–26 s | Tap Play on board if the record is synchronized. Show one prompted placement and the resulting screen change. Otherwise show touchscreen sequence steps and caption that route. | Step through the suggested line |
 | 26–32 s | End on real screen with project name and URL as a text overlay. | IZIS Open · Play · Learn · Analyze |
 
-For acceptance, capture a separate continuous clip starting at **Save and leave → Back → Exit**. Show lights clear, launch a stock Go application, place and remove a stone and show both changes. Also capture the same Josekipedia position at Night, Normal and Daylight under fixed camera settings, with an observer's written legibility verdict. For the button check, record the configured short and long presses from the application and the resulting onscreen overlays. Keep raw footage of any failed behavior for diagnosis.
+For acceptance, capture a separate continuous clip starting at **Save and leave → Back → Exit**. Show lights clear, launch a stock Go application, place and remove a stone and show both changes. Also capture the same Josekipedia position at Night, Normal and Daylight under fixed camera settings, with an observer's written legibility verdict. For the button check, record all four fixed short and long presses and the resulting onscreen overlays. Keep raw footage of any failed behavior for diagnosis. For the match checks, use a disposable game to show a capture, fixed handicap placement, and a speed change during AI calculation followed by play continuing in the same game.
 
 Send the camera originals with model, app version, ambient light, theme, brightness, and permission to publish under the agreed terms. Publication edits may crop, caption and trim. Keep original unbroken footage for the claims made from it.

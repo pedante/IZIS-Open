@@ -1,66 +1,80 @@
-# Install IZIS Open Companion and connect Local KataGo
+# Install and use IZIS Open Companion
 
-[简体中文](../../docs/zh-CN/INSTALL.md)
+[简体中文](../../docs/zh-CN/INSTALL.md) · [Player guide](../MANUAL.md)
 
-Use a private folder on your own computer. Leave it in place after setup. Connect the IZIS and computer to the same trusted home network. Quit the stock Go game before opening IZIS Open Go. Keep the manufacturer launcher enabled.
+KataGo is the Go engine. It searches positions and suggests moves. KaTrain is the desktop application that runs the engine, presents its results and adds ways to set opponent strength or style. IZIS Open Companion connects that setup to the electronic board. The computer does the search while the board handles the stones, lights and touchscreen. [KataGo](https://github.com/lightvector/KataGo) · [KaTrain](https://github.com/sanderland/katrain)
+
+Start the companion for **Local Computer** matches and **Local KataGo** analysis. You can browse local SGFs, read saved analysis and revisit cached study positions without it. Read19 and experimental Kifubara connect directly from the board and require their own internet access and setup.
 
 ## Get the files
 
-Download the desktop ZIP, matching APK and SHA256SUMS from [GitHub Releases](https://github.com/pedante/IZIS-Open/releases). Extract the ZIP and put the APK next to the scripts. The previously published 0.9.2 RC uses the Smart Go filenames and its own updater. The source branch's current updater is pinned to its matching 1.0 release candidate build. For an older release, use the updater inside its ZIP.
+Download the desktop ZIP, matching APK and checksum file from the same [GitHub release](https://github.com/pedante/IZIS-Open/releases). The published 0.9.2 RC uses the old Smart Go filenames and its own updater. The repository's current updater is pinned to the separate 1.0 candidate. Use the updater shipped in your ZIP. Extract the ZIP to a private folder and put the APK next to the scripts.
 
-## Linux x86-64
+### Windows x64
 
-Use a graphical desktop with Git, OpenSSL, curl, flock, Python 3 and either Python 3.13 with venv or uv. For example on Debian 13 install git, openssl, curl, util-linux and python3.13-venv from your distribution. Run as your ordinary user.
-
-```sh
-./install.sh
-./run.sh
-```
-
-If ZIP extraction lost executable permissions, run `chmod +x install.sh run.sh uninstall.sh` first. For automatic login startup use `./install.sh --autostart`. Disable IZIS Open Companion in Startup Applications to undo.
-
-## Windows x64
-
-Install [Python 3.13 with the Python launcher](https://www.python.org/downloads/windows/) and [Git for Windows](https://gitforwindows.org/) including OpenSSL. Windows also needs curl. Use a private NTFS folder, for example under your local user profile. Avoid public or synchronized folders. Open **Command Prompt** in that folder.
+Install [Python 3.13 with the Python launcher](https://www.python.org/downloads/windows/) and [Git for Windows](https://gitforwindows.org/) with OpenSSL. Make sure curl is available. Use a private NTFS folder under your own Windows account. Open Command Prompt there and run:
 
 ```bat
 install.bat
 run.bat
 ```
 
-For startup at sign-in run `install.bat --autostart`. Disable IZIS Open Companion under Settings → Apps → Startup. If Windows Firewall prompts for Python, allow the companion on **Private** networks only. Keep the firewall on. If discovery is blocked, ask the computer administrator to allow inbound UDP and TCP 8767 only from your board or private subnet. Never forward these ports on a router.
+If Windows Firewall asks, allow Python on the private network where your board is. The Windows installation, startup, upgrade and removal checks used a hosted x64 VM. A Windows computer connected to a physical M339 over a LAN still needs a separate check. [Verification](../../docs/RELEASE.md)
 
-## What setup does
+### Linux x86-64
 
-The installer creates a private Python environment, fetches [KaTrain](https://github.com/sanderland/katrain/tree/f4981cf905cece90085ce4e3967415d0c16d525f) with its B10 model and downloads the official [KataGo 1.18.1](https://github.com/lightvector/KataGo/releases/tag/v1.18.1) Eigen CPU build. It checks hashes and asks the engine for a move. Wait for **PASS** before starting. CPU needs no special graphics drivers. GPU variants require matching hardware and drivers and are outside the tested setup. macOS needs a different engine package and login integration.
+Use a graphical desktop with Git, OpenSSL, curl, flock (typically in util-linux), Python 3 and Python 3.13 with venv or uv. Open a terminal in the extracted folder as your normal user.
 
-Repeat installation in the same folder to reuse downloads and pairing. A previous profile in runtime/session is reused when runtime/local-9 is absent. If you have a custom profile, set IZIS_RUNTIME to that folder for installation and every launch. Back it up first. Keep automatic startup off for custom profiles unless the same variable is present at login.
+```sh
+chmod +x install.sh run.sh uninstall.sh
+./install.sh
+./run.sh
+```
+
+On both platforms the installer downloads pinned KaTrain and the official KataGo 1.18.1 CPU engine, verifies the engine and model artifacts, then asks the engine for a move. Wait for **PASS** before starting. Internet access is needed for setup. Local play afterward uses your local network. The CPU engine needs no dedicated GPU. The companion's graphical window still needs a desktop session. [Pinned engine](https://github.com/lightvector/KataGo/releases/tag/v1.18.1)
 
 ## Install on IZIS
 
-The simplest option is to copy the APK to USB storage and open it on IZIS if the system allows sideloading. For guided installation use [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) with adb on PATH. Use a trusted USB or already authorized network ADB connection. No root or firmware change is required. If ADB is already enabled on the board, use `adb connect BOARD_IP:5555` with its address.
+If the board allows it, open the signed APK from USB storage. Or use the matching `board.py` helper with [Android Platform-Tools](https://developer.android.com/tools/releases/platform-tools) and `adb` on PATH. Use trusted USB or an already-authorized network ADB connection. The app does not require root or firmware changes.
 
-1. Save your games and exit IZIS Open Go. Keep the original launcher installed.
-2. Run `.venv/bin/python board.py` on Linux or `.venv\Scripts\python.exe board.py` on Windows. The helper accepts only this release's signed APK. Use `--apk "path to APK"` if necessary.
-3. If prompted to choose a device, rerun with `--serial SERIAL` using the value in the displayed list. If offline, reconnect. If unauthorized, approve the computer on IZIS.
-4. Check the device name. Type **INSTALL**. Android performs an in-place install and checks signing compatibility. The helper verifies installed version and bytes. On slow systems leave the cable connected and allow up to 15 minutes. If installation times out, let Android finish before running the helper again. If signing differs, keep the old installation and contact the maintainer. Never uninstall to bypass a mismatch.
+1. Save and exit the old board app. Keep the manufacturer launcher installed and enabled.
+2. Run `.venv/bin/python board.py` on Linux or `.venv\Scripts\python.exe board.py` on Windows. Use `--apk "path to APK"` to select the matching release file, `--check` to verify it only, or `--serial SERIAL` to choose among connected devices.
+3. Check the displayed device and type **INSTALL**. The helper verifies the release file, installs in place and verifies the installed version and bytes. A slow install can take up to 15 minutes. If it times out, let Android finish before retrying. If the signer differs, keep the current install and data. Uninstalling to bypass the mismatch destroys private data and the app's Keystore access.
 
-## First connection
+## First connection and first game
 
-Leave the terminal open. The companion listens while KataGo is idle. Choose **New Game → Local Computer** on IZIS, then **Start game**. Select the computer, compare the certificate fingerprint and enter its pairing key privately. The companion displays these in the interactive terminal. For login startup, use `./run.sh --pair` or `run.bat --pair` in a private terminal. Never share them or include them in screenshots.
+1. Keep the companion running and the computer awake. Connect both devices to the same trusted LAN. In the board app choose **New Game → Set up Local Computer** or **Connections → Configure connections**, then the local provider. For manual pairing enter the computer address, port (usually 8767), certificate fingerprint and pairing key.
+2. **Find local computer** uses a UDP broadcast on port 8767. It works when the companion is listening on a reachable local network. The list identifies addresses, not trusted computers. Compare the fingerprint with the one shown on your computer. An interactive terminal displays the pairing details, and KaTrain also has an **Android pairing** window once open.
+3. Save. On the board, **Connections → Test connection** checks the selected provider. For play, clear the grid and choose **New Game → 9×9 → Local Computer**, then **KataGo** or **KaTrain** and **Start game**. Wait for synchronization, then place the first stone when prompted. [Playing and scoring](../MANUAL.md#play-against-ai)
 
-IZIS Open Go remembers the computer. The first authenticated request opens KaTrain and starts KataGo. Wait for it to be ready and leave it open during play. Exit IZIS Open Go first. Close the KaTrain window to stop the engine, or press Ctrl+C while the terminal is waiting. Restart with the run script.
+The run script starts a small listener. A supported, authenticated request from the board can then start KaTrain and warm up KataGo. Discovery alone doesn't launch it. If the listener is stopped, start it yourself before retrying. Once paired, the app tries the saved address first. On an ordinary retry it can search the LAN for the same certificate and key at a new address. A new identity requires verification and pairing. Use the on-screen wait indicator during cold startup.
 
-**Trouble connecting?** Wake the computer and check the terminal. Use **Retry connection** or **Search for computers**. Manual pairing works if broadcasts are blocked. Check guest Wi-Fi isolation. A changed certificate must be checked directly on the desktop. A stopped service needs the run script. If setup failed, check disk space, network and prerequisites, then rerun the installer. Preserve existing profiles and keys.
+## Daily use
 
-**Optional Human SL** is needed only for human rank and historical profiles. Stop the companion. On Linux run `.venv/bin/python -c 'from izis_katrain.human_model import install; install("runtime/katago")'`. In Windows Command Prompt run `.venv\Scripts\python.exe -c "from izis_katrain.human_model import install; install('runtime/katago')"`. This downloads and verifies the official 99 MB network. Restart the companion. [Model notice](HUMAN-SL-LICENSE.txt)
+Open the companion before Local Computer play, leave it running, and keep the computer awake. When done, save and exit on the board first, then close KaTrain or stop the waiting terminal with Ctrl+C. A stopped listener will not be available until you run it again.
+
+## Optional setup
+
+- **Start at login.** Rerun the install script with `--autostart`. Windows uses Startup Apps and Linux uses Startup Applications. Disable the entry there if you prefer manual startup. Use `./run.sh --pair` or `run.bat --pair` in a private terminal to see pairing details without starting play.
+- **Optional Human SL.** Stop the companion. On Linux run `.venv/bin/python -c 'from izis_katrain.human_model import install; install("runtime/katago")'`. On Windows run `.venv\Scripts\python.exe -c "from izis_katrain.human_model import install; install('runtime/katago')"`. This fetches and verifies the approximately 99 MB model for Human-like and Historical Pro. Restart afterward. [Model notice](HUMAN-SL-LICENSE.txt)
+- **Custom profile.** Set `IZIS_RUNTIME` for install and launch. The default is `runtime/local-9`. An existing `runtime/session` with configuration is reused when the default is missing. Keep automatic startup off for a custom profile unless the variable is present at login.
 
 ## Update, backup and removal
 
-Stop play, close KaTrain and exit the companion. Copy the entire **runtime** folder to private storage, including pairing, configuration and games. Keep a copy of any external profile and the previous signed APK. To restore, close the companion, preserve the current folder separately, restore the backup to its original path and reinstall in place. Extract the new desktop ZIP over the program files in the same folder and rerun the install script. Keep the existing vendor and runtime folders. Never merge another computer's keys.
+Stop play and exit both applications. Back up the entire private **runtime** folder and any external profile, including saved games, configuration and pairing. Keep the previous signed APK. Extract a new desktop ZIP over the program files in the same folder and rerun the installer. Preserve existing `runtime` and `vendor`. Use the release's matching APK and update it in place. To restore a desktop backup, preserve the current files separately and put the backup back at its original path before reinstalling.
 
-- **Ordinary desktop removal** uses `./uninstall.sh` or `uninstall.bat`. This removes this installation's login entry and installer-created virtual environment. Reinstall in the same place to resume.
-- **Clean desktop removal** adds `--clean`. Review the listed directories before typing **DELETE IZIS OPEN COMPANION**. This also deletes managed local-9 games, configuration, pairing and the private CPU build. Unmarked, linked or external profiles, optional networks and the upstream source with bundled model remain for manual review. Keep shared assets and source code.
-- **Keep Android data** by exiting IZIS Open Go and leaving it installed. Export important games as SGF and keep the provider credentials separately. Android Keystore secrets cannot be restored from a copied preferences file. For **permanent removal**, only after backup, use Android App info → IZIS Open Go → Uninstall and confirm. This deletes private data and requires new pairing. Reinstall the APK and import SGFs for review. SGFs alone cannot restore resumable games or provider access. Never remove the manufacturer launcher.
+- **Ordinary desktop removal:** `./uninstall.sh` or `uninstall.bat`. Removes the installer-owned virtual environment and this installation's login entry. Reinstall in the same folder to reuse your state.
+- **Clean desktop removal:** add `--clean`. This may delete the managed `runtime/local-9` profile, pairing, matches and CPU engine. Review the list and keep a backup before typing **DELETE IZIS OPEN COMPANION**. External, unmarked and linked directories are retained.
+- **Board removal:** use Android App info only if you intend to delete private app data. Export important games and store provider credentials separately first. SGF exports do not restore live matches, and copied encrypted preferences cannot restore Keystore secrets after removal. Keep the manufacturer launcher installed.
 
-[Playing guide](https://github.com/pedante/IZIS-Open/blob/main/smart-go/MANUAL.md)
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| No computer found | Wake the computer and run the companion. Check that the devices are on the same trusted network. Guest Wi-Fi often blocks device-to-device access. Use **Manual pairing** with the correct address if broadcast fails. |
+| Computer listed but unreachable | Local TCP 8767 carries paired TLS. UDP 8767 carries discovery. Allow both as needed on the private network and keep the firewall enabled. Don't forward these ports on your router. After a network change use **Retry connection** or **Search for computers**. |
+| Certificate or pairing error | Compare the certificate fingerprint directly with the computer before accepting any change. Never share keys, LAN details or setup URLs in a screenshot or report. A failed move request may have reached the companion. Verify the resumed position before replaying it. |
+| Need to enter credentials on a phone | Use **Connections → Configure connections → Configure via phone** and open the temporary address on the same network. Compare the board's HTTPS fingerprint before typing secrets. If you cannot verify it, enter the information on the board. The phone page saves one provider and expires. |
+| Install failed or engine stays unavailable | Check prerequisites, disk space and network access. Rerun the installer with the companion closed. Preserve the existing profile and pairing. |
+
+[Build and diagnostic details](../README.md) · [Project documentation](../../docs/README.md)
