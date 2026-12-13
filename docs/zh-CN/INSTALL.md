@@ -1,37 +1,59 @@
-# 安装和维护 IZIS Open
+# 安装、配对和第一盘棋
 
-[English](../../smart-go/desktop/QUICKSTART.md) · [使用手册](PLAYER.md) · [硬件与协议](HARDWARE.md)
+[English](../../smart-go/desktop/QUICKSTART.md) · [使用手册](PLAYER.md)
 
-需有 UniWin M339 棋盘、可用的原厂启动器、一台 Linux x86-64 或 Windows x64 电脑，以及双方可互访的可信局域网。安装期间保留原厂启动器和现有应用的数据。
+**以下步骤供拿到 Setup 测试包的棋友试用。** 新安装程序尚未发布。[公开下载](https://github.com/pedante/IZIS-Open/releases) 的旧版仍叫 Smart Go，请按随包说明操作，不要混用不同版本的文件。
 
-1. 从 [GitHub Releases](https://github.com/pedante/IZIS-Open/releases) 下载同一个发行版本的 APK、电脑端 ZIP 和 SHA256SUMS。当前公开的旧候选版仍使用 Smart Go 文件名。解压到自己可访问的私有目录，APK 放在脚本旁边。
-2. 按下表安装依赖，以普通用户运行安装脚本。安装时会从官方仓库取得固定版本的 KaTrain、标准 B10 模型和 KataGo 1.18.1 CPU 引擎，校验下载并实际请求一手棋。看到 PASS 后再启动。
-3. 安装棋盘 APK。若棋盘允许，可从 U 盘打开安装包。也可使用下文的 ADB 安装器。
-4. 保持电脑端运行。退出原厂棋局、清空实体棋盘并打开 IZIS Open Go，从 **New Game → Local Computer** 进入，选择电脑，对照证书指纹后在私下输入配对密钥。
+## 第一次安装
 
-| 系统 | 准备 | 安装 / 启动 / 普通卸载 |
-| --- | --- | --- |
-| Linux x86-64 | 图形桌面、Git、OpenSSL、curl、flock、Python 3.13 与 venv，或安装 uv | `./install.sh` / `./run.sh` / `./uninstall.sh` |
-| Windows x64 | Python 3.13（含 py 启动器）、Git for Windows（含 OpenSSL）、curl。在私有 NTFS 路径内打开命令提示符 | `install.bat` / `run.bat` / `uninstall.bat` |
+1. 把 **Setup 压缩包完整解压** 到自己的文件夹，装好后也要保留。电脑保持联网。先保存并退出棋盘上的对局，保留原厂启动器。
+2. **Windows 64 位** 双击 **INSTALL-WINDOWS.bat**。**Linux x86-64** 在解压目录打开终端，输入 `bash install-linux.sh`。使用普通账号即可。
+3. 选 **1** 完整安装。提示缺少组件时，请看[安装帮助](#安装遇到问题怎么办)。看到 **电脑端安装成功** 后，如果希望每次登录时自动启动，输入 **y**。
+4. 如果 M339 支持 USB 调试，用数据线连接，解锁棋盘，只授权自己的电脑，按回车检测。已有局域网调试授权的，也可以直接输入棋盘的 IP 和端口。核对型号和设备编号，确定是自己的棋盘，再输入 **INSTALL**。等到提示 **棋盘端安装并校验成功**。
+5. 输入 **y** 启动电脑端。配对时保留这个窗口，不要把窗口内容发给别人。
 
-Linux 如果解压后脚本无执行权限，运行 `chmod +x install.sh run.sh uninstall.sh`。安装时加 `--autostart` 可注册登录启动。Windows 防火墙仅在私人网络允许 Python。若广播被隔离，可手动填写地址。在路由器上保持 TCP/UDP 8767 对公网关闭。
+**棋盘不在手边？** 提示连接时输入 **S**。即使棋盘暂时装不上，电脑端也能保留。以后重新打开安装程序选 **3** 就能单装棋盘端。只装电脑端选 **2**，用新版安装包更新选 **4**，退出选 **5**。
 
-## 用 ADB 安装或升级棋盘
+## 第一次配对并开局
 
-从 [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) 安装 adb 并添加到 PATH。用 USB 或已授权的局域网 ADB。已启用网络 ADB 时可运行 `adb connect BOARD_IP:5555`。保存棋局并退出棋盘应用，保持原厂启动器启用。
+1. 保持电脑端运行和电脑唤醒，两个设备连到同一可信网络。在棋盘进入 **New Game → Set up Local Computer**，或 **Connections → Configure connections** 选择本地电脑。
+2. **Find local computer** 在局域网广播发现电脑，默认 UDP 8767。搜到的是地址，要亲自在电脑上核对证书指纹。核对后再输入配对密钥。手动配对时要填写地址、端口、指纹和配对密钥。私有终端可看到这些信息，打开 KaTrain 后也可以用 **Android pairing**。
+3. 保存后可用 **Connections → Test connection**。退出原厂棋局、清空实体棋盘，选 **New Game → 9×9 → Local Computer**，选择 **KataGo** 或 **KaTrain**，然后 **Start game**。同步后按提示落子。 [第一盘棋怎么下](PLAYER.md#和-ai-下一盘)
 
-- Linux 运行 `.venv/bin/python board.py`。Windows 运行 `.venv\Scripts\python.exe board.py`。用 `--apk "文件路径"` 选择同批发布的 APK，用 `--check` 仅校验文件。
-- 有多个设备时附加 `--serial SERIAL`。确认型号后输入 **INSTALL**。安装器检查发行包并用原地升级方式安装，再核对设备中的版本和文件。慢速首次安装可等待 15 分钟。
-- 如遇签名不符，保留现有应用与数据并核对发行来源。如超时，等系统结束安装后重查。棋盘显示未授权时，在设备上允许这台可信电脑。
+运行脚本先启动监听器。有已配对的有效请求后，才按需打开 KaTrain 并预热 KataGo。广播发现本身不会启动引擎。监听器若已退出，先在电脑上重新运行脚本。棋盘通常先试原地址，重试时能寻找换地址的同一证书和密钥。换了身份则需要重新核对并配对。
 
-## 连接、更新与备份
+## 什么时候需要电脑？
 
-电脑端在等待时不启动引擎，收到已配对的请求后才打开 KaTrain。保持窗口开启，退出顺序为棋盘应用、KaTrain、电脑终端。重连前确认电脑已唤醒，试用 **Retry connection** 或 **Search for computers**。配对指纹变化时直接在电脑上核对。可在私有终端运行 `./run.sh --pair` 或 `run.bat --pair` 查看配对内容。请勿在截图或问题报告中公开指纹、密钥、账号和局域网地址。
+KataGo 负责算棋。KaTrain 在电脑上运行 KataGo，能看分析，也能设置对手的棋力和风格。IZIS Open Companion 把它接到棋盘上。电脑负责搜索，棋盘负责感应、灯光和触屏。选择 **Local Computer** 对弈或 **Local KataGo** 分析时要启动电脑端。查看本地棋谱和已存分析、复习定式缓存不需要电脑。Read19 和实验性的 Kifubara 由棋盘直接连接，需要联网并单独配置服务。
 
-更新电脑端前，关闭电脑端和棋盘应用，私下备份整个 `runtime` 及任何外部配置目录。将新 ZIP 解压到同一路径覆盖发布文件，保留已有 `runtime`、`vendor` 和配对身份。再运行安装脚本，再启动。旧配置位于 `runtime/session` 且无 `runtime/local-9` 时会继续使用。自定义目录在安装和启动时都要设置 `IZIS_RUNTIME`。保留上一版签名 APK，重要棋谱另存为 SGF，凭据另作安全备份。
+平时如果电脑端还没启动，Windows 双击 **run.bat**，Linux 运行 `./run.sh`。下完后先在棋盘上保存退出，再关 KaTrain 窗口，或在等待连接的终端按 Ctrl+C。想改成手动启动，可在系统的启动应用设置中关闭登录启动。
 
-可选 Human SL 模型只供人类风格与历史档案。关闭运行中的电脑端。Linux 运行 `.venv/bin/python -c 'from izis_katrain.human_model import install; install("runtime/katago")'`。Windows 命令提示符运行 `.venv\Scripts\python.exe -c "from izis_katrain.human_model import install; install('runtime/katago')"`。下载约 99 MB，自动校验。 [模型说明](../../smart-go/desktop/HUMAN-SL-LICENSE.txt)
+## 更新、备份与卸载
 
-## 卸载与恢复
+先退出棋盘应用和电脑端，私下备份整个 `runtime` 及所有外部配置目录，保留棋局、配置、配对和上一份签名 APK。将新 ZIP 解压到同一路径覆盖发布文件，保留已有的 `runtime` 和 `vendor`，重新打开安装程序选 **4**。这一步使用刚解压的文件，不会另找新版。只更新棋盘端可选 **3**。恢复备份时先另存当前目录，再在原路径恢复。棋盘 APK 使用新版本的同签名包覆盖升级。
 
-普通卸载移除本次安装的登录项与虚拟环境，保留运行目录和棋谱。之后可在原路径重装。只有确实要移除安装器管理的引擎、本地配置、配对和棋谱时才加 `--clean`，先检查列表和备份，再确认。棋盘上保留应用即可保留私有数据；通过系统的应用信息卸载会清除私人数据，重装需要重新配对。安卓系统密钥库中的密钥无法通过复制偏好文件恢复。日常返回原厂应用时只需从主页按返回、选择退出并等灯光清理。
+普通卸载使用 `./uninstall.sh` 或 `uninstall.bat`，移除本次安装的登录项与虚拟环境，保留棋局及配对。加 `--clean` 才会删除受安装器管理的本地配置、配对、棋局与引擎，执行前请确认列表和备份。棋盘端的系统卸载会清除应用私有数据。先导出重要棋谱并单独安全备份凭据。SGF 不能还原续局会话，复制加密偏好也无法恢复 Android Keystore 密钥。
+
+## 安装遇到问题怎么办？
+
+- **Windows** 请用自己的 NTFS 文件夹。按提示安装带 Python Launcher 的 [Python 3.13 64 位版](https://www.python.org/downloads/windows/) 和带 OpenSSL 的 [Git for Windows](https://gitforwindows.org/)，确认有 curl，再打开安装程序。
+- **Linux** 使用图形桌面。可用软件管理器安装 Git、OpenSSL、curl、util-linux（含 flock）以及带 venv 的 Python 3.13，也可用 uv 准备 Python 环境。菜单需要 Python 3.9 或更新版本，电脑端使用 3.13。
+- **缺少 Platform-Tools**。这是电脑安装棋盘应用所需的工具。按提示打开 [谷歌官方下载页](https://developer.android.com/tools/releases/platform-tools)，阅读条款，下载对应版本，把解压出来的 **platform-tools** 文件夹放到安装程序旁边，再按回车。无需全局安装。
+- **找不到棋盘或未授权**。检查数据线和棋盘上的授权提示。有多个设备时按编号选择，不确定就先断开其他设备。局域网方式只适用于已授权的可信内网 IPv4 地址和端口。日常配对不用开启网络调试。棋盘允许时，也可从 U 盘直接打开同版签名 APK。
+- **中断或拒绝安装**。棋盘安装最长可等 15 分钟。超时后等 Android 完成操作，再从原目录重试。配对文件不完整时，从备份恢复整套文件。如果签名不符或旧版无法识别，**保留原应用和数据，切勿卸载重装来绕过检查**。
+
+## 连不上时
+
+- 先确认电脑已唤醒、电脑端在监听，两台设备在同一网络。访客 Wi-Fi 可能会隔离设备。
+- **Retry connection** 重试。广播不通可选 **Manual pairing** 填地址。TCP 8767 用于配对连接，UDP 8767 用于发现。Windows 防火墙仅在私人网放行，请勿在路由器上把端口转发到公网。
+- 证书变化时，直接在电脑上核对再重新配对。失败的着法请求可能已到达电脑端，先检查续局后的局面再摆棋。
+- **Configure via phone** 提供临时 HTTPS 页面。先核对棋盘显示的指纹，再输入连接信息。无法核对时直接在棋盘输入。页面保存一个服务后关闭，未操作也会过期。反馈问题时请遮住指纹、局域网地址、临时链接和密钥。
+
+## 进阶安装
+
+Setup 包比单独的电脑端 ZIP 多了同版签名 APK 和校验值。运行前用外部 SHA256SUMS 核对下载文件。分开下载时，把同版 APK 放到安装脚本旁。安装程序核对 KaTrain 版本和标准模型，下载时校验官方 [KataGo 1.18.1 CPU 引擎](https://github.com/lightvector/KataGo/releases/tag/v1.18.1)，再让它在九路盘上实际算一手。不需要独立显卡。
+
+- 手动安装电脑端运行 `bash install.sh` 或 `install.bat`，加 `--autostart` 可设置登录启动。在私密终端用 `./run.sh --pair` 或 `run.bat --pair` 查看配对信息。
+- 手动通过 ADB 安装时，把 adb 放到 PATH。装好电脑端后，运行 `.venv/bin/python board.py` 或 `.venv\Scripts\python.exe board.py`。加 `--check` 只检查安装包，`--apk "路径"` 指定文件，`--serial 设备号` 选择设备。手动方式需自己确认目标设备。覆盖安装时 Android 会检查签名兼容性。引导安装还会事先核对已知旧版，或调用已有的 Android SDK apksigner 检查签名。两种方式都会核对新版安装包，装好后回读版本和文件。
+- 拟人和历史棋风需要可选 Human SL 模型。先关闭电脑端。Linux 运行 `.venv/bin/python -c 'from izis_katrain.human_model import install; install("runtime/katago")'`。Windows 命令提示符运行 `.venv\Scripts\python.exe -c "from izis_katrain.human_model import install; install('runtime/katago')"`。下载约 99 MB，会校验文件。 [模型说明](../../smart-go/desktop/HUMAN-SL-LICENSE.txt)
+- 默认配置在 `runtime/local-9`。没有这个目录而旧的 `runtime/session` 有配置时，会继续用旧目录。用 `IZIS_RUNTIME` 指定其他目录时，安装和启动都要使用同一值。

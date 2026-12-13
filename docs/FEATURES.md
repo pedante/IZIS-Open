@@ -1,21 +1,14 @@
-# IZIS Open feature inventory
+# Find a feature
 
-[简体中文](zh-CN/FEATURES.md) · [Player guide](../smart-go/MANUAL.md) · [Acceptance record](RELEASE.md)
+[简体中文](zh-CN/FEATURES.md) · [Player guide](../smart-go/MANUAL.md)
 
-| Area | Available controls and behavior | Dependencies and boundaries |
+| I want to… | Where to go | What I need |
 | --- | --- | --- |
-| Physical matches | 9×9, 13×13 and 19×19. Choose color, AI, rules and komi. Play, undo, pass, resign, score, or save and leave. Continue the latest match or select one in Unfinished Games. | Start from an empty physical grid. Continue with the same provider and reconcile physical stones. Two passes enter scoring. Mark dead stones and neutral points before confirming. |
-| Board input | Color snapshots, centered smaller grids, capture removal, placement corrections, automatic or manual confirmation, board-button shortcuts and LED hints. | UniWin M339 with working stock launcher and manufacturer serial service. Use one board application at a time. Text guidance accompanies board lights. |
-| Local opponents | KataGo standard or reduced search. KaTrain calibrated rank, human-like, historical era, Simple, Territory, Influence and KataJigo. Change AI playing speed during a local match. | IZIS Open Companion runs the official KataGo CPU engine. Human-like and historical profiles require the optional Human SL network. Speed affects subsequent searches. |
-| Teaching and handicap | Interactive retry/keep, feedback only and review afterward. Adjustable loss threshold. Fixed handicap of two through nine stones in supported KaTrain games. | Teaching and handicap are local KaTrain features. Physical stone placement and removal remain part of the exercise. |
-| Cloud opponents and analysis | Read19 and experimental Kifubara. Connection test and provider setup in Connections. | Provider account, internet and available quota. Supported match settings differ by provider. Hosted Kifubara review uploads the SGF only after confirmation. |
-| Library | My Games, Unfinished Games, Favorites, Historical and All Games. Compact, Thumbnails and Grid. Search, filters, sorting, source grouping, favorite, rename, and record management. | Boards show a locally available record's final or saved position. Online-only entries use a placeholder. Each historical source has its own access and rights. |
-| Import and export | Open an SGF or an eligible archive via Sources. Review compatible local imports offline. Export SGF from game details. | SGF export preserves portable game content. Resumable session state and pairing live in app and companion storage. Check archive and source terms. |
-| Review and practice | Browse, Guided and Guess. Move slider, continuation tree, notes, draft variations and explicit save. Touchscreen or physical synchronization. Practice from a mistake or play an AI variation. | Recorded positions and locally saved notes work offline. AI variations use an available provider. Save drafts before leaving if you want to keep them. |
-| Analysis | Single position, full line and regional search. Candidates, policy, move quality, ownership, win rate, score estimates and sequences. Replay a candidate stepwise or animated, with optional physical placement. | Local or configured cloud analysis, depending on the operation. Coverage and search settings affect estimates. Regional analysis uses a local engine. |
-| Performance and scoring | Inspect coverage and per-side performance. Browse significant mistakes and practice alternatives. Review recorded results and compare estimates. | Compare like analysis settings and lines. The recorded result changes only through an explicit scoring or game-result action. |
-| Josekipedia | Browse from the root, choose a continuation, read source notes, reveal a hint or guess. Favorites, previously cached positions, recommendations and paged LED hints. | Live data and translations require the source network. Local cache supports positions already loaded. Pass has no LED. |
-| Settings and accessibility | Light and dark themes, LED brightness presets, analysis depth and scheduling, automatic confirmation, text guidance, labeled controls and a keyboard coordinate picker. | Physical visibility varies with lighting and camera exposure. Use screen prompts to confirm a light's meaning. |
-| Desktop and recovery | Paired TLS, LAN discovery or manual address, on-demand engine startup, private profile, optional login startup, reinstall and same-signer APK updates. | Windows x64 and Linux x86-64 on a trusted LAN. Run the signed release's paired installer. Exit board control before returning to stock software. |
-
-The phone/tablet study assessment is archived for future development. The public application is dedicated to the IZIS electronic board. [Assessment](../smart-go/ANDROID-EDITION.md)
+| Play a 9×9, 13×13 or 19×19 match, undo, pass, resign or score | [New Game and Match](../smart-go/MANUAL.md#play-against-ai) | M339 with stock launcher and one configured AI provider. |
+| Choose ranked or stylistic AI, set fixed handicap, get teaching feedback | [Opponent and teaching](../smart-go/MANUAL.md#choose-an-opponent) | A compatible local companion. KaTrain for teaching and style. Human SL for Human-like and Historical Pro. |
+| Save, resume or return to stock software | [Save, continue or leave](../smart-go/MANUAL.md#save-continue-or-leave) | Original match profile and matching physical stones to continue. |
+| Import, find, favorite, rename or export a game | [Library](../smart-go/MANUAL.md#browse-the-library) | Local SGF or a supported [source](SOURCES.md). Three persistent layouts. |
+| Follow or guess a line, write a note or study joseki | [Review and Josekipedia](../smart-go/MANUAL.md#replay-a-game-or-study-joseki) | Screen or synchronized board. Cached and local material works offline. |
+| Compare positions, review the whole game or practice an AI variation | [Analysis](../smart-go/MANUAL.md#analyze-a-position-and-explore-a-variation) | A local or configured cloud provider for new analysis. Local KataGo for regional requests. |
+| Change theme, use the clock buttons, choose a coordinate or adjust LEDs | [Buttons and lights](../smart-go/MANUAL.md#use-the-buttons-and-lights) | Physical guidance is contextual. No extra connection for theme or coordinate selection. |
+| Configure, pair, reinstall or remove the companion | [Installation and daily use](../smart-go/desktop/QUICKSTART.md) | Linux x86-64 or Windows x64 and a trusted LAN. |

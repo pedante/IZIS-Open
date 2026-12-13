@@ -53,12 +53,12 @@ def download_engine():
         ("windows", "074485cf150c38aa3bb14ac9f54f2952ffefbceb44673709bbb8a83650bf95d6") if WIN else
         ("linux", "993b642601e806037003d11e43775e7b4fc65281aed9b9469b7122f18fc16811"))
     url = f"https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigen-{system}-x64.zip"
-    print("Downloading official KataGo CPU engine", url, flush=True)
+    print("Downloading KataGo 1.18.1 CPU / 正在下载 KataGo 引擎", flush=True)
     ENGINE.parent.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ENGINE.parent.parent) as tmp:
         folder = Path(tmp).resolve()
         archive = folder / "engine.zip"
-        run("curl", "--proto", "=https", "--retry", "2", "-fL", url, "-o", archive)
+        run("curl", "--proto", "=https", "--retry", "2", "-fsSL", url, "-o", archive)
         if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
             raise SystemExit("KataGo download failed checksum verification.")
         with zipfile.ZipFile(archive) as z:
@@ -75,8 +75,8 @@ def download_engine():
 
 
 def verify():
+    os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
     from izis_katrain.launch import configure
-    from izis_katrain.control import prepare_pairing
     folder = profile()
     new = not folder.exists()
     config = folder / "config.json"
@@ -84,12 +84,16 @@ def verify():
     configure(folder, ENGINE, size, 40)
     if new:
         mark(folder)
+    from izis_katrain.control import prepare_pairing
     prepare_pairing(folder / "pairing")
     engine = json.loads(config.read_text())["engine"]
     from katrain.core.utils import find_package_resource
     command = [engine["katago"], "analysis", "-config", engine["config"], "-model", find_package_resource(engine["model"])]
     query = dict(id="setup", boardXSize=9, boardYSize=9, moves=[], rules="japanese", komi=6.5, maxVisits=2)
-    result = run(*command, input=json.dumps(query)+"\n", text=True, stdout=subprocess.PIPE, timeout=120)
+    try:
+        result = run(*command, input=json.dumps(query)+"\n", text=True, capture_output=True, errors="replace", timeout=120)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SystemExit("KataGo could not finish its test move. Check the CPU engine and model. / KataGo 试下失败，请检查引擎和模型。") from error
     if not any(json.loads(line).get("moveInfos") for line in result.stdout.splitlines()):
         raise SystemExit("KataGo returned no moves. Check model and engine configuration.")
     print("PASS: KataGo returned a move for a 9x9 position.")
@@ -106,22 +110,27 @@ def install():
         print("Installing pinned KaTrain and its standard B10 model from GitHub.", flush=True)
         with tempfile.TemporaryDirectory(dir=VENDOR.parent) as tmp:
             repo = Path(tmp) / "katrain"
-            run("git", "init", repo)
-            run("git", "-C", repo, "fetch", "--depth=1", "https://github.com/sanderland/katrain.git", REV)
-            run("git", "-C", repo, "checkout", "--detach", REV)
+            run("git", "init", "-q", repo)
+            run("git", "-C", repo, "fetch", "-q", "--depth=1", "https://github.com/sanderland/katrain.git", REV)
+            run("git", "-C", repo, "checkout", "-q", "--detach", REV)
             repo.rename(VENDOR)
     if run("git", "-C", VENDOR, "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip() != REV:
         raise SystemExit("Different KaTrain revision. Use a separate IZIS Open Companion folder.")
+    if subprocess.run(["git", "-C", VENDOR, "diff", "--quiet", REV, "--"]).returncode:
+        raise SystemExit("KaTrain files differ from the verified revision. Keep your files and check QUICKSTART.md.")
     if hashlib.sha256(MODEL.read_bytes()).hexdigest() != "0ba27eced5180b3e3d0b898b280c541112989765e789d1eb6cd0d31b2b2c1229":
         raise SystemExit("Unexpected standard model checksum.")
-    run(sys.executable, "-m", "pip", "install", "-r", "requirements.txt")
+    print("Installing companion dependencies / 正在安装电脑端所需组件", flush=True)
+    run(sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", "requirements.txt")
     runtime = Path("runtime")
     if WIN and not runtime.exists():
         runtime.mkdir()
         sid = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True).strip().split(",")[-1].strip('"')
         run("icacls", runtime, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F")
     download_engine()
-    run(sys.executable, "-c", "from manage import verify; verify()")
+    print("Checking KataGo on a 9x9 board / 正在用九路棋盘测试 KataGo", flush=True)
+    if subprocess.run([sys.executable, "-X", "utf8", "-c", "from manage import verify; verify()"]).returncode:
+        raise SystemExit("Companion verification failed. Keep your files and check QUICKSTART.md.")
 
 
 def startup(remove=False):
@@ -203,11 +212,11 @@ def main():
         return
     if args.new_env:
         mark(Path(".venv"))
+        Path(".venv/.izis-creating").unlink(missing_ok=True)
     install()
     if args.autostart:
         startup()
     print("Ready. Start with", "run.bat" if WIN else "./run.sh")
-    print("Install IZIS Open Go on IZIS using the signed release APK. See QUICKSTART.md for ADB and pairing.")
 
 
 if __name__ == "__main__":

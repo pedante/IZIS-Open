@@ -7,9 +7,14 @@ mkdir -p runtime
 exec 9>runtime/smart-go.lock
 flock -n 9 || { echo 'Close the running IZIS Open Companion and retry'; exit 1; }
 if [[ ! -e .venv ]]; then
-    if command -v python3.13 >/dev/null; then python3.13 -m venv .venv
-    elif command -v uv >/dev/null; then uv venv --seed --python 3.13 .venv
+    mkdir .venv
+    touch .venv/.izis-creating
+fi
+if [[ -f .venv/.izis-creating ]]; then
+    if python3.13 -m ensurepip --version >/dev/null 2>&1; then python3.13 -m venv .venv
+    elif command -v uv >/dev/null; then uv venv --allow-existing --seed --python 3.13 .venv
     else echo 'Install Python 3.13 with venv or uv'; exit 1; fi
     set -- --new-env "$@"
 fi
+[[ -x .venv/bin/python ]] || { echo 'Incomplete environment. Keep runtime and check QUICKSTART.md.'; exit 1; }
 exec .venv/bin/python manage.py install "$@"

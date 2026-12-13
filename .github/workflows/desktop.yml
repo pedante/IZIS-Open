@@ -22,20 +22,20 @@ jobs:
           $dest = Join-Path $env:RUNNER_TEMP 'IZIS Open 围棋'
           Copy-Item smart-go/desktop $dest -Recurse
           Set-Location $dest
-          .\install.bat
+          @("1", "n", "n") | .\INSTALL-WINDOWS.bat
           if ($LASTEXITCODE) { exit 1 }
           icacls runtime/local-9/pairing/key.pem
           $acl = Get-Acl runtime/local-9/pairing/key.pem
           $allowed = @([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18')
           if ($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -notin $allowed }) { throw 'Unexpected key access' }
           $identity = (Get-FileHash runtime/local-9/pairing/pairing.json).Hash
-          .\install.bat --autostart
+          @("4", "y", "y", "n") | .\INSTALL-WINDOWS.bat
           if ($LASTEXITCODE -or (Get-FileHash runtime/local-9/pairing/pairing.json).Hash -ne $identity) { exit 1 }
           $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $entry = Get-ItemProperty -LiteralPath $startup
           if (-not $entry.'IZIS Open Companion') { exit 1 }
           .\.venv\Scripts\python.exe -m pip install pytest
-          .\.venv\Scripts\python.exe -m pytest -q tests/test_launch.py tests/test_control.py tests/test_v04_play.py tests/test_install.py
+          .\.venv\Scripts\python.exe -m pytest -q tests/test_launch.py tests/test_control.py tests/test_v04_play.py tests/test_install.py tests/test_guided.py
           if ($LASTEXITCODE) { exit 1 }
           .\uninstall.bat
           if ($LASTEXITCODE -or (Test-Path .venv) -or (Get-FileHash runtime/local-9/pairing/pairing.json).Hash -ne $identity) { exit 1 }

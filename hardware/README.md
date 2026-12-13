@@ -1,102 +1,75 @@
-# Develop for the IZIS board
+# How IZIS Open Go works with the board
 
-[简体中文](../docs/zh-CN/HARDWARE.md)
+[简体中文](../docs/zh-CN/HARDWARE.md) · [Wire protocol and exact limits](protocol-reference.md) · [Player guide](../smart-go/MANUAL.md)
 
-The tested board has a UniWin M339 controller (RK3399, Android API 25, 4 GB RAM). A separate MCU handles the Hall sensors, LED grid and clock buttons. Android and MCU firmware versions are independent.
+On the tested UniWin M339, Hall sensors detect stones at the intersections. A separate microcontroller (MCU) reads the sensors and clock buttons and drives the LEDs. The RK3399 computer runs Android 7.1 and draws the touchscreen interface. The Android computer and the MCU communicate over a serial link. They run separate firmware.
 
-| Method | When to use it | Evidence on this board |
-| --- | --- | --- |
-| Manufacturer Android service | Android apps on the stock launcher. The launcher owns the UART and the app binds through AIDL. | IZIS Open Go used this path on the physical board for sensor reads, play and the white timer event. The 0.3.2 lighting changes have emulator coverage and await physical acceptance. |
-| Direct serial | A controlled deployment where the client has lawful OS access to the internal UART and can keep sole ownership. | The audited SDK and board-specific Fox app use this transport. Access from an ordinary third-party app UID remains unverified. |
-
-Use one board client at a time. Save and exit the manufacturer game before opening IZIS Open Go or the UART. Use the simulator first. Start hardware testing with `STA` in existing 19×19 mode. Leave calibration, thresholds, firmware transfer, board-size changes and dense or bright lighting outside the initial test.
-
-## Manufacturer Android service
-
-Keep the stock launcher installed and enabled. Bind with `BIND_AUTO_CREATE` using action `com.lxf.aidl.SerialServer` and package `com.example.lxf.laucher2` (including the original spelling). The installed launcher 1.1.4 (version code 14) exports `cn.izis.desktop.services.SerialConnectService` without a service permission and owns the serial backend. The 1.1.2 factory launcher (code 12) exposes the same action with an older interface tail. The service loads the manufacturer serial implementation in its own process. The client needs the Binder descriptors and method signatures to build.
-
-The descriptors are `com.example.lxf.laucher2.ISerialService` and `com.example.lxf.laucher2.ISerialServiceListener`. Preserve transaction order when building the client:
-
-- Service transactions 1–3 are `registerListener(listener)`, `unRegisterListener(listener)`, and `writeAndFlush(String)`. The manufacturer SDK also exposes queued commands and shared transport settings.
-- Listener transactions 1–6 receive normal data, receive errors, send status, connect success, connect failure and connect error. Launcher 1.1.4 adds callback 7 `onClose()` and service transaction 14 `close(boolean)`.
-- Wait for the connection-success callback, then send `~STA#` and parse the `~SDA…#` callback. Binder write completion confirms IPC delivery. Match MCU acknowledgements separately. The server broadcasts shared events and responses, so overlapping clients can interfere.
-- After clearing your lighting, unregister your listener and unbind. A remote `close` stops the shared connection. Queue and pacing settings are shared too.
-
-IZIS Open Go is a working bridge example. Its [AIDL declarations](../smart-go/app/src/main/aidl/com/example/lxf/laucher2/) define the client subset, [BoardServiceClient](../smart-go/app/src/main/java/cn/izis/izisbridge/BoardServiceClient.java) handles connection, worker-thread sends and release, and [BoardHardware](../smart-go/app/src/main/java/cn/izis/izisbridge/BoardHardware.kt) polls sensors and dispatches button/LED events. The app forwards full-grid observations and move proposals to the paired desktop controller over TLS. It keeps raw UART commands on Android.
-
-## Direct serial
-
-The SDK recommends `SerialConnectDirect` for the 3 Plus 5G generation. It uses JNI (`libSerialPort.so`) to open `/dev/ttyS1` at **115200 baud, 8N1**, in raw mode. The audited SDK's ARM64 serial library matched the one in the backed-up installed launcher. Confirm the exact path. The audited implementation matches a substring and can attempt to run `su` and change the device node mode if access fails. Keep permissions restricted and check read/write access as the actual client UID. Android permissions, Linux device-node access and SELinux are distinct. Opening the port does not establish exclusive ownership across stock and third-party clients. [Audited SDK source](https://github.com/yzkj2213/CodeLibSerialPort/blob/e53f21a20d90e2bdc925d3b3c72300971230191e/serialport/src/main/java/com/izis/serialport/connect/SerialConnectDirect.java)
-
-With Python and `pyserial` available **on the UART host**, this example opens the port once and queries firmware and sensors. Use it only after confirming permissions and that the launcher and other apps have released the UART. The queries do not change MCU settings.
-
-```python
-import re
-import time
-
-import serial
-
-with serial.Serial("/dev/ttyS1", 115200, timeout=0.2, write_timeout=1,
-                   exclusive=True) as port:
-    buffer = bytearray()
-    for command, expected in [(b"~GVE#", rb"~VER[^~#]+#"),
-                              (b"~STA#", rb"~SDA[012]{361}#")]:
-        port.write(command)
-        port.flush()
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            buffer.extend(port.read_until(b"#", size=512))
-            match = re.search(expected, buffer)
-            if match:
-                print(match.group().decode("ascii"))
-                del buffer[:match.end()]
-                break
-            if len(buffer) > 1024:
-                del buffer[:-512]
-        else:
-            raise TimeoutError(f"No expected response to {command!r}")
-        time.sleep(0.08)
+```mermaid
+flowchart LR
+    Sensors["Hall sensors and black/white buttons"] --> MCU["Board microcontroller"]
+    MCU --> LEDs["Intersection LEDs and side indicators"]
+    MCU <-->|"UART"| Stock["Original launcher serial service"]
+    Stock <-->|"Binder / AIDL"| App["IZIS Open Go on Android"]
+    App <-->|"Paired TLS · game data"| PC["IZIS Open Companion and KataGo"]
 ```
 
-The pySerial exclusive flag only coordinates clients that honor the same lock. The direct example has no root fallback. On Android, use a compatible JNI serial library or the installed service when the app has no UART access. ProtocolDemo's older PL2303 USB transport is useful as a protocol reference. [ProtocolDemo](https://github.com/xieren58/ProtocolDemo)
+## Why we use the manufacturer's service
 
-## Commands and coordinates
+The stock launcher already knows how to open the board's serial port. Android's Binder lets a separate app call methods on that service. AIDL describes those methods and the callbacks that deliver sensor frames, button events and connection status. IZIS Open Go registers its own listener. No root permission or change to the stock launcher is part of this setup. The downside is that the launcher must remain installed and enabled, and its service and callbacks are shared. [Android AIDL](https://developer.android.com/develop/background-work/services/aidl) · [Our AIDL declarations](../smart-go/app/src/main/aidl/com/example/lxf/laucher2/)
 
-Commands and reports are ASCII frames delimited by `~` and `#`. A serial or TCP read may contain a partial frame or several frames. Buffer and extract complete frames. Allow at least **80 ms after the previous transmission finishes**. For initial work use **240 ms** spacing for LED clears and heavy renders. IZIS Open Go uses 240 ms between Binder writes and waits for LED acknowledgements before advancing the display.
+We also investigated direct UART, older PL2303 USB integrations and serial-to-TCP forwarding. The audited manufacturer SDK provides a direct adapter for the 3 Plus 5G generation, typically opening `/dev/ttyS1` at 115200 baud, 8N1 through JNI. Direct access avoids depending on the Binder interface, but the client must have device-node access and arrange exclusive use itself. An authorized ADB shell does not establish access for an ordinary Android app. The audited SDK can attempt to use `su` and change device permissions after a failure. The installed-service approach avoids that path and keeps the original applications usable. The old TCP bridge and browser simulator remain separate test tools. [Manufacturer direct adapter](https://github.com/yzkj2213/CodeLibSerialPort/blob/e53f21a20d90e2bdc925d3b3c72300971230191e/serialport/src/main/java/com/izis/serialport/connect/SerialConnectDirect.java)
 
-| Send or receive | Meaning |
+| What we inspected | Finding |
 | --- | --- |
-| `~GVE#` → `~VERxxx#` | Query the MCU version. |
-| `~STA#` → `~SDA<data>#` | Read the full snapshot. In 19×19 mode require 361 digits: `0` empty, `1` black, `2` white. Compare consecutive snapshots to derive changes. |
-| `~CTS1#` / `~CTS0#` → `~UDS1#` / `~UDS0#` | Enable/disable change snapshots globally. IZIS Open Go polls `STA` and leaves the setting intact. |
-| `~BKY#`, `~WKY#` | Black/white timer short presses. These arrive asynchronously. |
-| `~BTK#`, `~WTK#` | Black/white timer long presses, documented on release. White long press was observed in IZIS Open Go. Older SDK names describe double clicks. |
-| `~SHP181,r000g008b000,1#` → `~HCS#` | Light the center in dim green. A new SHP replaces the previous SHP. Send `~SHP181,r000g000b000,1#` for targeted off. |
-| `~HOTA181r000g008b000B182r008g000b000C001r000g000b000D001r000g000b000N2#` → `~HSM#` | Add two dim lights. Every batch requires slots A–D. `N1`–`N4` selects how many slots to render. Coordinates and RGB channels are three digits. |
-| `~RGC#` → `~ALC#` | Clear the entire matrix, including any frame. Wait for `ALC` before releasing an owned display. |
+| Board-specific Fox Go 1.7 | Its Java entry point constructs the direct adapter. The packaged SDK has single-point and full-matrix helpers, including a perimeter overlay. Inspection of those helpers and Unity literals cannot tell us which commands every screen sends. The general Fox client is a different package. |
+| Original Go | The inspected 1.5.6 factory build has service integration in its connection activities. The 1.6.4 inspection found board-size switches, batch hints and whole-board rendering, including a lower-brightness matrix choice in a crowded position. It also found alternate legacy transports and teardown calls that change shared state. These are findings about inspected paths and versions. |
+| IZIS Open Go | Keeps the serial connection with the launcher. Android sends a small set of validated commands and releases its own listener when done. The normal companion exchanges structured game observations, moves and analysis over TLS. |
 
-Wire points run from **001 to 361** in the full grid. IZIS Open Go's screen uses row-major zero-based indices from the opposite corner, so `wire = 361 - (row * 19 + column)`. Center is 181. Confirm orientation with single stones at the four corners and center, then confirm black/white encoding before enabling move submission. IZIS Open Go keeps the full sensor grid and projects centered 9×9/13×13 games onto it with offsets of five/three intersections. The simulator also models logical `BOD` modes, which can change coordinate and snapshot rules.
+## Why the game keeps all 361 positions
 
-HOTA adds to the existing display. Use `RGC` to reliably clear batch lighting before handoff. The targeted SHP-off interaction with HOTA on this MCU remains unverified for 0.3.2. The older demo's low-brightness cutoff is a heuristic. No electrical limit for the number of simultaneous LEDs was measured. [Additional protocol notes](protocol-reference.md) · [Manufacturer protocol PDF](https://github.com/yzkj2213/CodeLibSerialPort/blob/e53f21a20d90e2bdc925d3b3c72300971230191e/protocol/隐智第三代电子棋盘应用开发通信协议20230615.pdf)
+The wire snapshot has a color for every point on the 19×19 grid. Even a 9×9 match needs to know when a stone has been left outside the playing area. We center 9×9 and 13×13 on the full grid, with offsets of five and three intersections, and draw a green frame just outside. The recorded small-board comparison explicitly favored keeping the full snapshot because the native size command can change the sensor length and numbering. The current app normally leaves the MCU in full-grid mode. Physical study has one recovery case: a recognized compact snapshot can trigger a request to return to 19×19. It waits for a valid full snapshot before treating the grid as restored.
 
-## What the stock apps showed
+The app asks for a full snapshot about once a second. It leaves the global change-notification switch alone. The code does not record a separate decision memo for polling. Its practical effect is that the app can recover from a missed event on the next full read and does not have to change another client's settings. A move also needs time to settle. On Android the last changed reading must be at least 600 ms old, and the snapshot must be fresh. Local Computer games additionally wait for the desktop to see the same stable placement. These intervals help explain why a touch or lifted stone may take a moment to register. They are separate from AI search time.
 
-These are findings from installed-app and factory-backup inspection.
+### What the board sees and what the game has accepted
 
-- The board-specific Fox Go client (`com.foxwq.yhznqp`, v1.7) constructs `SerialConnectDirect` in `YZTool.InitYZ`. The general Fox Go client is a separate package.
-- Original Go (`cn.izis.chessdesk2.factory`, v1.5.6) has service integration in its connection activities. Inspection established those call sites and does not identify the transport used by every screen.
-- The stock launcher can prompt to force-stop a configured conflicting package when switching apps. That package list is not a UART lock or a graceful handoff. Close the current board app explicitly and confirm the next app receives fresh sensor input.
+A snapshot is a measurement. The game record is the position that the rules and current controller have accepted. We compare the two before proposing a move. With Local Computer, the companion owns the match. With a cloud opponent, Android applies the rules to its own game. In physical review the selected SGF position is the target.
 
-## Simulator and bridge
+| When you… | What the app waits for |
+| --- | --- |
+| Place a stone | One new stone of the expected color on a legal point inside the active grid, with no unrelated stones moved. A misplaced or extra stone gets a correction instead of a move in the record. |
+| Capture stones | The controller predicts the legal prisoners. Those stones may be lifted during the placement. Unrelated missing stones must be put back. After the accepted move, clear any prisoners that remain. |
+| Follow an AI reply | Put down the indicated stone so the physical board catches up. A tightly checked fast-reply path can recognize the next move once the AI stone has been seen. The app still checks legality and stability. |
+| Undo or resume | The target becomes the earlier or saved position. Remove the extras and restore the missing stones. A restored stone is part of synchronization. |
+| Start a fixed-handicap game | Begin with a clear board. Match the fixed setup from the companion before White's first turn. |
+| Try a teaching move | Interactive teaching can hold a proposed move while it checks the loss. Follow the prompts to keep the move or remove it and try another. A lifted prisoner in the attempted move is treated separately from an unrelated removal. |
 
-From the repository root:
+## Why we keep the lights sparse
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install 'websockets==17.4'
-.venv/bin/python hardware/simulator/izis_simulator_bridge.py
-```
+The earlier comparison examined native small-board mode, whole-matrix writes and single-point/batch commands. Native mode changes shared board state. Matrix writes are convenient for complete pictures, but the published protocol and reverse-engineered tests disagree about some zero and brightness behavior. The original software's choice to dim dense patterns was a host-side policy. It did not establish the board's current limit.
 
-Open [izis_simulator.html](simulator/izis_simulator.html) in a browser, click **Connect**, and then run `.venv/bin/python hardware/simulator/izis_cmd_test.py` in another terminal. Choose **00** for `STA`. Place a stone in the browser and query again. Use **M** for manual SHP, HOTA and RGC commands from the table. Enter `HCS`, `HSM`, or `ALC` as the expected response prefix. Use **Q** to leave the CLI and **Ctrl+C** to stop the bridge.
+The current app builds a low-intensity pattern on Android. **HOTA** sends up to four explicit RGB points for the frame and overlays. **SHP** gives one placement or correction at a time and is used to turn off stale red suggestions. **RGC** clears the matrix, including the frame. **LED** commands control the separate side indicators. Nearby hints and the frame can stay in place during an ordinary change. A review transition that drops or changes earlier points requests a clear first, then rebuilds the still-needed lights. Finish, exit and recovery from an uncertain display can also request a clear. A full-size capture on screen and the few LEDs on the physical board serve different purposes.
 
-The bridge broadcasts between TCP **5000** (all interfaces) and WebSocket **8080** (loopback). Use a trusted development network and restrict inbound TCP 5000 if working locally. The menu includes commands for simulator experimentation, including calibration and dense lighting. IZIS Open Go 0.3.2 uses the installed Binder service for raw board access, so the browser bridge is a separate protocol test setup. IZIS Open Go's Android mock-service and desktop tests exercise its current interfaces.
+The display controller compares the desired points with those acknowledged by the MCU. It keeps one pending LED command, lets new requests replace the desired pattern, and applies the acknowledged changes before calculating the next batch. It can remove some old points with an off update, and models targeted SHP off separately for red suggestions. The manufacturer warns that zero RGB does not always clear a HOTA lamp. Treat the current off handling as implementation behavior with firmware-dependent physical results. A matching acknowledgement says the controller responded. Check the actual lights to establish what went dark.
+
+## Protecting the board
+
+| Safeguard | What it is for |
+| --- | --- |
+| Local command allowlist and validated coordinates, colors and batch layout | Restricts the effects of bad inputs. The app accepts points 1–361, bounded RGB and batches of one to four. It does not expose firmware, calibration, Hall threshold, dense matrix or unrestricted brightness commands. |
+| Small changes and few suggestions | Reduces unnecessary traffic and limits the additional lighting we request. Normal match Best shows up to four red points. Other physical analysis overlays and review pages have smaller caps than the display can show on screen. The frame and a correction are separate from the suggestion cap. |
+| Serialized writes, pacing and expected replies | Prevents overlapping output and stops the renderer from assuming a command worked just because Android delivered it to the service. Missing replies leave the display uncertain. Cleanup has bounded clear attempts and reports when it could not confirm the lights are off. |
+| Full, valid snapshots and separately checked moves | Prevents stale, incomplete or unexpected observations from quietly becoming accepted moves. The desktop validates requests, the active controller and the move state. |
+| Paired game API and local serial writes | The standard companion has no arbitrary serial-command entry point into the Android app. Android generates and checks every hardware write itself. The legacy direct desktop bridge is a separate path. |
+
+[Exact limits, timeout behavior and source links](protocol-reference.md#current-app-limits)
+
+The safeguards reduce avoidable load and unintended operations. They do not replace the board's electrical protections. We have no measured electrical or thermal limit. Source inspection establishes the limits we send, and tests with mock sensors exercise the software. Physical logs record MCU responses such as `HSM`, `HCS` and `ALC`. Direct observations confirm particular lights in particular tests, including earlier Daylight contrast. Full optical and recovery checks are still listed in the [release record](../docs/RELEASE.md).
+
+## Hand the board back to the original app
+
+Use one board app at a time. Two clients can act on the same lamps and share responses that carry no client or transaction ID. A launcher prompt to stop a competing app is not a hardware lock.
+
+Save the match, go to Home, press Back and choose **Exit**. The app cancels queued writes, requests matrix clear, turns off the side indicator if needed, unregisters its own listener and unbinds. It avoids the shared service's close call, which can stop the UART for the next app. If communication fails, guidance and move acceptance wait for fresh data. A lost session or missed clear can leave stale lights. The app can attempt a clear when it gets a fresh session after an uncertain disconnect, but a crash or power loss cannot guarantee cleanup. If lights stay on or cleanup is unconfirmed, stop the handoff and check the board connection first. Once released, open the stock Go app and confirm it detects placement and removal.
+
+[Developer and simulator setup](../smart-go/README.md) · [Hardware research notes](../docs/HISTORY.md#hardware-research)
