@@ -24,7 +24,13 @@ adb devices -l
 
 电脑端安装完毕后，在 `smart-go/desktop/` 用虚拟环境的 Python 安装 pytest 并运行 `python -m pytest -q tests`。Linux 下可用 `xvfb-run -a .venv/bin/python -u tests/service_virtual_proof.py` 验证配对 TLS 和真实 KataGo。Windows 工作流验证路径、ACL、装卸、登录注册及本地引擎。提交报告包含型号、软件版本、命令、实际结果，以及两种主题的截图。
 
+## RC2 安装和配对
+
+本版保留旧证书和凭据。发现消息仅提供候选地址、名称和公钥证书指纹。配对时，棋盘先提交绑定证书和随机数的哈希，收到电脑端的随机挑战后再公开本次随机数。双方各自算出八位数字。电脑端确认后才通过加密连接返回凭据，棋盘端核对确认后才用 Android Keystore 保存。拒绝、超时或数字不符时不要继续。详见[测试范围](../RELEASE.md)。本版尚未复测 M339 真机。
+
 ## 引导安装测试
+
+以下为 RC1 历史记录，菜单编号以新版安装指南为准。
 
 在仓库根目录运行 `python3 smart-go/package_installer.py`。脚本核对 `smart-go/artifacts/v<版本号>/` 下同版签名 APK，在其 `review/` 子目录生成完整 Setup 包、单独的电脑端 ZIP、APK 和校验文件。只收录指定程序、说明与许可，不打包运行目录、配对资料、开发环境或模型。
 

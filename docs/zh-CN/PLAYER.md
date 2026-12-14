@@ -68,4 +68,4 @@ KataGo 的 **Standard** 用正常搜索，**Reduced search** 限制预算。在�
 
 ## 配置在线引擎
 
-进入 **Connections → Configure connections**。Read19 填账户分析密钥或 KaTrain WebSocket 地址，仅填 URL 时不显示用量检查。Kifubara 填个人 WebSocket 地址。先用 **Test connection**，再开局。**After each move** 与较高 **Analysis depth** 可能更快消耗在线额度。连通后仍可能因账号额度或局面限制而无法分析。 [连接与手机配置](INSTALL.md#连不上时)
+在 **Connections** 选 **Find my computer** 连接电脑。使用在线 AI 时，点 **Connect to Read19** 或 **Connect to Kifubara**，按[浏览器设置说明](INSTALL.md)操作。开局前选 **Manage connection → Test connection**。**After each move** 与较高 **Analysis depth** 可能更快消耗在线额度。连通后仍可能因账号额度或局面限制而无法分析。 [连接与手机配置](INSTALL.md#连不上时)

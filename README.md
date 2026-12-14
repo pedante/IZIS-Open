@@ -16,7 +16,7 @@ We built this as an independent open-source project for people who enjoy Go and 
 
 The **UniWin M339** is the tested board. For local AI, use a Windows x64 or Linux x86-64 computer on the same trusted network. You can review local SGFs without the computer.
 
-1. Get the APK and companion from the **same published release**. The public 0.9.2 release candidate uses the former Smart Go name. The 1.0 candidate and its guided Setup ZIP are still under review. [Downloads](https://github.com/pedante/IZIS-Open/releases) · [Release status](docs/RELEASE.md)
+1. Download the [1.0 RC2 Setup ZIP](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.2) for Windows or Linux. This testing release includes the matching board app. [Release status](docs/RELEASE.md)
 2. [Install, pair and play your first game](smart-go/desktop/QUICKSTART.md). Start with a clear board and a 9×9 match.
 3. [Find something to try in the player guide](smart-go/MANUAL.md), or [see how a session feels](docs/presentation/SHOWCASE.md).
 

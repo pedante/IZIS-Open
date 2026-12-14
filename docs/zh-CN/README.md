@@ -23,7 +23,7 @@
 | 评估应用界面中文化 | [简体中文本地化评估](LOCALIZATION.md) |
 | 了解实测范围、找演示素材 | [研究与验收](#研究与验收) · [演示分镜及拍摄要求](../presentation/MEDIA.zh-CN.md) |
 
-请从同一次发布下载棋盘 APK 和电脑端 ZIP。已公开的 0.9.2 候选版仍使用旧名 Smart Go。1.0 候选版和带引导安装的 Setup 包尚未发布。 [公开下载](https://github.com/pedante/IZIS-Open/releases) · [English](../../README.md)
+请下载 [1.0 RC2 完整测试包](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.2)，内含 Windows 和 Linux 安装程序及配套棋盘应用。 [公开下载](https://github.com/pedante/IZIS-Open/releases) · [English](../../README.md)
 
 ## 研究与验收
 

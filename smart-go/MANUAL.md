@@ -80,4 +80,4 @@ The same colors have different meanings in Match, Review and Josekipedia. Read t
 
 ## Connect an online provider
 
-In **Connections → Configure connections**, select **Read19** for an analysis key or the service's KaTrain WebSocket URL. The URL-only setup has no usage check. Choose **Kifubara** for its personal WebSocket URL. Use **Test connection** before starting a game. **After each move** and higher **Analysis depth** can spend cloud credits faster. A provider can be reachable while a particular analysis is unavailable or out of quota. [Connection troubleshooting and privacy](desktop/QUICKSTART.md#troubleshooting)
+In **Connections**, choose **Find my computer** for local play. For online AI, select **Connect to Read19** or **Connect to Kifubara** and follow the [browser setup instructions](desktop/QUICKSTART.md#online-ai-is-optional). Use **Manage connection → Test connection** before starting. **After each move** and higher **Analysis depth** can spend cloud credits faster. A provider can be reachable while a particular analysis is unavailable or out of quota. [Connection troubleshooting and privacy](desktop/QUICKSTART.md#troubleshooting)

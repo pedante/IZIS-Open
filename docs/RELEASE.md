@@ -1,12 +1,33 @@
 # IZIS Open 1.0 release acceptance
 
-**1.0 is still a local release candidate.** The public downloads are the 0.9.2 release candidates that used the Smart Go name. For installation, use the APK and companion from the same public release. The board remains the supported target, and the ordinary Android assessment is archived. [Public downloads](https://github.com/pedante/IZIS-Open/releases) · [Install and pair](../smart-go/desktop/QUICKSTART.md)
+## 1.0.0-rc.2 testing prerelease
 
-The candidate has passed a clean emulator install, a signed upgrade on the M339, and the desktop setup runs below. Physical light visibility and stock-app sensing after handoff still need acceptance. This page records what was tested and what remains.
+[Setup and screenshots](../smart-go/desktop/QUICKSTART.md) · [Candidate files](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.2)
+
+The upgrade-compatible debug signer and package are unchanged. Version code is 19. No LED, sensor, serial or physical synchronization changes. Physical M339 and Windows-to-board acceptance remain open. The records below for RC1 are historical.
+
+### RC2 checks
+
+- **Linux x86-64** — Fresh Setup extraction, KataGo test move, existing-install check, repair in Chinese, startup registration and removal in disposable XDG configuration, uninstall and reinstall. SHA-256 matched for the certificate, private key, pairing JSON and engine configuration before and after the lifecycle. Google Platform Tools 37.0.3 downloaded and ran from the private directory. Both OS archives matched Google's stable repository metadata before SHA-256 pinning. Interrupted download, board address change, multiple targets, refusal and signature failures used test doubles.
+- **[Hosted Windows x64](https://github.com/pedante/IZIS-Open/actions/runs/49184523042)** — Source checkout, install and update in a fresh Unicode path, ACL check, startup entry, removal and reinstall, authenticated KataGo startup. No physical IZIS, interactive desktop approval, actual sign-in, missing Python or Git bootstrap, or complete ZIP run on Windows.
+- **Automated** — 129 desktop tests passed, one live probe skipped in the local suite. JVM 62 passed, three skipped. Android lint reported zero errors and 78 warnings. Both ZIPs passed integrity, internal guide links and payload checks. APK manifest, signer and SHA-256 verified.
+- **API 25 emulator** — Installed RC1 then updated in place to the signed RC2. Real desktop approval, matching codes, Android confirmation, on-demand startup and saved pairing after app restart. Used the private address fallback across the emulator network. Loopback tests covered old and new discovery replies, two computers and the browser setup certificate. The initial single-packet discovery fixture missed the legacy response. It passed after processing both probes. One standalone sensor simulation timed out in the full run and passed in isolation.
+- **Simulated board** — Real KataGo analysis, reply placement, captures, correction, stale and duplicate handling, reconnect and history retention passed. The two paired service scenarios passed. The standalone Android TLS test initially stopped refreshing observations while waiting for the opponent. Its simulated position expired after 30 seconds. The retry fixture reports the unchanged grid while waiting, as the real service does. The isolated rerun passed, including bad pin and token rejection, a real opponent move, analysis and saving. The production expiry limit is unchanged.
+- **Still needed** — Physical M339 gameplay and hardware recovery, Windows-to-M339 install and pairing, reboot with actual sign-in, live provider accounts, and real Wi-Fi address changes. No USB installation claim. Do not treat the RC1 physical test records below as RC2 results.
+
+### Pairing review
+
+The existing TLS listener answers version 1 discovery for existing boards and version 2 with a host label and public certificate digest. Discovery is untrusted. The client can contact only the pairing endpoint using this provisional pin, with no saved bearer credential. A saved profile always uses its stored pin for control, including at a newly discovered address.
+
+For a fresh request the client commits SHA-256 of the UTF-8 string `IZIS2:<certificate SHA-256>:<client nonce>` before receiving a random server challenge. All three values are 32 bytes encoded as lowercase hex. The client reveals its nonce within ten seconds. The server verifies the commitment once and both compute SHA-256 of the same string with `:<challenge>` appended. Both display the first 48 bits modulo 100,000,000 padded to eight digits. The random client nonce represents this requesting session. There is no permanent client certificate. One request at a time, at most one start per ten seconds. A new request cannot reuse a challenge. The desktop has 60 seconds to approve and returns the existing bearer only over the pinned TLS response. Android requires explicit comparison before saving using the existing Keystore-backed store. Forgetting deletes that board’s local entry. It does not revoke copies of the shared profile token. Keep profile backups private.
+
+This is a new application protocol and has not had an independent cryptographic review. Compare both displays on first use and after any intentional identity change. Do not approve unsolicited requests.
+
+## RC1 historical acceptance
 
 ## Guided installer review
 
-The Setup ZIP is a local review build. [Player instructions](../smart-go/desktop/QUICKSTART.md) · [中文测试记录](zh-CN/DEVELOP.md#引导安装测试)
+The RC1 Setup ZIP was tested as a local review build. [Player instructions](../smart-go/desktop/QUICKSTART.md) · [中文测试记录](zh-CN/DEVELOP.md#引导安装测试)
 
 | Check | What happened |
 | --- | --- |
