@@ -1,6 +1,7 @@
 package cn.izis.izisbridge
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -72,7 +73,15 @@ class PhoneSetupDeviceTest {
         val loopback = InetAddress.getByName("127.0.0.1") as Inet4Address
         val (serverTls, fingerprint, cleanup) = phoneSetupTls("127.0.0.1")
         try {
-            PhoneSetupServer(serverTls, loopback, 8, emptyMap(), { _, _ -> false }).use { server ->
+            val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            val chinese = context.createConfigurationContext(android.content.res.Configuration(context.resources.configuration).apply {
+                setLocale(java.util.Locale.forLanguageTag("zh-Hans"))
+            })
+            val computer = "ab".repeat(32)
+            val synthetic = "kg_live_" + java.util.UUID.randomUUID()
+            PhoneSetupServer(chinese::getString, serverTls, loopback, 8, mapOf("fingerprint" to computer),
+                { provider, fields -> provider == "cloud" && fields["computer"] == computer &&
+                    fields["replace"] == "yes" && fields["credential"] == synthetic }, "zh-Hans").use { server ->
                 val worker = thread(isDaemon = true) { server.serve() }
                 try {
                     val trust = object : X509TrustManager {
@@ -87,13 +96,23 @@ class PhoneSetupDeviceTest {
                     }
                     val tls = SSLContext.getInstance("TLSv1.2").apply { init(null, arrayOf(trust), null) }
                     val url = URI(server.url)
-                    (tls.socketFactory.createSocket(loopback, server.port) as SSLSocket).use { client ->
-                        client.soTimeout = 4000
-                        client.enabledCipherSuites = arrayOf("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256")
-                        client.startHandshake()
-                        client.outputStream.write("GET ${url.rawPath} HTTP/1.1\r\nHost: ${url.rawAuthority}\r\n\r\n".toByteArray())
-                        assertEquals("HTTP/1.1 200 OK", client.inputStream.bufferedReader().readLine())
-                    }
+                    fun exchange(method: String, data: String = ""): String =
+                        (tls.socketFactory.createSocket(loopback, server.port) as SSLSocket).use { client ->
+                            client.soTimeout = 4000
+                            client.enabledCipherSuites = arrayOf("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256")
+                            client.startHandshake()
+                            val request = "$method ${url.rawPath} HTTP/1.1\r\nHost: ${url.rawAuthority}\r\n" +
+                                "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: ${data.length}\r\n\r\n$data"
+                            client.outputStream.write(request.toByteArray())
+                            client.inputStream.bufferedReader().readText()
+                        }
+                    val form = exchange("GET")
+                    assertTrue(form.startsWith("HTTP/1.1 200 OK"))
+                    assertTrue(form.contains("IZIS-Computer: $computer"))
+                    assertTrue(form.contains("设置 IZIS Open Go"))
+                    val response = exchange("POST", "provider=cloud&computer=$computer&replace=yes&credential=$synthetic")
+                    assertTrue(response.startsWith("HTTP/1.1 200 OK"))
+                    assertTrue(response.contains("已保存设置") && !response.contains(synthetic))
                 } finally {
                     server.close()
                     worker.join(2000)

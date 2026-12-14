@@ -5,7 +5,8 @@ import org.json.JSONObject
 import kotlin.math.abs
 
 internal enum class StudyEngine(val label: String, val credential: String) {
-    LOCAL("Local KataGo", "desktop"), READ19("Read19", "cloud"), KIFUBARA("Kifubara", "kifubara")
+    LOCAL("Local KataGo", "desktop"), READ19("Read19", "cloud"), KIFUBARA("Kifubara", "kifubara");
+    fun title(context: android.content.Context) = if (this == LOCAL) context.getString(R.string.local_katago) else label
 }
 
 internal fun analysisSettings(query: JSONObject) = JSONObject().apply {
@@ -15,16 +16,16 @@ internal fun analysisSettings(query: JSONObject) = JSONObject().apply {
 }
 
 internal data class StudyEvaluation(val engine: String, val result: JSONObject) {
-    fun text(): String = buildList {
-        add(engine)
-        if (engine == "ELF OpenGo") add("Analysis komi · 7.5")
-        result.optString("model").takeIf { it.isNotBlank() }?.let { add("Model · $it") }
+    fun text(context: android.content.Context): String = buildList {
+        add(if (engine == StudyEngine.LOCAL.label) context.getString(R.string.local_katago) else engine)
+        if (engine == "ELF OpenGo") add(context.getString(R.string.study_komi))
+        result.optString("model").takeIf { it.isNotBlank() }?.let { add(context.getString(R.string.model_label, it)) }
         val root = result.optJSONObject("rootInfo")
-        root?.optDouble("winrate")?.takeIf { it in 0.0..1.0 }?.let { add("Black %.1f%% · White %.1f%%".format(it * 100, (1 - it) * 100)) }
+        root?.optDouble("winrate")?.takeIf { it in 0.0..1.0 }?.let { add(context.getString(R.string.study_probability, it * 100, (1 - it) * 100)) }
         root?.optDouble("scoreLead")?.takeIf { it.isFinite() }?.let {
-            add("Estimated lead · " + if (it == 0.0) "Even" else "%s +%.1f".format(if (it > 0) "Black" else "White", abs(it)))
+            add(context.getString(R.string.estimated_lead, context.scoreLeadText(it)))
         }
-        root?.optInt("visits")?.takeIf { it > 0 }?.let { add("$it visits") }
+        root?.optInt("visits")?.takeIf { it > 0 }?.let { add(context.getString(R.string.visits, it)) }
     }.joinToString("\n")
 }
 
@@ -167,7 +168,7 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
     }
 
     fun analyze(engine: StudyEngine, request: JSONObject, completed: (Result<StudyEvaluation>) -> Unit) {
-        check(!busy) { "Wait for the current analysis or cancel it" }
+        check(!busy) { activity.getString(R.string.analysis_busy) }
         val version = ++generation
         busy = true
         fun finish(result: Result<JSONObject>) {
@@ -200,7 +201,7 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
         }
         val credential = runCatching { service.credentials.get(engine.credential) }.getOrNull()
         if (credential.isNullOrBlank()) {
-            finish(Result.failure(IllegalStateException("Configure ${engine.label} in Connections first")))
+            finish(Result.failure(IllegalStateException(activity.getString(R.string.configure_engine, engine.title(activity)))))
             return
         }
         if (provider != engine) {
@@ -209,7 +210,7 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
             provider = engine
         }
         val existing = remote
-        val client = existing ?: Read19Connection({}, { id, result ->
+        val client = existing ?: Read19Connection(activity::getString, {}, { id, result ->
             handler.post {
                 if (id != cloudQuery) return@post
                 pendingCloud?.also { pendingCloud = null }?.invoke(result)
@@ -225,7 +226,7 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
         }
         pendingCloud = { result ->
             cloudQuery = null
-            if (result == null) fail(client.status.message.ifBlank { "${engine.label} rejected analysis" })
+            if (result == null) fail(client.status.message.ifBlank { activity.getString(R.string.analysis_rejected, engine.title(activity)) })
             else finish(Result.success(result))
         }
         val timeout = android.os.SystemClock.elapsedRealtime() + 95_000
@@ -234,10 +235,10 @@ internal class StudyAnalysis(private val handler: Handler, private val service: 
             override fun run() {
                 if (version != generation || !busy || pendingCloud == null) return
                 if (!sent && client.connected) {
-                    runCatching { client.analyze(request) }.onSuccess { cloudQuery = it; sent = true }.onFailure { fail(it.message ?: "Could not send analysis") }
+                    runCatching { client.analyze(request) }.onSuccess { cloudQuery = it; sent = true }.onFailure { fail(it.message ?: activity.getString(R.string.analysis_send)) }
                 } else if (android.os.SystemClock.elapsedRealtime() >= timeout ||
                     !client.connected && client.status.state != ConnectionState.CONNECTING) {
-                    fail(client.status.message.ifBlank { "${engine.label} timed out" })
+                    fail(client.status.message.ifBlank { activity.getString(R.string.engine_timeout, engine.title(activity)) })
                 }
                 if (timer === this && pendingCloud != null) handler.postDelayed(this, 200)
             }

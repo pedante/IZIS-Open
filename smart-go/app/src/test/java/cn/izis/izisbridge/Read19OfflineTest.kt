@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 class Read19OfflineTest {
     @Test fun existingRequestPathAndTimeoutPreserveGame() {
         val completed = mutableListOf<String>()
-        val connection = Read19Connection({}, { id, _ -> completed.add(id) })
+        val connection = Read19Connection(::english, {}, { id, _ -> completed.add(id) })
         var sent = ""
         val socket = object : WebSocket {
             override fun request() = Request.Builder().url("https://read19.com/v1/katago").build()

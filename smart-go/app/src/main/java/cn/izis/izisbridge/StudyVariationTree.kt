@@ -118,9 +118,9 @@ internal class StudyVariationTree(activity: MainActivity, review: StudyReview, l
                 val cell = layout.cells[id]
                 val move = if (cell.color == 0) null else runCatching { review.game.move(cell.node) }.getOrNull()
                 info.contentDescription = when {
-                    cell.parent == null && move == null -> "Starting position"
-                    move == null -> "Setup or annotation at move ${cell.move}"
-                    else -> "Move ${cell.move}, ${if (move.color == 1) "Black" else "White"}, ${review.game.coordinate(move.point)}"
+                    cell.parent == null && move == null -> context.getString(R.string.start_position)
+                    move == null -> context.getString(R.string.setup_move, cell.move)
+                    else -> context.getString(R.string.variation_move, cell.move, context.getString(if (move.color == 1) R.string.black_detail else R.string.white_detail), review.game.coordinate(move.point))
                 }
                 val left = cell.column * cellSize
                 val top = cell.row * cellSize

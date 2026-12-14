@@ -81,11 +81,11 @@ class TrainingTest {
     }
     @Test fun usageUsesOnlyContractFieldsAndRejectsInvalidCounters() {
         val value = JSONObject("""{"plan":{"allowance":123,"resetAt":"provider-date"},"used":23,"remaining":100,"credits":{"balance":7}}""")
-        val text = usageText(value)
+        val text = usageText(::english, value)
         assertTrue(text.contains("Consumed: 23")); assertTrue(text.contains("Remaining: 100"))
         assertTrue(text.contains("provider-date")); assertTrue(text.contains("123"))
-        try { usageText(JSONObject("""{"plan":{},"used":"23","remaining":100}""")); fail("wrong type") } catch (_: IllegalArgumentException) {}
-        try { usageText(JSONObject("""{"plan":{},"used":-1,"remaining":100}""")); fail("negative") } catch (_: IllegalArgumentException) {}
+        try { usageText(::english, JSONObject("""{"plan":{},"used":"23","remaining":100}""")); fail("wrong type") } catch (_: IllegalArgumentException) {}
+        try { usageText(::english, JSONObject("""{"plan":{},"used":-1,"remaining":100}""")); fail("negative") } catch (_: IllegalArgumentException) {}
         assertEquals(ConnectionState.AUTH_ERROR, providerState(401))
         assertEquals(ConnectionState.EXHAUSTED, providerState(402))
         assertEquals(ConnectionState.BUSY, providerState(400, "CONCURRENCY_LIMIT_EXCEEDED"))

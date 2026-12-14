@@ -25,7 +25,7 @@ class PhoneSetupTest {
     @Test fun servesPrivateFormOverTlsAndClosesAfterValidatedSave() {
         val (serverTls, clientTls) = tls()
         val submitted = mutableMapOf<String, String>()
-        val server = PhoneSetupServer(serverTls, loopback, 8, mapOf("host" to "computer<test>"), { provider, fields ->
+        val server = PhoneSetupServer(::english, serverTls, loopback, 8, mapOf("host" to "computer<test>"), { provider, fields ->
             try {
                 submitted[provider] = validateCloudCredential(fields.getValue("credential"))
                 true
@@ -56,13 +56,13 @@ class PhoneSetupTest {
 
     @Test fun cancellationExpiryAndExistingPairing() {
         val tls = SSLContext.getDefault()
-        val cancelled = PhoneSetupServer(tls, loopback, 8, emptyMap(), { _, _ -> false })
+        val cancelled = PhoneSetupServer(::english, tls, loopback, 8, emptyMap(), { _, _ -> false })
         val thread = thread(isDaemon = true) { cancelled.serve() }
         cancelled.close()
         thread.join(1500)
         assertFalse(thread.isAlive)
         assertThrows(ConnectException::class.java) { Socket(loopback, cancelled.port).close() }
-        PhoneSetupServer(tls, loopback, 8, emptyMap(), { _, _ -> false }, lifetimeMs = 20).use { expiring ->
+        PhoneSetupServer(::english, tls, loopback, 8, emptyMap(), { _, _ -> false }, lifetimeMs = 20).use { expiring ->
             assertFalse(expiring.serve())
             assertThrows(ConnectException::class.java) { Socket(loopback, expiring.port).close() }
         }
@@ -78,7 +78,7 @@ class PhoneSetupTest {
         val (serverTls, clientTls) = tls()
         var hosts = emptyList<String>()
         var saves = 0
-        PhoneSetupServer(serverTls, loopback, 8, mapOf("host" to "saved.local", "port" to "9000"),
+        PhoneSetupServer(::english, serverTls, loopback, 8, mapOf("host" to "saved.local", "port" to "9000"),
             { _, _ -> saves++; true }, discover = { hosts }).use { server ->
             val worker = thread(isDaemon = true) { server.serve() }
             try {

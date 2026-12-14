@@ -1,6 +1,8 @@
 package cn.izis.izisbridge
 
 import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import android.content.Intent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,42 +21,56 @@ import org.hamcrest.Matchers.containsString
 
 @RunWith(AndroidJUnit4::class)
 class TrainingDeviceTest {
+    private fun label(id: Int) = androidx.core.content.ContextCompat.getContextForLanguage(
+        InstrumentationRegistry.getInstrumentation().targetContext
+    ).getString(id).substringBefore("%").trim()
+
     @Test fun smallScreenSetup() {
         org.junit.Assume.assumeTrue(android.os.Build.HARDWARE in listOf("ranchu", "goldfish") &&
             InstrumentationRegistry.getArguments().getString("screens") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
         val old = prefs.getBoolean("lightMode", false)
+        val previous = AppCompatDelegate.getApplicationLocales()
         try {
-            for (theme in listOf("dark", "light")) {
+            for (language in listOf("en", "zh-Hans")) for (theme in listOf("dark", "light")) {
                 prefs.edit().putBoolean("lightMode", theme == "light").commit()
                 fun capture(name: String) {
                     onView(isRoot()).check { view, error ->
                         if (error != null) throw error
                         val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
                         view.draw(android.graphics.Canvas(bitmap))
-                        context.openFileOutput("$theme-$name.png", 0).use {
+                        context.openFileOutput("$language-$theme-$name.png", 0).use {
                             check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
                         }
                         bitmap.recycle()
                     }
                 }
-                ActivityScenario.launch(MainActivity::class.java).use {
-                    onView(withText("New Game")).check(matches(isDisplayed()))
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    scenario.onActivity { AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(language)) }
+                    scenario.onActivity { assertEquals(if (language == "en") "New Game" else "开始对弈", it.getString(R.string.new_game)) }
+                    onView(withText(R.string.new_game)).check(matches(isDisplayed()))
                     capture("home")
-                    onView(withText("New Game")).perform(click())
-                    onView(withText("Local Computer")).perform(scrollTo(), click())
+                    onView(withText(R.string.new_game)).perform(click())
+                    onView(withText(R.string.local_computer)).perform(scrollTo(), click())
                     onView(withText("KaTrain")).perform(scrollTo(), click())
                     capture("setup")
-                    onView(withText(containsString("Playing style"))).perform(scrollTo(), click())
+                    onView(withText(containsString(label(R.string.playing_style)))).perform(scrollTo(), click())
                     capture("styles")
                     pressBack()
-                    onView(withText(containsString("Game options"))).perform(scrollTo(), click())
-                    onView(withText(containsString("Analysis depth"))).perform(scrollTo())
+                    onView(withText(containsString(label(R.string.game_options)))).perform(scrollTo(), click())
+                    onView(withText(containsString(label(R.string.analysis_depth)))).perform(scrollTo())
                     capture("options")
                     pressBack()
-                    onView(withText("Settings")).perform(scrollTo(), click())
+                    onView(withText(R.string.settings)).perform(scrollTo(), click())
                     capture("settings")
+                    onView(withText(R.string.connections)).perform(scrollTo(), click())
+                    capture("connections")
+                    scenario.onActivity { it.go("Library") }
+                    capture("library")
+                    scenario.onActivity { it.go("Study") }
+                    capture("study")
+                    scenario.onActivity { AppCompatDelegate.setApplicationLocales(previous) }
                 }
             }
         } finally {
@@ -87,8 +103,15 @@ class TrainingDeviceTest {
                 while (service == null && android.os.SystemClock.elapsedRealtime() < end) Thread.sleep(50)
                 assertNotNull(service)
                 assertEquals("cloud", service!!.profile)
-                assertEquals("Configured", service!!.cloud.status.configuration)
+                assertTrue(service!!.cloud.status.configured)
                 assertFalse(service!!.cloud.connected); assertFalse(service!!.hardware.active); assertNull(service!!.game)
+                val replacement = mapOf("credential" to "kg_live_" + java.util.UUID.randomUUID())
+                assertThrows(IllegalArgumentException::class.java) {
+                    service!!.configureFromPhone("cloud", replacement)
+                }
+                assertThrows(IllegalArgumentException::class.java) {
+                    service!!.configureFromPhone("cloud", replacement + mapOf("computer" to "0".repeat(64), "replace" to "yes"))
+                }
                 assertEquals(synthetic, Credentials(context).get("cloud"))
                 assertFalse(credentials.getString("cloud", "")!!.contains(synthetic))
                 context.unbindService(connection)
@@ -102,23 +125,23 @@ class TrainingDeviceTest {
     }
     @Test fun homeAndProviderDependentSetup() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            onView(withText("New Game")).perform(scrollTo(), click())
-            onView(withText("Local Computer")).perform(scrollTo(), click())
+            onView(withText(R.string.new_game)).perform(scrollTo(), click())
+            onView(withText(R.string.local_computer)).perform(scrollTo(), click())
             onView(withText("KaTrain")).perform(scrollTo(), click())
-            onView(withText("Approximate rank")).perform(scrollTo()).check(matches(isDisplayed()))
-            onView(withText(containsString("Playing style"))).perform(scrollTo(), click())
-            onView(withText(containsString("Historical Pro"))).perform(click())
-            onView(withText(containsString("Professional games"))).perform(scrollTo()).check(matches(isDisplayed()))
-            onView(withText("Approximate rank")).check(doesNotExist())
-            onView(withText("Teaching")).perform(scrollTo(), click())
-            onView(withText(containsString("Mistake threshold"))).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText(R.string.approximate_rank)).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText(containsString(label(R.string.playing_style)))).perform(scrollTo(), click())
+            onView(withText(containsString(label(R.string.historical_pro)))).perform(click())
+            onView(withText(containsString(label(R.string.professional_games)))).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText(R.string.approximate_rank)).check(doesNotExist())
+            onView(withText(R.string.teaching)).perform(scrollTo(), click())
+            onView(withText(containsString(label(R.string.mistake_threshold_points)))).perform(scrollTo()).check(matches(isDisplayed()))
             onView(withText("Read19")).perform(scrollTo(), click())
-            onView(withText(containsString("Playing style"))).check(doesNotExist())
-            onView(withText("Teaching")).check(doesNotExist())
-            onView(withText("Reduced search")).check(matches(isDisplayed()))
+            onView(withText(containsString(label(R.string.playing_style)))).check(doesNotExist())
+            onView(withText(R.string.teaching)).check(doesNotExist())
+            onView(withText(R.string.reduced_search)).check(matches(isDisplayed()))
             pressBack()
-            onView(withText(containsString("Settings"))).perform(scrollTo(), click())
-            onView(withText("Submit stable human moves automatically")).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText(R.string.settings)).perform(scrollTo(), click())
+            onView(withText(R.string.submit_stable_human_moves_automatically)).perform(scrollTo()).check(matches(isDisplayed()))
         }
     }
     @Test fun keystoreRoundtripReplacementAndAutosaveRecovery() {
@@ -150,17 +173,17 @@ class TrainingDeviceTest {
         val old = prefs.getBoolean("lightMode", false)
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
-                onView(withText(containsString("Settings"))).perform(scrollTo(), click())
-                onView(withText("Light")).perform(scrollTo(), click())
+                onView(withText(R.string.settings)).perform(scrollTo(), click())
+                onView(withText(R.string.light)).perform(scrollTo(), click())
                 assertTrue(prefs.getBoolean("lightMode", false))
-                onView(withText("Connections")).perform(scrollTo(), click())
-                onView(withText("Connect to Read19")).perform(scrollTo()).check(matches(isDisplayed()))
-                onView(withText("Advanced setup")).perform(scrollTo(), click())
-                onView(withText("Configure via phone")).check(matches(isDisplayed()))
+                onView(withText(R.string.connections)).perform(scrollTo(), click())
+                onView(withText(androidx.core.content.ContextCompat.getContextForLanguage(context).getString(R.string.connect_to, "Read19"))).perform(scrollTo()).check(matches(isDisplayed()))
+                onView(withText(R.string.advanced_setup)).perform(scrollTo(), click())
+                onView(withText(R.string.configure_via_phone)).check(matches(isDisplayed()))
                 onView(withText("Read19")).perform(scrollTo()).check(matches(isDisplayed()))
-                onView(withText("Kifubara · Experimental")).perform(scrollTo()).check(matches(isDisplayed()))
-                onView(withText("Local Computer")).perform(scrollTo(), click())
-                onView(withText("Find local computer")).perform(scrollTo()).check(matches(isDisplayed()))
+                onView(withText(R.string.kifubara_experimental)).perform(scrollTo()).check(matches(isDisplayed()))
+                onView(withText(R.string.local_computer)).perform(scrollTo(), click())
+                onView(withText(R.string.find_local_computer)).perform(scrollTo()).check(matches(isDisplayed()))
             }
         } finally {
             prefs.edit().putBoolean("lightMode", old).commit()

@@ -22,7 +22,7 @@ class LiveRead19Test {
         val usage = CountDownLatch(1)
         var result: JSONObject? = null
         lateinit var connection: Read19Connection
-        connection = Read19Connection({
+        connection = Read19Connection(::english, {
             if (connection.connected) connected.countDown()
             if (connection.lastUsage != null) usage.countDown()
         }, { _, response -> result = response; completed.countDown() })
@@ -38,7 +38,7 @@ class LiveRead19Test {
             if (credential.startsWith("kg_live_")) {
                 connection.refreshUsage(true)
                 assertTrue("Authenticated usage matches the published contract", usage.await(30, TimeUnit.SECONDS))
-                assertTrue(usageText(connection.lastUsage!!).contains("Consumed:"))
+                assertTrue(usageText(::english, connection.lastUsage!!).contains("Consumed:"))
             }
         } finally { connection.disconnect() }
     }

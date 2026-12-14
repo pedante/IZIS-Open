@@ -21,18 +21,18 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
-enum class ConnectionState(val label: String) {
-    NOT_CONFIGURED("Not configured"), UNTESTED("Configured but not tested"), CONNECTING("Connecting"),
-    CONNECTED("Connected, analysis not yet verified"), READY("Ready — analysis verified"), BUSY("Busy / rate-limited"),
-    DISCONNECTED("Disconnected / network unavailable"), AUTH_ERROR("Authentication error"),
-    EXHAUSTED("Allowance exhausted"), UNSUPPORTED("Incompatible or unsupported backend")
+enum class ConnectionState(val label: Int) {
+    NOT_CONFIGURED(R.string.not_configured), UNTESTED(R.string.status_untested), CONNECTING(R.string.connecting),
+    CONNECTED(R.string.status_connected), READY(R.string.status_ready), BUSY(R.string.status_busy),
+    DISCONNECTED(R.string.status_offline), AUTH_ERROR(R.string.status_auth),
+    EXHAUSTED(R.string.status_limit), UNSUPPORTED(R.string.status_unsupported)
 }
 
 data class ProfileStatus(
     var state: ConnectionState = ConnectionState.NOT_CONFIGURED,
-    var configuration: String = "Not configured", var network: String = "Not checked",
+    var configured: Boolean = false, var network: Int = R.string.status_unchecked,
     var authentication: String = "Not checked", var analysis: String = "Not verified",
-    var quota: String = "Usage unavailable", var message: String = "", var lastCheck: Long = 0
+    var quota: String = "", var message: String = "", var lastCheck: Long = 0
 )
 
 internal fun providerState(code: Int, errorCode: String = ""): ConnectionState = when {
@@ -52,16 +52,16 @@ internal fun validateCloudCredential(value: String): String {
     return credential
 }
 
-internal fun usageText(value: JSONObject): String {
+internal fun usageText(text: (Int) -> String, value: JSONObject): String {
     require(value.opt("plan") is JSONObject && value.opt("used") is Number && value.opt("remaining") is Number)
     val used = (value.get("used") as Number).toDouble()
     val remaining = (value.get("remaining") as Number).toDouble()
     require(used.isFinite() && remaining.isFinite() && used >= 0 && remaining >= 0 && used % 1 == 0.0 && remaining % 1 == 0.0)
     if (value.has("credits")) require(value.opt("credits") is JSONObject)
     // The OpenAPI leaves plan/credits open-ended and defines no reset field. Preserve provider labels.
-    return "Consumed: ${value.get("used")}\nRemaining: ${value.get("remaining")}\nProvider plan / allowance:\n${value.getJSONObject("plan").toString(2)}" +
-        (value.optJSONObject("credits")?.let { "\nProvider permanent credits:\n${it.toString(2)}" } ?: "") +
-        "\nOther provider fields:\n" + JSONObject(value.toString()).apply { remove("plan"); remove("used"); remove("remaining"); remove("credits") }.toString(2)
+    return text(R.string.usage_counts).format(value.get("used"), value.get("remaining"), value.getJSONObject("plan").toString(2)) +
+        (value.optJSONObject("credits")?.let { text(R.string.usage_credits) + it.toString(2) } ?: "") +
+        text(R.string.usage_more) + JSONObject(value.toString()).apply { remove("plan"); remove("used"); remove("remaining"); remove("credits") }.toString(2)
 }
 
 internal fun rankedMoves(moves: JSONArray): JSONArray = JSONArray(
@@ -76,9 +76,8 @@ internal fun validateKifubaraUrl(value: String): String {
     return url
 }
 
-class Read19Connection(private val changed: () -> Unit, private val completed: (String, JSONObject?) -> Unit,
-                       private val kifubara: Boolean) {
-    constructor(changed: () -> Unit, completed: (String, JSONObject?) -> Unit) : this(changed, completed, false)
+class Read19Connection(private val text: (Int) -> String, private val changed: () -> Unit, private val completed: (String, JSONObject?) -> Unit,
+                       private val kifubara: Boolean = false) {
     val status = ProfileStatus()
     private val client = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS)
@@ -99,13 +98,13 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
         disconnect()
         credential = if (kifubara) validateKifubaraUrl(value) else validateCloudCredential(value)
         lastUsage = null; usageTime = 0; lastUsageAttempt = 0
-        status.apply { state = ConnectionState.UNTESTED; configuration = "Configured"; authentication = "Not checked"; analysis = "Not verified"; quota = "Usage unavailable"; lastCheck = 0; message = "" }
+        status.apply { state = ConnectionState.UNTESTED; configured = true; authentication = "Not checked"; analysis = "Not verified"; quota = text(R.string.usage_unknown); lastCheck = 0; message = "" }
         changed()
     }
     @Synchronized fun connect() {
         if (credential.isEmpty() || socket != null) return
         val version = ++generation
-        status.apply { state = ConnectionState.CONNECTING; message = ""; network = "Connecting"; analysis = "Not verified" }
+        status.apply { state = ConnectionState.CONNECTING; message = ""; network = R.string.connecting; analysis = "Not verified" }
         changed()
         val request = Request.Builder().url(if (credential.startsWith("wss://")) credential else "wss://read19.com/v1/katago")
         if (!credential.startsWith("wss://")) request.header("Authorization", "Bearer $credential")
@@ -114,7 +113,7 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
                 synchronized(this@Read19Connection) {
                     if (version != generation) { webSocket.cancel(); return }
                     connected = true
-                    status.apply { state = ConnectionState.CONNECTED; network = "Connected"; authentication = "Accepted WebSocket handshake"; lastCheck = System.currentTimeMillis() }
+                    status.apply { state = ConnectionState.CONNECTED; network = R.string.connected; authentication = "Accepted WebSocket handshake"; lastCheck = System.currentTimeMillis() }
                     changed()
                 }
             }
@@ -142,7 +141,7 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
                         changed()
                     } catch (_: Exception) {
                         status.state = ConnectionState.UNSUPPORTED
-                        status.message = "Invalid analysis response"
+                        status.message = text(R.string.status_invalid)
                         val ids = pending.keys.toList()
                         pending.clear()
                         ids.forEach { completed(it, null) }
@@ -156,17 +155,17 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
         })
     }
     private fun safeError(state: ConnectionState) = when (state) {
-        ConnectionState.AUTH_ERROR -> "Key expired, revoked or rejected. Replace the credential."
-        ConnectionState.EXHAUSTED -> "Provider allowance exhausted. The game is saved; review account usage."
-        ConnectionState.BUSY -> "Provider concurrency or rate limit. Wait, then retry analysis."
-        ConnectionState.UNSUPPORTED -> "Provider rejected the analysis request or returned an unsupported response."
-        else -> "Network or provider unavailable. The game is saved; reconnect to continue."
+        ConnectionState.AUTH_ERROR -> text(R.string.status_credentials)
+        ConnectionState.EXHAUSTED -> text(R.string.status_exhausted)
+        ConnectionState.BUSY -> text(R.string.status_wait)
+        ConnectionState.UNSUPPORTED -> text(R.string.status_rejected)
+        else -> text(R.string.status_reconnect)
     }
     @Synchronized private fun failed(version: Int, code: Int) {
         if (version != generation) return
         socket = null; connected = false
         status.state = providerState(code)
-        status.network = "Disconnected"
+        status.network = R.string.disconnected
         if (status.state == ConnectionState.AUTH_ERROR) status.authentication = "Rejected"
         status.message = safeError(status.state)
         val ids = pending.keys.toList(); pending.clear(); ids.forEach { completed(it, null) }
@@ -185,14 +184,14 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
     @Synchronized fun checkTimeout() {
         if (pending.values.any { System.currentTimeMillis() - it > 90_000 }) {
             disconnect()
-            status.message = "Analysis timed out; reconnect and retry. The game is saved."
+            status.message = text(R.string.status_timeout)
             changed()
         }
     }
     @Synchronized fun refreshUsage(manual: Boolean = false) {
         if (kifubara || credential.isEmpty()) return
         if (credential.startsWith("wss://")) {
-            status.quota = "Usage unavailable — compatibility URL. Configure a kg_live_ key with usage:read."
+            status.quota = text(R.string.usage_compat)
             changed(); return
         }
         val now = System.currentTimeMillis()
@@ -218,7 +217,7 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
         usageCall = null
         try {
             require(value != null && code == 200)
-            status.quota = usageText(value)
+            status.quota = usageText(text, value)
             lastUsage = value; usageTime = System.currentTimeMillis()
             status.authentication = "usage:read accepted"
         } catch (_: Exception) {
@@ -226,8 +225,8 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
                 status.authentication = "Usage credential rejected or usage:read unavailable"
                 status.state = ConnectionState.AUTH_ERROR
             }
-            status.quota = (lastUsage?.let { usageText(it) + "\nLast successful value retained" } ?: "Usage unavailable") +
-                if (code in setOf(401, 403)) "\nCredential rejected or usage:read unavailable" else "\nRefresh failed"
+            status.quota = (lastUsage?.let { usageText(text, it) + text(R.string.last_successful_value_retained) } ?: text(R.string.usage_unknown)) +
+                if (code in setOf(401, 403)) text(R.string.usage_rejected) else text(R.string.usage_failed)
         }
         changed()
     }
@@ -244,7 +243,7 @@ class Read19Connection(private val changed: () -> Unit, private val completed: (
         usageCall?.cancel(); usageCall = null
         val ids = pending.keys.toList(); pending.clear(); ids.forEach { completed(it, null) }
         status.state = if (credential.isEmpty()) ConnectionState.NOT_CONFIGURED else ConnectionState.DISCONNECTED
-        status.network = "Disconnected"
+        status.network = R.string.disconnected
         changed()
     }
 }
@@ -259,6 +258,8 @@ internal fun phoneDesktopPairing(fields: Map<String, String>, saved: JSONObject?
     return JSONObject().put("host", fields.getValue("host")).put("port", fields.getValue("port").toInt())
         .put("fingerprint", fingerprint).put("token", token)
 }
+
+internal class DesktopAuthenticationRejected : IllegalStateException("Authentication rejected")
 
 internal class DesktopCommandRejected(message: String) : IllegalStateException(message)
 
@@ -302,7 +303,7 @@ class DesktopConnection(host: String, port: Int, fingerprint: String, private va
         }
             .post(value.toString().toRequestBody("application/json".toMediaType())).build()
         client.newCall(request).execute().use { response ->
-            if (response.code == 401) error("Authentication rejected; replace desktop pairing")
+            if (response.code == 401) throw DesktopAuthenticationRejected()
             if (token == null) {
                 check(response.isSuccessful) { "Request declined, busy or expired. Wait ten seconds and retry." }
                 require(response.peekBody(1025).contentLength() <= 1024)

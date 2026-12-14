@@ -12,9 +12,12 @@ def test_profile_is_isolated_preserved_and_size_checked(tmp_path, monkeypatch):
     monkeypatch.setattr(constants, "DATA_FOLDER", constants.DATA_FOLDER)
     for name in ("KIVY_HOME", "KIVY_NO_ARGS", "KIVY_NO_CONSOLELOG"):
         monkeypatch.setenv(name, "test")
+    monkeypatch.setenv("IZIS_LANGUAGE", "2")
     runtime = configure(tmp_path, tmp_path / "katago", 9, 40)
     config = runtime / "config.json"
     original = json.loads(config.read_text())
+    assert original["general"]["lang"] == "cn"
+    monkeypatch.setenv("IZIS_LANGUAGE", "1")
     assert original["game"]["size"] == 9
     assert original["engine"]["max_visits"] == 40
     (runtime / "analysis.cfg").write_text("numAnalysisThreads = 2\n")

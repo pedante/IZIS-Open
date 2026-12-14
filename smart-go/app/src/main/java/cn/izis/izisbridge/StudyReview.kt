@@ -3,7 +3,7 @@ package cn.izis.izisbridge
 import android.os.SystemClock
 import org.json.JSONArray
 
-internal enum class ReviewMode(val label: String) { BROWSE("Browse"), GUIDED("Guided"), GUESS("Guess") }
+internal enum class ReviewMode(val label: Int) { BROWSE(R.string.browse), GUIDED(R.string.guided), GUESS(R.string.guess) }
 internal const val REVIEW_OPTION_LEDS = 12
 
 internal class StudyReview(val entry: LibraryGame, private val library: StudyLibrary, private val preview: Boolean = false) {
@@ -24,7 +24,11 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     var reference: Int? = null
     var ledPage = 0
     var playingAgainstAi = false
+    var josekiFailed = false
     var feedback = ""
+        set(value) { field = value; josekiFailed = false }
+    var awaitingColors = false
+        private set
     private val drafts = linkedSetOf<StudyNode>()
     val hasDrafts get() = drafts.isNotEmpty()
     val temporary get() = node.ancestors().firstOrNull(drafts::contains)
@@ -57,7 +61,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     private val supportedSize get() = game.size in listOf(9, 13, 19)
     val physicalReady get() = synchronized && sync.ready(SystemClock.elapsedRealtime())
     var physicalMessage = ""
-        private set
+        private set(value) { field = value; awaitingColors = false }
     var correctionText = ""
         private set
     var pendingMove: PhysicalMove? = null
@@ -68,7 +72,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     init { syncTarget() }
 
     fun routing(value: Boolean, occupancyOnly: Boolean = occupancy) {
-        require(!value || supportedSize) { "Physical review supports 9×9, 13×13 and 19×19" }
+        require(!value || supportedSize) { library.localized.getString(R.string.physical_review_supports_and) }
         if (physical == value && occupancy == occupancyOnly) return
         physical = value
         occupancy = occupancyOnly
@@ -124,7 +128,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     }
 
     fun sequence(pv: org.json.JSONArray): List<StudyNode> {
-        require(preview && pv.length() in 1..500) { "Invalid sequence length" }
+        require(preview && pv.length() in 1..500) { library.localized.getString(R.string.invalid_sequence_length) }
         val line = mutableListOf(node)
         for (i in 0 until pv.length()) {
             play(game.coordinate(pv.getString(i)), true)
@@ -141,15 +145,15 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
             val original = existing === children.firstOrNull() && existing[PERSONAL].isEmpty()
             go(existing)
             feedback = when {
-                existing[JOSEKI].isNotEmpty() -> "Josekipedia continuation" + (josekiClass(existing)?.let { " · $it" } ?: "")
-                original -> "Matches the original move"
-                else -> "Matches an existing variation"
+                existing[JOSEKI].isNotEmpty() -> library.localized.getString(R.string.josekipedia_continuation) + (josekiClass(existing)?.let { " · ${library.localized.getString(it)}" } ?: "")
+                original -> library.localized.getString(R.string.matches_the_original_move)
+                else -> library.localized.getString(R.string.matches_an_existing_variation)
             }
         } else {
             val child = game.add(node, move)
             if (!insideTemporary) drafts.add(child)
             go(child)
-            feedback = "Personal variation"
+            feedback = library.localized.getString(R.string.personal_variation)
         }
     }
 
@@ -220,7 +224,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     }
 
     fun confirmColors() {
-        check(occupancy && sync.ready(SystemClock.elapsedRealtime())) { "Wait for matching occupancy before confirming colors" }
+        check(occupancy && sync.ready(SystemClock.elapsedRealtime())) { library.localized.getString(R.string.wait_for_matching_occupancy_before_confirming_colors) }
         colorConfirmed = true
         colorChecks.clear()
     }
@@ -229,7 +233,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         if (!physical) return
         if (board == null) {
             resetSensors()
-            physicalMessage = "Waiting for fresh board sensors"
+            physicalMessage = library.localized.getString(R.string.waiting_for_fresh_board_sensors)
             return
         }
         val actual = if (occupancy) IntArray(361) { if (board[it] == 0) 0 else 1 } else board
@@ -242,7 +246,7 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         }
         pendingMove = move
         if (move != null && sync.matchesMove(color, game.size, move.point, move.prisoners)) {
-            physicalMessage = "Checking your move…"
+            physicalMessage = library.localized.getString(R.string.checking_your_move)
             correctionText = ""
             if (sync.stable(now)) {
                 synchronized = false
@@ -255,12 +259,13 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         if (!sync.stable(now)) return
         if (sync.ready(now)) {
             if (occupancy && !colorConfirmed) {
-                physicalMessage = "Occupancy matches. Verify stone colors on the screen and tap Confirm colors."
+                physicalMessage = library.localized.getString(R.string.occupancy_matches_verify_stone_colors_on_the)
+                awaitingColors = true
                 correctionText = colorChecks.map { full -> "${fullCoordinate(full)} · ${colorName(target[full])}" }.joinToString("\n")
                 return
             }
             synchronized = true
-            physicalMessage = "Board synchronized"
+            physicalMessage = library.localized.getString(R.string.board_synchronized)
             correctionText = ""
             return
         }
@@ -271,15 +276,15 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
         }
         val prisoners = move?.prisoners.orEmpty().map { BoardPosition.fullPoint(it, game.size) }.toSet()
         val placed = move?.let { BoardPosition.fullPoint(it.point, game.size) }
-        physicalMessage = "Correct the board to match this position"
+        physicalMessage = library.localized.getString(R.string.correct_the_board_to_match_this_position)
         correctionText = target.indices.filter {
             it != placed && !(it in prisoners && board[it] == 0) && different(board[it], target[it])
         }.joinToString("\n") { full ->
             val coordinate = fullCoordinate(full)
             when {
-                target[full] == 0 -> "Remove stone at $coordinate"
-                board[full] == 0 -> "Restore ${colorName(target[full])} at $coordinate"
-                else -> "Replace stone at $coordinate with ${colorName(target[full])}"
+                target[full] == 0 -> library.localized.getString(R.string.remove_stone_at, coordinate)
+                board[full] == 0 -> library.localized.getString(R.string.restore_at, colorName(target[full]), coordinate)
+                else -> library.localized.getString(R.string.replace_stone_at_with, coordinate, colorName(target[full]))
             }
         }
     }
@@ -313,9 +318,9 @@ internal class StudyReview(val entry: LibraryGame, private val library: StudyLib
     }
 
     private fun different(actual: Int, expected: Int) = if (occupancy) (actual == 0) != (expected == 0) else actual != expected
-    private fun colorName(color: Int) = if (color == 1) "black" else "white"
+    private fun colorName(color: Int) = library.localized.getString(if (color == 1) R.string.black_stone else R.string.white_stone)
     private fun fullCoordinate(point: Int): String {
         val local = (0 until game.size * game.size).firstOrNull { BoardPosition.fullPoint(it, game.size) == point }
-        return if (local != null) game.coordinate(local) else "${"ABCDEFGHJKLMNOPQRST"[point % 19]}${point / 19 + 1} (outside the active grid)"
+        return if (local != null) game.coordinate(local) else library.localized.getString(R.string.outside_the_active_grid, "ABCDEFGHJKLMNOPQRST"[point % 19], point / 19 + 1)
     }
 }

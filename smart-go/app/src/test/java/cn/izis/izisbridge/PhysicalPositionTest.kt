@@ -14,7 +14,7 @@ class PhysicalPositionTest {
         val point = state.provisionalPoint(1, 19)!!
         val move = state.preview(point, 1, 19) { boardAfterMove(19, before, point, 1) }!!
         assertEquals(setOf(0), move.prisoners)
-        assertEquals("Checking your move…", state.guidance(19, replyColor = 1, move = move))
+        assertEquals(listOf(BoardInstruction(R.string.checking_your_move)), state.guidance(19, replyColor = 1, move = move))
         assertTrue(state.corrections(19, move.prisoners).isEmpty())
         assertNull(state.proposal(1, 19, 700, allowRemoved = true))
         assertEquals(1, state.proposal(1, 19, 1300, allowRemoved = true))
@@ -44,18 +44,18 @@ class PhysicalPositionTest {
             }
             assertNull(state.proposal(1, 19, 2500, correction = true, allowRemoved = true))
             // A rejected move returns to the original target even if the request ran slowly.
-            assertTrue(state.guidance(19).contains("Place or restore white at A1"))
+            assertTrue(state.guidance(19).contains(BoardInstruction(R.string.restore_stone, "A1", 2)))
             physical[30] = 0
             state.observe(physical, 2600)
             val pending = state.preview(2, 1, 19) { after }!!
             assertFalse(state.matchesMove(1, 19, 2, pending.prisoners))
             assertEquals(mapOf(30 to 2), state.corrections(19, pending.prisoners))
-            assertEquals("Place or restore white at M2", state.guidance(19, move = pending))
+            assertEquals(listOf(BoardInstruction(R.string.restore_stone, "M2", 2)), state.guidance(19, move = pending))
             state.reset()
             physical[30] = 2
             state.observe(physical, 2800)
             assertNull(state.proposal(1, 19, 3500, allowRemoved = true))
-            assertTrue(state.guidance(19).contains("Place or restore white at A1"))
+            assertTrue(state.guidance(19).contains(BoardInstruction(R.string.restore_stone, "A1", 2)))
             state.accept(after, "capture:2")
             state.observe(physical, 3500)
             assertTrue(state.ready(3500))
@@ -69,7 +69,7 @@ class PhysicalPositionTest {
         val placed = before.copyOf().apply { this[1] = 1 }
         state.observe(placed, 0)
         state.accept(boardAfterMove(19, before, 1, 1), "capture:2")
-        assertEquals("Remove extra stone at A1", state.guidance(19))
+        assertEquals(listOf(BoardInstruction(R.string.extra_stone, "A1")), state.guidance(19))
         assertTrue(state.corrections(19).isEmpty())
         state.observe(placed.apply { this[0] = 0 }, 900)
         state.observe(placed, 1500)
@@ -126,14 +126,14 @@ class PhysicalPositionTest {
         state.observe(reply, 800)
         assertNull(state.proposal(2, 9, 1399, allowRemoved = true))
         assertEquals(f5, state.proposal(2, 9, 1400, allowRemoved = true))
-        assertEquals("Checking your move…", state.guidance(9, replyColor = 2))
+        assertEquals(listOf(BoardInstruction(R.string.checking_your_move)), state.guidance(9, replyColor = 2))
 
         state.observe(reply.copyOf().apply { this[f4] = 0 }, 1500)
         assertNull(state.proposal(2, 9, 2100, allowRemoved = true))
         state.reset()
         state.observe(reply, 2200)
         assertNull(state.proposal(2, 9, 2800, allowRemoved = true))
-        assertTrue(state.guidance(9, replyColor = 2).contains("Lift the stone at F5"))
+        assertTrue(state.guidance(9, replyColor = 2).contains(BoardInstruction(R.string.lift_stone, "F5")))
     }
 
     @Test fun outsideStoneAndMultipleChangesCannotPropose() {
@@ -165,10 +165,10 @@ class PhysicalPositionTest {
         val state = PhysicalPosition()
         state.accept(IntArray(361).apply { this[60] = 1; this[72] = 2 }, "1")
         state.observe(IntArray(361).apply { this[60] = 2; this[72] = 2 }, 0)
-        assertTrue(state.guidance(19).contains("Replace stone at D4 with black"))
+        assertTrue(state.guidance(19).contains(BoardInstruction(R.string.replace_stone_at_with, "D4", 1)))
         assertEquals(mapOf(60 to 1), state.corrections(19))
         state.accept(IntArray(361).apply { this[60] = 2 }, "capture:2")
-        assertTrue(state.guidance(19).contains("Remove extra stone at Q4"))
+        assertTrue(state.guidance(19).contains(BoardInstruction(R.string.extra_stone, "Q4")))
         assertTrue(state.corrections(19).isEmpty())
         assertTrue(state.differs())
     }

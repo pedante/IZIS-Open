@@ -1,6 +1,9 @@
 package cn.izis.izisbridge
 
 import android.content.*
+import android.content.res.Configuration
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -39,7 +42,8 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
     private var setupDialog: AlertDialog? = null
     private var setupServer: PhoneSetupServer? = null
-    private var service: TrainingService? = null
+    internal var service: TrainingService? = null
+        private set
     private var visible = false
     private var bound = false
     private var matchSettings = false
@@ -65,7 +69,7 @@ class MainActivity : AppCompatActivity() {
     private var boardView: GoBoardView? = null
     private var exportId: String? = null
     private var stagingExport = false
-    private val studyUi by lazy { StudyUi(this) }
+    internal val studyUi by lazy { StudyUi(this) }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             service = (binder as TrainingService.LocalBinder).service
@@ -119,7 +123,7 @@ class MainActivity : AppCompatActivity() {
     }
     internal fun safe(action: () -> Unit) {
         try { action() } catch (e: Exception) {
-            AlertDialog.Builder(this).setTitle(R.string.app_name).setMessage(e.message?.take(240) ?: "Action unavailable").setPositiveButton("OK", null).show()
+            AlertDialog.Builder(this).setTitle(R.string.app_name).setMessage(e.message?.take(240) ?: getString(R.string.action_unavailable)).setPositiveButton(getString(R.string.ok), null).show()
         }
     }
     internal val uiPrefs get() = getSharedPreferences("ui", MODE_PRIVATE)
@@ -138,14 +142,14 @@ class MainActivity : AppCompatActivity() {
 
     internal fun websiteOnPhone(title: String, url: String) {
         val content = column()
-        text("Scan with your phone to open this external website.", content)
+        text(getString(R.string.scan_with_your_phone_to_open_this), content)
         content.addView(ImageView(this).apply {
             setImageBitmap(qrBitmap(url))
-            contentDescription = "QR code for $title"
+            contentDescription = getString(R.string.qr_code_for, title)
         }, LinearLayout.LayoutParams(-1, dp(230)))
         text(url, content).setTextIsSelectable(true)
         AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(content) })
-            .setPositiveButton("Close", null).show()
+            .setPositiveButton(getString(R.string.close), null).show()
     }
 
     private fun parentPage() = when (page) {
@@ -224,7 +228,7 @@ class MainActivity : AppCompatActivity() {
         val bar = row(parent)
         if (back != null) {
             val arrow = Button(this).apply {
-                text = "‹"; textSize = 26f; contentDescription = "Back"; style(this)
+                text = "‹"; textSize = 26f; contentDescription = getString(R.string.back); style(this)
                 setOnClickListener { back() }
             }
             bar.addView(arrow, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -251,7 +255,20 @@ class MainActivity : AppCompatActivity() {
         connectionSummaries.clear()
         val s = service
         s?.analysisScreen(page == "Analysis")
-        val heading = when (page) { "Home" -> ""; "Result" -> "Game result"; "Review" -> studyUi.screenTitle; else -> page }
+        val heading = when (page) { "Home" -> ""; "Result" -> getString(R.string.game_result); "Review" -> studyUi.screenTitle; else -> getString(when (page) {
+            "Match" -> R.string.match
+            "Settings" -> R.string.settings
+            "Connections" -> R.string.connections
+            "Configure connections" -> R.string.configure_connections
+            "Connection details" -> R.string.connection_details
+            "Study" -> R.string.study
+            "Library" -> R.string.library
+            "Games" -> R.string.games
+            "Game details" -> R.string.game_details
+            "Library sources" -> R.string.library_sources
+            "Historical Sources" -> R.string.historical_sources
+            else -> R.string.analysis_detail
+        }) }
         if (heading.isNotEmpty()) {
             val bar = title(root, heading, if (page == "Match") null else {
                 { backPage() }
@@ -259,39 +276,45 @@ class MainActivity : AppCompatActivity() {
             if (page == "Library" || page == "Games") studyUi.layoutSelector(bar)
             if (page == "Review" && s != null) studyUi.addMenu(bar, s)
             if (page == "Match" && s != null) {
-                toolbarButton(bar, "▥  Analysis", selected = true) {
+                toolbarButton(bar, getString(R.string.analysis), selected = true) {
                     go("Analysis")
                     if (s.visualization == null && !s.showWinrate) s.selectVisualization(BoardAnalysis.BEST)
                 }
                 val more = Button(this).apply {
-                    text = "⋮"; textSize = 22f; contentDescription = "Game menu"; style(this)
+                    text = "⋮"; textSize = 22f; contentDescription = getString(R.string.game_menu); style(this)
                     setOnClickListener { view ->
                         PopupMenu(this@MainActivity, view).apply {
-                            listOf("Home", "New Game", "Library", "Study", "Settings", "Connections").forEach { menu.add(it) }
-                            if (screenPosition(s) != null) menu.add(if (s.gameInProgress) "Save and leave" else "Close game")
+                            fun add(id: Int) { menu.add(0, id, 0, id) }
+                            listOf(R.string.home, R.string.new_game, R.string.library, R.string.study,
+                                R.string.settings, R.string.connections).forEach(::add)
+                            if (screenPosition(s) != null) add(if (s.gameInProgress) R.string.save_and_leave else R.string.close_game)
                             if (canChangeSpeed(s))
-                                menu.add("AI playing speed")
-                            if (!s.automaticMoves) menu.add("Confirm move")
+                                add(R.string.ai_playing_speed)
+                            if (!s.automaticMoves) add(R.string.confirm_move)
                             if (!s.finishedGame && !s.review && screenPosition(s)?.rules == GameRules.JAPANESE) {
-                                menu.add("Agree no result")
+                                add(R.string.agree_no_result)
                             }
-                            if (s.storageError) menu.add("Retry save")
+                            if (s.storageError) add(R.string.retry_save)
                             setOnMenuItemClickListener { item ->
                                 safe {
-                                    when (item.title.toString()) {
-                                        "New Game" -> newGame(s)
-                                        "Save and leave", "Close game" -> s.closeGame { go("Home") }
-                                        "AI playing speed" -> changeSpeed(s)
-                                        "Confirm move" -> s.confirmPhysicalMove()
-                                        "Retry save" -> s.retrySave()
-                                        "Agree no result" -> AlertDialog.Builder(this@MainActivity)
-                                            .setTitle("Record no result?")
-                                            .setMessage("Use this when both sides agree the game has no result after a repeating cycle.")
-                                            .setNegativeButton("Keep playing", null)
-                                            .setPositiveButton("Record no result") { _, _ ->
+                                    when (item.itemId) {
+                                        R.string.new_game -> newGame(s)
+                                        R.string.save_and_leave, R.string.close_game -> s.closeGame { go("Home") }
+                                        R.string.ai_playing_speed -> changeSpeed(s)
+                                        R.string.confirm_move -> s.confirmPhysicalMove()
+                                        R.string.retry_save -> s.retrySave()
+                                        R.string.agree_no_result -> AlertDialog.Builder(this@MainActivity)
+                                            .setTitle(getString(R.string.record_no_result))
+                                            .setMessage(getString(R.string.use_this_when_both_sides_agree_the))
+                                            .setNegativeButton(getString(R.string.keep_playing), null)
+                                            .setPositiveButton(getString(R.string.record_no_result_detail)) { _, _ ->
                                                 safe { s.action("finish", "Void") { ok -> if (ok) go("Result") else showNotice(s) } }
                                             }.show()
-                                        else -> go(item.title.toString())
+                                        R.string.library -> go("Library")
+                                        R.string.study -> go("Study")
+                                        R.string.settings -> go("Settings")
+                                        R.string.connections -> go("Connections")
+                                        R.string.home -> go("Home")
                                     }
                                 }
                                 true
@@ -309,7 +332,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(dock, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
-        if (s == null) { text("Opening IZIS Open Go…"); return }
+        if (s == null) { text(getString(R.string.opening_izis_open_go)); return }
         when (page) {
             "Home" -> home(s)
             "Settings" -> settings(s)
@@ -332,47 +355,47 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.SERIF
             textSize = 31f
         }
-        text("Play · Learn · Analyze", name).textSize = 15f
+        text(getString(R.string.play_learn_analyze), name).textSize = 15f
         masthead.addView(ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(72), dp(72)))
         space(body, 24)
-        text("Play").apply { textSize = 23f; typeface = Typeface.SERIF }
-        button("New Game") { newGame(s) }.apply { style(this, primary = true); minHeight = dp(58); textSize = 19f }
-        button("Unfinished Games") { studyUi.openCollection("Unfinished") }
+        text(getString(R.string.play)).apply { textSize = 23f; typeface = Typeface.SERIF }
+        button(getString(R.string.new_game)) { newGame(s) }.apply { style(this, primary = true); minHeight = dp(58); textSize = 19f }
+        button(getString(R.string.unfinished_games)) { studyUi.openCollection("Unfinished") }
         s.latestUnfinished()?.let { record ->
             space(body, 10)
             val settings = record.optJSONObject("smartgo")
             val size = record.optInt("size", 19)
             val opponent = when {
-                settings?.optString("program") == "katrain" -> settings.opponentName()
-                record.optString("profile") == "desktop" -> "Local Computer"
+                settings?.optString("program") == "katrain" -> settings.opponentName(this)
+                record.optString("profile") == "desktop" -> getString(R.string.local_computer)
                 record.optString("provider") == "kifubara" -> "Kifubara"
                 else -> "Read19"
             }
-            button("Continue Game\n$size×$size · ${opponent.trim()}") {
+            button(getString(R.string.continue_game, size, size, opponent.trim())) {
                 continueGame(s, record)
             }.apply { minHeight = dp(64); gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(16), 0, dp(10), 0) }
         }
         space(body, 16)
-        text("Library").apply { textSize = 23f; typeface = Typeface.SERIF }
+        text(getString(R.string.library)).apply { textSize = 23f; typeface = Typeface.SERIF }
         row().also {
             for (name in listOf("My Games", "Historical", "Favorites"))
-                rowButton(it, name) { studyUi.openCollection(name) }
+                rowButton(it, studyUi.collectionTitle(name)) { studyUi.openCollection(name) }
         }
         space(body, 16)
-        text("Study").apply { textSize = 23f; typeface = Typeface.SERIF }
+        text(getString(R.string.study)).apply { textSize = 23f; typeface = Typeface.SERIF }
         button("Josekipedia") { go("Study") }
         space(body, 24)
         row().also {
-            rowButton(it, "Settings") { go("Settings") }
-            rowButton(it, "Connections") { go("Connections") }
+            rowButton(it, getString(R.string.settings)) { go("Settings") }
+            rowButton(it, getString(R.string.connections)) { go("Connections") }
         }
     }
 
     internal fun showNotice(s: TrainingService) {
-        Toast.makeText(this, s.notice.ifBlank { "Action unavailable" }, Toast.LENGTH_LONG).show()
+        Toast.makeText(this, s.notice.ifBlank { getString(R.string.action_unavailable) }, Toast.LENGTH_LONG).show()
     }
     private fun canChangeSpeed(s: TrainingService) = !s.remoteGame && s.gameInProgress &&
         s.desktop?.optJSONObject("capabilities")?.optBoolean("opponent_speed") == true
@@ -386,81 +409,99 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::body.isInitialized) {
+            service?.updateNotification()
+            build()
+        }
+    }
+
     private fun settings(s: TrainingService) {
-        if (matchSettings && canChangeSpeed(s)) button("AI playing speed") { changeSpeed(s) }
-        text("Appearance")
+        val locales = listOf("", "en", "zh-Hans")
+        val labels = arrayOf(getString(R.string.system_default), getString(R.string.english), getString(R.string.chinese_simplified))
+        val current = locales.indexOf(AppCompatDelegate.getApplicationLocales().toLanguageTags()).coerceAtLeast(0)
+        button(getString(R.string.language) + " · " + labels[current]) {
+            AlertDialog.Builder(this).setTitle(R.string.language)
+                .setSingleChoiceItems(labels, current) { dialog, index ->
+                    dialog.dismiss()
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(locales[index]))
+                }.show()
+        }
+        if (matchSettings && canChangeSpeed(s)) button(getString(R.string.ai_playing_speed)) { changeSpeed(s) }
+        text(getString(R.string.appearance))
         row().also {
             val light = uiPrefs.getBoolean("lightMode", false)
-            for ((label, value) in listOf("Light" to true, "Dark" to false)) {
+            for ((label, value) in listOf(getString(R.string.light) to true, getString(R.string.dark) to false)) {
                 rowButton(it, label, selected = light == value) {
                     if (light != value) { uiPrefs.edit().putBoolean("lightMode", value).apply(); recreate() }
                 }
             }
         }
-        button("Connections") { go("Connections") }
+        button(getString(R.string.connections)) { go("Connections") }
         row().also {
-            rowButton(it, "Library") { go("Library") }
-            rowButton(it, "Study") { go("Study") }
+            rowButton(it, getString(R.string.library)) { go("Library") }
+            rowButton(it, getString(R.string.study)) { go("Study") }
         }
-        button("Physical board help") { help() }
-        body.addView(CheckBox(this).apply { text = "Submit stable human moves automatically"; isChecked = s.automaticMoves; setOnCheckedChangeListener { _, value -> s.setAutomaticMoves(value) } })
-        if (!s.automaticMoves) button("Confirm physical move") { s.confirmPhysicalMove() }
-        if (s.storageError) button("Retry save") { s.retrySave() }
+        button(getString(R.string.physical_board_help)) { help() }
+        body.addView(CheckBox(this).apply { text = getString(R.string.submit_stable_human_moves_automatically); isChecked = s.automaticMoves; setOnCheckedChangeListener { _, value -> s.setAutomaticMoves(value) } })
+        if (!s.automaticMoves) button(getString(R.string.confirm_physical_move)) { s.confirmPhysicalMove() }
+        if (s.storageError) button(getString(R.string.retry_save)) { s.retrySave() }
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
-        text("Analysis behavior")
-        val behavior = spinner(listOf("On demand", "After each move"), body)
+        text(getString(R.string.analysis_behavior))
+        val behavior = spinner(listOf(getString(R.string.on_demand), getString(R.string.after_each_move)), body)
         behavior.setSelection(if (s.afterEach) 1 else 0)
-        text("Analysis depth")
-        val depth = spinner(listOf("Fast · 64 visits", "Balanced · 160 visits", "Deep · 400 visits"), body)
+        text(getString(R.string.analysis_depth))
+        val depth = spinner(listOf(getString(R.string.fast_visits), getString(R.string.balanced_visits), getString(R.string.deep_visits)), body)
         depth.setSelection(s.depth)
         onSelection(behavior) { s.setAnalysisOptions(depth.selectedItemPosition, it == 1) }
         onSelection(depth) { s.setAnalysisOptions(it, behavior.selectedItemPosition == 1) }
-        text("Higher visits and after-each-move analysis can consume Read19 or Kifubara allowances substantially faster.")
-        text("LED brightness")
-        val brightness = spinner(listOf("Night", "Normal", "Daylight"), body)
+        text(getString(R.string.higher_visits_and_after_each_move_analysis))
+        text(getString(R.string.led_brightness))
+        val brightness = spinner(listOf(getString(R.string.night), getString(R.string.normal), getString(R.string.daylight)), body)
         brightness.setSelection(prefs.getInt("brightness", 1).coerceIn(0, 2))
         onSelection(brightness, s::setBrightness)
-        text("IZIS Open Go · Board Edition\nIndependent community project, unaffiliated with the manufacturer.").textSize = 13f
+        text(getString(R.string.izis_open_go_board_edition_independent_community)).textSize = 13f
     }
     private fun providers(s: TrainingService) = listOf(
-        Triple("desktop", "Local Computer", s.desktopStatus),
+        Triple("desktop", getString(R.string.local_computer), s.desktopStatus),
         Triple("cloud", "Read19", s.cloud.status),
-        Triple("kifubara", "Kifubara · Experimental", s.kifubara.status)
+        Triple("kifubara", getString(R.string.kifubara_experimental), s.kifubara.status)
     )
 
     private fun connections(s: TrainingService) {
         val saved = s.credentials.get("desktop")?.let(::JSONObject)
         for ((id, name, status) in providers(s)) {
-            if (id == "cloud") text("Online AI · Accounts required. Charges may apply.").apply { textSize = 14f }
+            if (id == "cloud") text(getString(R.string.online_ai_accounts_required_charges_may_apply)).apply { textSize = 14f }
             val card = column().apply { background = shape(palette.surface, palette.border) }
             body.addView(card)
             text(name, card).setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             val summary = text("", card).apply { textSize = 14f }
             connectionSummaries.add(summary to status)
             if (id == "desktop") {
-                button(if (saved == null) "Find my computer" else "Test connection", card) {
+                button(if (saved == null) getString(R.string.find_my_computer) else getString(R.string.test_connection), card) {
                     withComputer(s) {
                         s.desktopStatus.state = ConnectionState.CONNECTED
                         go("Connections")
                     }
                 }.also { style(it, primary = true) }
                 if (saved != null) row(card).also {
-                    rowButton(it, "Disconnect") {
+                    rowButton(it, getString(R.string.disconnect)) {
                         s.disconnect { go("Connections") }
                     }
-                    rowButton(it, "Forget computer") {
-                        AlertDialog.Builder(this).setTitle("Forget this computer?")
-                            .setMessage("Your games stay saved. You’ll need to pair again.")
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Forget") { _, _ -> safe { s.forgetDesktop(); go("Connections") } }.show()
+                    rowButton(it, getString(R.string.forget_computer)) {
+                        AlertDialog.Builder(this).setTitle(getString(R.string.forget_this_computer))
+                            .setMessage(getString(R.string.your_games_stay_saved_you_ll_need))
+                            .setNegativeButton(getString(R.string.cancel), null)
+                            .setPositiveButton(getString(R.string.forget)) { _, _ -> safe { s.forgetDesktop(); go("Connections") } }.show()
                     }
                 }
             } else {
                 val configured = s.credentials.get(id) != null
-                button(if (configured) "Manage connection" else "Connect to ${name.substringBefore(" ·")}", card) {
+                button(if (configured) getString(R.string.manage_connection) else getString(R.string.connect_to, name.substringBefore(" ·")), card) {
                     if (!configured) phoneSetup(s)
                     else AlertDialog.Builder(this).setTitle(name)
-                        .setItems(arrayOf("Test connection", "Set up via browser", "Disconnect")) { _, i ->
+                        .setItems(arrayOf(getString(R.string.test_connection), getString(R.string.set_up_via_browser), getString(R.string.disconnect))) { _, i ->
                             safe { when (i) {
                                 0 -> s.checkProvider(id)
                                 1 -> phoneSetup(s)
@@ -472,39 +513,39 @@ class MainActivity : AppCompatActivity() {
             space(body, 6)
         }
         row().also {
-            rowButton(it, "Advanced setup") { go("Configure connections") }
-            rowButton(it, "Advanced details") { go("Connection details") }
+            rowButton(it, getString(R.string.advanced_setup)) { go("Configure connections") }
+            rowButton(it, getString(R.string.advanced_details)) { go("Connection details") }
         }
     }
 
     private fun configureConnections(s: TrainingService) {
-        text("Use your phone").setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        text("Connect your phone to the same local network as IZIS. Scan the QR code to enter settings on your phone.").apply {
+        text(getString(R.string.use_your_phone)).setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        text(getString(R.string.connect_your_phone_to_the_same_local)).apply {
             textSize = 14f; setTextColor(palette.muted)
         }
-        button("Configure via phone") { phoneSetup(s) }.also { style(it, primary = true) }
+        button(getString(R.string.configure_via_phone)) { phoneSetup(s) }.also { style(it, primary = true) }
         space(body, 13)
-        text("Enter on IZIS").setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        text(getString(R.string.enter_on_izis)).setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         for ((id, name, _) in providers(s)) button(name) {
             val connected = when (id) {
                 "desktop" -> s.desktopConnected
                 "cloud" -> s.cloud.connected
                 else -> s.kifubara.connected
             }
-            if (connected) AlertDialog.Builder(this).setTitle("Disconnect $name?")
-                .setMessage("Your saved game will be available when you reconnect.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Disconnect") { _, _ ->
+            if (connected) AlertDialog.Builder(this).setTitle(getString(R.string.disconnect_detail, name))
+                .setMessage(getString(R.string.your_saved_game_will_be_available_when))
+                .setNegativeButton(getString(R.string.cancel), null).setPositiveButton(getString(R.string.disconnect)) { _, _ ->
                     s.disconnect { if (page == "Configure connections" && !isFinishing && !isDestroyed) safe { manualProvider(s, id) } }
                 }.show()
             else manualProvider(s, id)
         }
-        button("Local setup instructions") { localComputerHelp() }
+        button(getString(R.string.local_setup_instructions)) { localComputerHelp() }
     }
 
     internal fun configureProvider(s: TrainingService, id: String) {
         if (id == "desktop") withComputer(s) {
             s.desktopStatus.state = ConnectionState.CONNECTED
-            Toast.makeText(this, "Computer connected", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.computer_connected), Toast.LENGTH_SHORT).show()
         } else phoneSetup(s)
     }
 
@@ -514,10 +555,10 @@ class MainActivity : AppCompatActivity() {
             "cloud" -> credentialDialog(s)
             "kifubara" -> {
                 val fields = column()
-                text("Copy your personal KataGo WebSocket URL from your Kifubara account.", fields)
-                button("Kifubara account · phone QR", fields) { websiteOnPhone("Kifubara account", "https://kifubara.app/") }
-                val url = field("Personal WSS URL", fields, true)
-                form("Kifubara · Experimental", fields) {
+                text(getString(R.string.copy_your_personal_katago_websocket_url_from), fields)
+                button(getString(R.string.kifubara_account_phone_qr), fields) { websiteOnPhone(getString(R.string.kifubara_account), "https://kifubara.app/") }
+                val url = field(getString(R.string.personal_wss_url), fields, true)
+                form(getString(R.string.kifubara_experimental), fields) {
                     s.configureKifubara(url.text.toString())
                     url.text.clear()
                 }
@@ -527,9 +568,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun connectionDetails(s: TrainingService) {
         statusView = text("").apply { textSize = 14f }
-        button("Disconnect current provider") { s.disconnect() }
-        button("Test analysis (uses a small amount of allowance)") { s.testAnalysis() }
-        button("Refresh Read19 usage") { s.refreshUsage() }
+        button(getString(R.string.disconnect_current_provider)) { s.disconnect() }
+        button(getString(R.string.test_analysis_uses_a_small_amount_of)) { s.testAnalysis() }
+        button(getString(R.string.refresh_read_usage)) { s.refreshUsage() }
     }
 
     private fun setupNetwork(): LinkAddress {
@@ -542,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                 else manager.getLinkProperties(candidate)?.linkAddresses?.firstOrNull {
                     it.address is Inet4Address && it.address.isSiteLocalAddress && it.prefixLength in 1..32
                 }
-            } ?: error("Connect the IZIS board to local Wi-Fi or Ethernet first")
+            } ?: error(getString(R.string.connect_the_izis_board_to_local_wi))
     }
 
     private fun phoneSetup(s: TrainingService) {
@@ -552,16 +593,16 @@ class MainActivity : AppCompatActivity() {
         val fields = if (saved == null) emptyMap() else
             listOf("host", "port", "fingerprint").associateWith { saved.optString(it) }
         val content = column()
-        val message = text("Starting private setup…", content)
+        val message = text(getString(R.string.starting_private_setup), content)
         val scroll = ScrollView(this).apply { addView(content) }
-        val dialog = AlertDialog.Builder(this).setTitle("Configure via phone").setView(scroll)
-            .setNegativeButton("Close", null).create()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.configure_via_phone)).setView(scroll)
+            .setNegativeButton(getString(R.string.close), null).create()
         setupDialog = dialog
         val handler = Handler(Looper.getMainLooper())
         val expire = Runnable {
             if (setupDialog === dialog) {
                 dialog.dismiss()
-                Toast.makeText(this, "Phone setup expired", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.phone_setup_expired), Toast.LENGTH_SHORT).show()
             }
         }
         dialog.setOnDismissListener {
@@ -577,29 +618,34 @@ class MainActivity : AppCompatActivity() {
             if (setupDialog !== dialog) return@disconnect
             thread(name = "SmartGo phone setup", isDaemon = true) {
                 try {
+                    var savedProvider: String? = null
                     val (tls, fingerprint, cleanup) = phoneSetupTls(address.hostAddress!!)
                     try {
-                        PhoneSetupServer(tls, address, network.prefixLength, fields, { provider, submitted ->
+                        PhoneSetupServer(::getString, tls, address, network.prefixLength, fields, { provider, submitted ->
                             val apply = FutureTask {
                                 if (setupDialog !== dialog) false
-                                else runCatching { s.configureFromPhone(provider, submitted); true }.getOrDefault(false)
+                                else runCatching {
+                                    s.configureFromPhone(provider, submitted)
+                                    savedProvider = provider
+                                    true
+                                }.getOrDefault(false)
                             }
                             handler.post(apply)
                             try { apply.get(3, TimeUnit.SECONDS) }
                             catch (_: Exception) { apply.cancel(false); false }
-                        }, discover = { DesktopConnection.discover(address, network.prefixLength) }).use { server ->
+                        }, language = resources.configuration.locales[0].toLanguageTag(), discover = { DesktopConnection.discover(address, network.prefixLength) }).use { server ->
                             val qr = qrBitmap(server.url)
                             handler.post {
                                 if (setupDialog !== dialog) server.close()
                                 else {
                                     setupServer = server
-                                    message.text = "Scan with your phone or open the address on a computer. This code is valid for five minutes."
+                                    message.text = getString(R.string.scan_with_your_phone_or_open_the)
                                     content.addView(ImageView(this).apply {
                                         setImageBitmap(qr)
-                                        contentDescription = "Phone setup QR code"
+                                        contentDescription = getString(R.string.phone_setup_qr_code)
                                     }, LinearLayout.LayoutParams(-1, dp(230)))
-                                    text("If your browser warns you, check its certificate against Advanced details before continuing. If you can’t check, use Advanced setup on the board.", content)
-                                    button("Advanced details", content) {
+                                    text(getString(R.string.if_your_browser_warns_you_check_its), content)
+                                    button(getString(R.string.advanced_details), content) {
                                         text("${server.url}\nSHA-256\n$fingerprint", content).setTextIsSelectable(true)
                                     }
                                     handler.postDelayed(expire, 300_000)
@@ -611,15 +657,22 @@ class MainActivity : AppCompatActivity() {
                                     dialog.dismiss()
                                     if (savedOnPhone) {
                                         go("Connections")
-                                        Toast.makeText(this, "Connection settings saved", Toast.LENGTH_LONG).show()
-                                    } else Toast.makeText(this, "Phone setup expired", Toast.LENGTH_LONG).show()
+                                        val id = savedProvider
+                                        if (id != null && id != "desktop" && !s.gameInProgress && !s.finishedGame) {
+                                            val name = providers(s).first { it.first == id }.second
+                                            AlertDialog.Builder(this).setTitle(R.string.connection_settings_saved)
+                                                .setMessage(getString(R.string.check_saved_provider, name))
+                                                .setPositiveButton(R.string.test_connection) { _, _ -> safe { s.checkProvider(id) } }
+                                                .setNegativeButton(R.string.test_later, null).show()
+                                        } else Toast.makeText(this, R.string.connection_settings_saved, Toast.LENGTH_LONG).show()
+                                    } else Toast.makeText(this, getString(R.string.phone_setup_expired), Toast.LENGTH_LONG).show()
                                 }
                             }
                         }
                     } finally { cleanup() }
                 } catch (_: Exception) {
                     handler.post {
-                        if (setupDialog === dialog) message.text = "Could not start secure phone setup. Use manual configuration or reconnect the board to your local network and retry."
+                        if (setupDialog === dialog) message.text = getString(R.string.could_not_start_secure_phone_setup_use)
                     }
                 }
             }
@@ -639,67 +692,68 @@ class MainActivity : AppCompatActivity() {
     }
     internal fun form(title: String, fields: LinearLayout, submit: () -> Unit) {
         val dialog = AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(fields) })
-            .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
+            .setNegativeButton(getString(R.string.cancel), null).setPositiveButton(getString(R.string.save), null).create()
         dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { safe { submit(); dialog.dismiss(); refresh() } } }
         dialog.show(); dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     private fun credentialDialog(s: TrainingService) {
         val fields = column()
-        text("Paste the analysis key or KaTrain WebSocket URL from your Read19 account.", fields)
-        button("Read19 account · phone QR", fields) { websiteOnPhone("Read19 account", "https://read19.com/") }
-        val key = field("Analysis key or WSS URL", fields, true)
+        text(getString(R.string.paste_the_analysis_key_or_katrain_websocket), fields)
+        button(getString(R.string.read_account_phone_qr), fields) { websiteOnPhone(getString(R.string.read_account), "https://read19.com/") }
+        val key = field(getString(R.string.analysis_key_or_wss_url), fields, true)
         form("Read19", fields) { s.configureCloud(key.text.toString()); key.text.clear() }
     }
     private fun desktopDialog(s: TrainingService, address: String? = null, paired: () -> Unit = {}) {
         val fields = column()
         val saved = s.credentials.get("desktop")?.let { JSONObject(it) }
-        text("Open Advanced pairing in the desktop companion for the fingerprint and key." +
-            if (saved != null) " For the same certificate, you can leave the pairing key blank." else "", fields)
+        text(getString(R.string.open_advanced_pairing_in_the_desktop_companion) +
+            if (saved != null) getString(R.string.for_the_same_certificate_you_can_leave) else "", fields)
         lateinit var search: Button
-        val host = field("Computer IP / hostname", fields, value = address ?: saved?.optString("host").orEmpty())
-        val port = field("Control port", fields, value = (if (address != null) 8767 else saved?.optInt("port") ?: 8767).toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
-        search = button("Find local computer", fields) {
+        val host = field(getString(R.string.computer_ip_hostname), fields, value = address ?: saved?.optString("host").orEmpty())
+        val port = field(getString(R.string.control_port), fields, value = (if (address != null) 8767 else saved?.optInt("port") ?: 8767).toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        search = button(getString(R.string.find_local_computer), fields) {
             val network = setupNetwork()
             search.isEnabled = false
-            search.text = "Searching…"
+            search.text = getString(R.string.searching)
             thread {
                 val hosts = runCatching { DesktopConnection.discover(network.address as Inet4Address, network.prefixLength) }.getOrDefault(emptyList())
                 runOnUiThread {
                     if (!search.isAttachedToWindow || isFinishing || isDestroyed) return@runOnUiThread
                     search.isEnabled = true
-                    search.text = "Find local computer"
+                    search.text = getString(R.string.find_local_computer)
                     fun select(address: String) { host.setText(address); port.setText("8767") }
                     when (hosts.size) {
-                        0 -> AlertDialog.Builder(this).setTitle("No local computer found")
-                            .setMessage("Start the desktop companion on the same network and allow UDP port 8767, or enter its address manually.")
-                            .setPositiveButton("OK", null).show()
+                        0 -> AlertDialog.Builder(this).setTitle(getString(R.string.no_local_computer_found))
+                            .setMessage(getString(R.string.start_the_desktop_companion_on_the_same))
+                            .setPositiveButton(getString(R.string.ok), null).show()
                         1 -> select(hosts.single())
-                        else -> AlertDialog.Builder(this).setTitle("Choose a computer")
+                        else -> AlertDialog.Builder(this).setTitle(getString(R.string.choose_a_computer))
                             .setItems(hosts.toTypedArray()) { _, i -> select(hosts[i]) }.show()
                     }
                 }
             }
         }
-        val pin = field("Certificate fingerprint", fields, value = saved?.optString("fingerprint").orEmpty())
-        val token = field("Pairing key", fields, true)
-        form("Local Computer", fields) {
+        val pin = field(getString(R.string.certificate_fingerprint), fields, value = saved?.optString("fingerprint").orEmpty())
+        val token = field(getString(R.string.pairing_key), fields, true)
+        form(getString(R.string.local_computer), fields) {
             s.configureFromPhone("desktop", mapOf("host" to host.text.toString().trim(), "port" to port.text.toString().trim(),
                 "fingerprint" to pin.text.toString().trim(), "token" to token.text.toString().trim()))
             token.text.clear(); paired()
         }
     }
     private fun help() {
-            AlertDialog.Builder(this).setTitle("Physical board help")
-                .setMessage("Dim green marks the board boundary and a missing black stone. White marks a missing white stone. Hold White for four red suggestions. Tap White for blue policy probability. Tap Black for searched move quality (green, yellow, red). Hold Black for estimated ownership (green Black, white White). Press again to hide. Heatmaps light selected empty points and the Analysis screen shows all available marks. Follow the screen for stone removal.")
-                .setPositiveButton("OK", null).show()
+            AlertDialog.Builder(this).setTitle(getString(R.string.physical_board_help))
+                .setMessage(getString(R.string.dim_green_marks_the_board_boundary_and))
+                .setPositiveButton(getString(R.string.ok), null).show()
     }
     private fun match(s: TrainingService) {
         if (page == "Match") {
             playerPanels.addAll(gamePlayerPanels())
         } else {
             val tabs = row()
-            for (name in listOf("Best", "Policy", "Quality", "Ownership", "Winrate")) {
-                analysisTabs[name] = rowButton(tabs, name, if (name == "Ownership") 1.4f else 1f, 11f) {
+            val labels = listOf(R.string.best, R.string.policy, R.string.quality, R.string.ownership, R.string.winrate)
+            for ((index, name) in listOf("Best", "Policy", "Quality", "Ownership", "Winrate").withIndex()) {
+                analysisTabs[name] = rowButton(tabs, getString(labels[index]), if (name == "Ownership") 1.4f else 1f, 11f) {
                     analysisPoint = null
                     if (name == "Winrate") {
                         if (!s.showWinrate) s.toggleWinrate()
@@ -717,20 +771,20 @@ class MainActivity : AppCompatActivity() {
                 dock.addView(status)
             }
             teachingAlert = text("").apply { textSize = 14f; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-            keepMove = button("Keep my move") { s.keepTeachingMove() }
+            keepMove = button(getString(R.string.keep_my_move)) { s.keepTeachingMove() }
             row(dock).also {
-                moveButtons.add(rowButton(it, "Undo") { s.action("undo") })
-                moveButtons.add(rowButton(it, "Pass") { s.action("pass") })
-                moveButtons.add(rowButton(it, "Resign", dangerous = true) { resign(s) })
+                moveButtons.add(rowButton(it, getString(R.string.undo)) { s.action("undo") })
+                moveButtons.add(rowButton(it, getString(R.string.pass)) { s.action("pass") })
+                moveButtons.add(rowButton(it, getString(R.string.resign), dangerous = true) { resign(s) })
             }
-            resultButton = button("Score game", dock) { if (s.finishedGame) go("Result") else scoring(s) }
+            resultButton = button(getString(R.string.score_game), dock) { if (s.finishedGame) go("Result") else scoring(s) }
         } else {
             val graphPanel = column().apply {
                 background = shape(palette.surface, palette.border)
                 setPadding(dp(8), dp(3), dp(8), dp(3))
             }
             body.addView(graphPanel)
-            winrateLabel = text("Winrate", graphPanel).apply { textSize = 13f }
+            winrateLabel = text(getString(R.string.winrate), graphPanel).apply { textSize = 13f }
             winrateGraph = WinrateGraph(this, palette.jade, palette.muted).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
@@ -744,39 +798,39 @@ class MainActivity : AppCompatActivity() {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }
             analysisBar = row(report)
-            button("Analysis tools", report) {
-                AlertDialog.Builder(this).setTitle("Analysis tools")
-                    .setItems(arrayOf("Suggested sequences", "Regional analysis · Local")) { _, i ->
+            button(getString(R.string.analysis_tools), report) {
+                AlertDialog.Builder(this).setTitle(getString(R.string.analysis_tools))
+                    .setItems(arrayOf(getString(R.string.suggested_sequences), getString(R.string.regional_analysis_local))) { _, i ->
                         safe { studyUi.matchAnalysis(s, i == 1) }
                     }.show()
             }
             if (s.review || s.desktop?.optBoolean("review") == true) {
                 row().also {
-                    rowButton(it, "Previous") { s.reviewStep(-1) }
-                    rowButton(it, "Next") { s.reviewStep(1) }
+                    rowButton(it, getString(R.string.previous)) { s.reviewStep(-1) }
+                    rowButton(it, getString(R.string.next)) { s.reviewStep(1) }
                 }
             } else if (!s.finishedGame) {
-                undoFromAnalysis = button("Go back in match") {
+                undoFromAnalysis = button(getString(R.string.go_back_in_match)) {
                     val current = if (s.remoteGame) s.game?.moves?.size ?: 0 else s.desktop?.optInt("depth") ?: 0
                     fun rewind(toMove: Int? = null) {
                         s.action("undo", toMove = toMove) { ok -> if (ok) go("Match") else showNotice(s) }
                     }
                     if (current > 0 && (s.remoteGame || s.desktop?.optJSONObject("capabilities")?.optBoolean("undo_to") == true)) {
                         val panel = column()
-                        text("Choose a move to return to. Then match the physical board to the marked position.", panel)
+                        text(getString(R.string.choose_a_move_to_return_to_then), panel)
                         val picker = NumberPicker(this).apply {
                             minValue = 0; maxValue = current - 1; wrapSelectorWheel = false; value = current - 1
-                            contentDescription = "Move number"
+                            contentDescription = getString(R.string.move_number)
                         }
                         panel.addView(picker, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER })
-                        AlertDialog.Builder(this).setTitle("Go back to move").setView(panel)
-                            .setNegativeButton("Cancel", null).setPositiveButton("Go back") { _, _ ->
+                        AlertDialog.Builder(this).setTitle(getString(R.string.go_back_to_move)).setView(panel)
+                            .setNegativeButton(getString(R.string.cancel), null).setPositiveButton(getString(R.string.go_back)) { _, _ ->
                                 safe { rewind(picker.value) }
                             }.show()
                     } else rewind()
                 }
             }
-            retryAnalysis = button("Analyze position") {
+            retryAnalysis = button(getString(R.string.analyze_position)) {
                 withComputer(s, s.profile == "desktop" && !s.desktopConnected) {
                     if (s.profile == "desktop" && !s.desktopConnected) {
                         val record = requireNotNull(s.desktop?.optJSONObject("record"))
@@ -833,7 +887,7 @@ class MainActivity : AppCompatActivity() {
             panel.tag = active
             panel.background = shape(if (active) palette.jadeSurface else palette.surface, if (active) palette.jade else palette.border)
             (panel.getChildAt(0) as TextView).apply {
-                showText(if (color == 1) "●  Black" else "○  White")
+                showText(if (color == 1) getString(R.string.black) else getString(R.string.white))
                 setTextColor(if (active) palette.jade else palette.muted)
             }
         }
@@ -845,17 +899,17 @@ class MainActivity : AppCompatActivity() {
         if (text.toString() != value) text = value
     }
     private fun resign(s: TrainingService) {
-        val dialog = AlertDialog.Builder(this).setTitle("Resign this game?")
-            .setMessage("Your opponent wins. The game will be saved.")
-            .setNegativeButton("Cancel", null).setPositiveButton("Resign", null).show()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.resign_this_game))
+            .setMessage(getString(R.string.your_opponent_wins_the_game_will_be))
+            .setNegativeButton(getString(R.string.cancel), null).setPositiveButton(getString(R.string.resign), null).show()
         val confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         val cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
         fun failed(message: String) {
-            dialog.setMessage(message.ifBlank { "Unable to confirm resignation. Check the connection and try again." })
+            dialog.setMessage(message.ifBlank { getString(R.string.unable_to_confirm_resignation_check_the_connection) })
             dialog.setCancelable(true); confirm.isEnabled = true; cancel.isEnabled = true
         }
         confirm.setOnClickListener {
-            dialog.setMessage("Saving the result…")
+            dialog.setMessage(getString(R.string.saving_the_result))
             dialog.setCancelable(false); confirm.isEnabled = false; cancel.isEnabled = false
             try { s.action("resign") { ok -> if (ok) { dialog.dismiss(); go("Result") } else failed(s.notice) } }
             catch (e: Exception) { failed(e.message.orEmpty()) }
@@ -871,6 +925,8 @@ class MainActivity : AppCompatActivity() {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = selected(position)
         }
     }
+
+    private fun GameRules.title() = getString(if (this == GameRules.JAPANESE) R.string.japanese else R.string.chinese_rules)
 
     private fun newGame(s: TrainingService) {
         var provider = s.profile
@@ -888,7 +944,7 @@ class MainActivity : AppCompatActivity() {
         var year = uiPrefs.getString("proYear", "1950").orEmpty()
         var ranked = uiPrefs.getBoolean("v05.ranked", true)
         var teaching = uiPrefs.getBoolean("v05.teaching", false)
-        val teachingModes = linkedMapOf("interactive" to "Interactive", "feedback" to "Feedback only", "review" to "Review afterward")
+        val teachingModes = linkedMapOf("interactive" to getString(R.string.interactive), "feedback" to getString(R.string.feedback_only), "review" to getString(R.string.review_afterward))
         var behavior = uiPrefs.getString("teachingBehavior", "interactive") ?: "interactive"
         var threshold = uiPrefs.getString("v04.threshold", "3.0")?.toDoubleOrNull() ?: 3.0
         var depth = s.depth
@@ -897,12 +953,12 @@ class MainActivity : AppCompatActivity() {
         val fields = column()
         scroll.addView(fields)
         lateinit var dialog: android.app.Dialog
-        title(root, "New game") { dialog.dismiss() }
+        title(root, getString(R.string.new_game_detail)) { dialog.dismiss() }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val notice = text("", root).apply { textSize = 13f; setTextColor(palette.warning); visibility = View.GONE }
-        val localHelp = button("How to start Local Computer", root) { localComputerHelp() }
+        val localHelp = button(getString(R.string.how_to_start_local_computer), root) { localComputerHelp() }
             .apply { visibility = View.GONE }
-        val start = button("Start game", root) {}.apply { style(this, primary = true); textSize = 18f; minHeight = dp(54) }
+        val start = button(getString(R.string.start_game), root) {}.apply { style(this, primary = true); textSize = 18f; minHeight = dp(54) }
 
         fun heading(value: String) {
             text(value, fields).apply {
@@ -917,7 +973,7 @@ class MainActivity : AppCompatActivity() {
             }
             form(name, numberFields) {
                 val value = entry.text.toString().toDoubleOrNull()
-                require(value != null && value in min..max) { "Enter a value between $min and $max" }
+                require(value != null && value in min..max) { getString(R.string.enter_a_value_between_and, min.toString(), max.toString()) }
                 set(value)
             }
         }
@@ -927,7 +983,7 @@ class MainActivity : AppCompatActivity() {
             val local = provider == "desktop"
             if (!local && handicap > 0) { handicap = 0; komi = rules.defaultKomi }
             val kaTrain = local && engine == "katrain"
-            heading("Board size")
+            heading(getString(R.string.board_size))
             row(fields).also { sizes ->
                 for (n in listOf(9, 13, 19)) {
                     val tile = rowButton(sizes, "$n×$n", selected = n == size) { size = n; draw() }
@@ -935,58 +991,58 @@ class MainActivity : AppCompatActivity() {
                     tile.setPadding(dp(7), 0, dp(5), 0)
                 }
             }
-            heading("AI provider")
+            heading(getString(R.string.ai_provider))
             row(fields).also {
-                rowButton(it, "Local Computer", 1.55f, 13f, local) { provider = "desktop"; draw() }
+                rowButton(it, getString(R.string.local_computer), 1.55f, 13f, local) { provider = "desktop"; draw() }
                 rowButton(it, "Read19", 1f, 13f, provider == "cloud") { provider = "cloud"; draw() }
                 rowButton(it, if (provider == "kifubara") "Kifubara ▾" else "Kifubara ▾", 1.05f, 13f, provider == "kifubara") {
-                    AlertDialog.Builder(this).setTitle("More providers")
-                        .setItems(arrayOf("Kifubara · Experimental", "Manage connections")) { _, i ->
+                    AlertDialog.Builder(this).setTitle(getString(R.string.more_providers))
+                        .setItems(arrayOf(getString(R.string.kifubara_experimental), getString(R.string.manage_connections))) { _, i ->
                             if (i == 0) { provider = "kifubara"; draw() } else { dialog.dismiss(); go("Connections") }
                         }.show()
                 }
             }
-            if (s.credentials.get(provider).isNullOrBlank()) button("Set up ${if (local) "Local Computer" else if (provider == "cloud") "Read19" else "Kifubara"}", fields) { configureProvider(s, provider) }
+            if (s.credentials.get(provider).isNullOrBlank()) button(getString(R.string.set_up, if (local) getString(R.string.local_computer) else if (provider == "cloud") "Read19" else "Kifubara"), fields) { configureProvider(s, provider) }
             if (local) {
-                heading("Engine")
+                heading(getString(R.string.engine))
                 row(fields).also {
                     rowButton(it, "KataGo", selected = !kaTrain) { engine = "katago"; draw() }
                     rowButton(it, "KaTrain", selected = kaTrain) { engine = "katrain"; draw() }
                 }
             }
             if (kaTrain) {
-                button("Playing style · ${opponentStyles[style]}  ›", fields) {
-                    val styles = arrayOf("Standard · Select strength or approximate rank",
-                        "Human-like · Human SL rank profile", "Simple · Prefer settled positions",
-                        "Territory · Secure points", "Influence · Build outside strength",
-                        "Historical Pro · Human SL era profile", "KataJigo · Aim to win by half a point")
-                    AlertDialog.Builder(this).setTitle("KaTrain playing style").setItems(styles) { _, i ->
+                button(getString(R.string.playing_style, getString(opponentStyles.getValue(style))), fields) {
+                    val styles = arrayOf(getString(R.string.standard_select_strength_or_approximate_rank),
+                        getString(R.string.human_like_human_sl_rank_profile), getString(R.string.simple_prefer_settled_positions),
+                        getString(R.string.territory_secure_points), getString(R.string.influence_build_outside_strength),
+                        getString(R.string.historical_pro_human_sl_era_profile), getString(R.string.katajigo_aim_to_win_by_half_a))
+                    AlertDialog.Builder(this).setTitle(getString(R.string.katrain_playing_style)).setItems(styles) { _, i ->
                         style = opponentStyles.keys.elementAt(i)
                         draw()
                     }.show()
                 }
-                if (style == "pro") button("Professional games · $year  ›", fields) {
+                if (style == "pro") button(getString(R.string.professional_games, year), fields) {
                     val years = arrayOf("1850", "1900", "1950", "1990", "2010", "2020")
-                    AlertDialog.Builder(this).setTitle("Human SL era").setItems(years) { _, i ->
+                    AlertDialog.Builder(this).setTitle(getString(R.string.human_sl_era)).setItems(years) { _, i ->
                         year = years[i]; draw()
                     }.show()
                 }
             }
             if (kaTrain && (style == "human" || style.isEmpty() && ranked)) {
-                heading(if (style == "human" || rankNumber(rank) !in -2..15) "Human SL profile" else "Approximate rank")
+                heading(if (style == "human" || rankNumber(rank) !in -2..15) getString(R.string.human_sl_profile) else getString(R.string.approximate_rank))
                 row(fields).also { ranks ->
                     val defaults = listOf("16k", "10k", "7k", "3k", "1d")
                     val presets = if (rank in defaults) defaults else defaults.take(4) + rank
                     presets.forEach { value -> rowButton(ranks, value, size = 13f, selected = rank == value) { rank = value; draw() } }
                     rowButton(ranks, "+", size = 18f) {
-                        val items = arrayOf("20k", "5k", "2d", "4d", "Custom rank", "Unranked strength")
+                        val items = arrayOf("20k", "5k", "2d", "4d", getString(R.string.custom_rank), getString(R.string.unranked_strength))
                             .take(if (style == "human") 5 else 6).toTypedArray()
-                        AlertDialog.Builder(this).setTitle("Opponent rank").setItems(items) { _, i ->
+                        AlertDialog.Builder(this).setTitle(getString(R.string.opponent_rank)).setItems(items) { _, i ->
                             when (i) {
                                 4 -> {
                                     val custom = column()
-                                    val entry = field("Rank (e.g. 7k or 3d)", custom, value = rank)
-                                    form("Custom rank", custom) {
+                                    val entry = field(getString(R.string.rank_e_g_k_or_d), custom, value = rank)
+                                    form(getString(R.string.custom_rank), custom) {
                                         val value = entry.text.toString().trim().lowercase(java.util.Locale.ROOT)
                                         rankNumber(value); rank = value; draw()
                                     }
@@ -995,70 +1051,70 @@ class MainActivity : AppCompatActivity() {
                                 else -> { rank = items[i]; draw() }
                             }
                         }.show()
-                    }.contentDescription = "More ranks"
+                    }.contentDescription = getString(R.string.more_ranks)
                 }
             } else if (!kaTrain || style.isEmpty()) {
-                heading("Playing strength")
+                heading(getString(R.string.playing_strength))
                 row(fields).also {
-                    rowButton(it, "Standard", selected = strength == "full") { strength = "full"; draw() }
-                    rowButton(it, "Reduced search", selected = strength == "limited") { strength = "limited"; draw() }
-                    if (kaTrain) rowButton(it, "Ranked") { ranked = true; draw() }
+                    rowButton(it, getString(R.string.standard), selected = strength == "full") { strength = "full"; draw() }
+                    rowButton(it, getString(R.string.reduced_search), selected = strength == "limited") { strength = "limited"; draw() }
+                    if (kaTrain) rowButton(it, getString(R.string.ranked)) { ranked = true; draw() }
                 }
             }
             if (kaTrain) {
                 space(fields, 7)
                 fields.addView(Switch(this).apply {
-                    text = "Teaching"; setTextColor(palette.text); setPadding(dp(12), 0, dp(12), 0)
+                    text = getString(R.string.teaching); setTextColor(palette.text); setPadding(dp(12), 0, dp(12), 0)
                     background = shape(palette.surface, palette.border); minHeight = dp(48); isChecked = teaching
                     setOnCheckedChangeListener { _, checked -> teaching = checked; draw() }
                 }, LinearLayout.LayoutParams(-1, dp(48)))
-                if (teaching) button("Teaching · ${teachingModes[behavior]}", fields) {
-                    AlertDialog.Builder(this).setTitle("Teaching behavior")
+                if (teaching) button(getString(R.string.teaching_detail, teachingModes[behavior]), fields) {
+                    AlertDialog.Builder(this).setTitle(getString(R.string.teaching_behavior))
                         .setItems(teachingModes.values.toTypedArray()) { _, i ->
                             behavior = teachingModes.keys.elementAt(i); draw()
                         }.show()
                 }
-                if (teaching && behavior != "review") button("Mistake threshold     ${formatPoints(threshold)} points ›", fields) {
-                    numberEditor("Mistake threshold in points", threshold, 0.0, 100.0) { threshold = it; draw() }
+                if (teaching && behavior != "review") button(getString(R.string.mistake_threshold_points, formatPoints(threshold)), fields) {
+                    numberEditor(getString(R.string.mistake_threshold_in_points), threshold, 0.0, 100.0) { threshold = it; draw() }
                 }
             }
-            heading("Play as")
+            heading(getString(R.string.play_as))
             row(fields).also {
-                for ((key, title) in listOf("B" to "Black", "W" to "White", "random" to "Random")) {
+                for ((key, title) in listOf("B" to getString(R.string.black_detail), "W" to getString(R.string.white_detail), "random" to getString(R.string.random))) {
                     rowButton(it, title, selected = color == key) { color = key; draw() }
                 }
             }
-            button((if (advanced) "Hide options" else "Game options") + "  ·  ${rules.sgf}  ·  Komi ${formatPoints(komi)}", fields) { advanced = !advanced; draw() }
+            button((if (advanced) getString(R.string.hide_options) else getString(R.string.game_options)) + getString(R.string.komi, rules.title(), formatPoints(komi)), fields) { advanced = !advanced; draw() }
             if (!advanced) return
             if (local) {
-                button(if (handicap == 0) "Handicap · Even game" else "Handicap · $handicap black stones", fields) {
+                button(if (handicap == 0) getString(R.string.handicap_even_game) else getString(R.string.handicap_black_stones, handicap), fields) {
                     val counts = listOf(0) + (2..9)
-                    AlertDialog.Builder(this).setTitle("Fixed handicap")
-                        .setItems(counts.map { if (it == 0) "Even game" else "$it black stones" }.toTypedArray()) { _, i ->
+                    AlertDialog.Builder(this).setTitle(getString(R.string.fixed_handicap))
+                        .setItems(counts.map { if (it == 0) getString(R.string.even_game) else getString(R.string.black_stones, it) }.toTypedArray()) { _, i ->
                             handicap = counts[i]
                             komi = if (handicap > 0) 0.5 else rules.defaultKomi
                             draw()
                         }.show()
                 }
-                if (handicap > 0) text("Start with an empty board. Place Black on all $handicap indicated points. White plays first.", fields)
+                if (handicap > 0) text(getString(R.string.start_with_an_empty_board_place_black, handicap), fields)
             }
-            heading("Rules and komi")
+            heading(getString(R.string.rules_and_komi))
             row(fields).also {
                 GameRules.values().forEach { candidate ->
-                    rowButton(it, candidate.sgf, size = 13f, selected = candidate == rules) {
+                    rowButton(it, candidate.title(), size = 13f, selected = candidate == rules) {
                         if (rules != candidate) { rules = candidate; komi = if (handicap > 0) 0.5 else candidate.defaultKomi; draw() }
                     }
                 }
-                rowButton(it, "Komi ${formatPoints(komi)}", 1.1f, 13f) {
-                    numberEditor("Komi", komi, -100.0, 100.0) { komi = it; draw() }
+                rowButton(it, getString(R.string.komi_detail, formatPoints(komi)), 1.1f, 13f) {
+                    numberEditor(getString(R.string.komi_detail_detail), komi, -100.0, 100.0) { komi = it; draw() }
                 }
             }
-            val depths = listOf("Fast · 64 visits", "Balanced · 160 visits", "Deep · 400 visits")
-            button("Analysis depth   ·   ${depths[depth]}  ›", fields) {
-                AlertDialog.Builder(this).setTitle("Analysis depth")
+            val depths = listOf(getString(R.string.fast_visits), getString(R.string.balanced_visits), getString(R.string.deep_visits))
+            button(getString(R.string.analysis_depth_detail, depths[depth]), fields) {
+                AlertDialog.Builder(this).setTitle(getString(R.string.analysis_depth))
                     .setSingleChoiceItems(depths.toTypedArray(), depth) { picker, index ->
                         depth = index; picker.dismiss(); draw()
-                    }.setNegativeButton("Cancel", null).show()
+                    }.setNegativeButton(getString(R.string.cancel), null).show()
             }
         }
 
@@ -1087,13 +1143,13 @@ class MainActivity : AppCompatActivity() {
             start.isEnabled = false; dialog.setCancelable(false)
             localHelp.visibility = View.GONE
             notice.visibility = View.VISIBLE
-            notice.text = if (provider == "desktop") "Connecting to Local Computer…" else "Connecting…"
+            notice.text = if (provider == "desktop") getString(R.string.connecting_to_local_computer) else getString(R.string.connecting)
             fun failed(message: String) {
-                notice.text = message.ifBlank { "Check the connection and physical board." }
+                notice.text = message.ifBlank { getString(R.string.check_the_connection_and_physical_board) }
                 if (provider == "desktop") localHelp.visibility = View.VISIBLE
                 start.isEnabled = true; dialog.setCancelable(true)
             }
-            withComputer(s, provider == "desktop", { failed("Connection cancelled") }) {
+            withComputer(s, provider == "desktop", { failed(getString(R.string.connection_cancelled)) }) {
                 try {
                     s.startAgainst(provider, size, color, useTeaching, "ai:default", options, depth) { ok ->
                         if (ok) {
@@ -1119,11 +1175,11 @@ class MainActivity : AppCompatActivity() {
         if (!local) { run(); return }
         if (localDialog != null) { cancelled(); return }
         val fields = column()
-        val message = text("Connecting to Local Computer…", fields)
+        val message = text(getString(R.string.connecting_to_local_computer), fields)
         val choices = column()
         fields.addView(choices)
-        val dialog = AlertDialog.Builder(this).setTitle("Local KataGo").setView(ScrollView(this).apply { addView(fields) })
-            .setNegativeButton("Cancel", null).create()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.local_katago)).setView(ScrollView(this).apply { addView(fields) })
+            .setNegativeButton(getString(R.string.cancel), null).create()
         localDialog = dialog
         var generation = 0
         var continued = false
@@ -1137,7 +1193,7 @@ class MainActivity : AppCompatActivity() {
             val version = ++generation
             val saved = s.credentials.get("desktop")?.let(::JSONObject)
             choices.removeAllViews()
-            message.text = if (target != null || saved == null) "Looking for computers…" else "Connecting to your computer…"
+            message.text = if (target != null || saved == null) getString(R.string.looking_for_computers) else getString(R.string.connecting_to_your_computer)
             val network = runCatching { setupNetwork() }.getOrNull()
             fun pair(host: String? = null) {
                 if (current()) desktopDialog(s, host) { if (current()) attempt() }
@@ -1145,7 +1201,7 @@ class MainActivity : AppCompatActivity() {
             thread {
                 fun active() = localDialog === dialog && generation == version
                 var hosts = emptyList<Computer>()
-                var problem = "We couldn’t find your computer."
+                var problem = getString(R.string.we_couldn_t_find_your_computer)
                 fun verify(profile: JSONObject): Boolean {
                     val client = DesktopConnection(profile.getString("host"), profile.getInt("port"),
                         profile.getString("fingerprint"), profile.getString("token"))
@@ -1153,11 +1209,11 @@ class MainActivity : AppCompatActivity() {
                     while (active()) {
                         val caps = client.request(s.envelope("study_capabilities"))
                         if (!caps.optBoolean("starting")) {
-                            check(caps.optBoolean("local")) { "Start the companion with Local KataGo." }
+                            check(caps.optBoolean("local")) { getString(R.string.start_the_companion_with_local_katago) }
                             return true
                         }
-                        check(android.os.SystemClock.elapsedRealtime() < deadline) { "KataGo startup timed out." }
-                        runOnUiThread { if (current()) message.text = "Starting KataGo…" }
+                        check(android.os.SystemClock.elapsedRealtime() < deadline) { getString(R.string.katago_startup_timed_out) }
+                        runOnUiThread { if (current()) message.text = getString(R.string.starting_katago) }
                         Thread.sleep(500)
                     }
                     return false
@@ -1167,9 +1223,9 @@ class MainActivity : AppCompatActivity() {
                         try {
                             if (verify(saved)) return@runCatching saved
                         } catch (e: Exception) {
-                            if (e is javax.net.ssl.SSLException) problem = "Your computer’s identity may have changed. Check before pairing again."
-                            else if (e.message?.startsWith("Authentication") == true) problem = "Your computer no longer recognizes this board. Pair again."
-                            else if (e is java.net.SocketTimeoutException) problem = "Companion not responding."
+                            if (e is javax.net.ssl.SSLException) problem = getString(R.string.your_computer_s_identity_may_have_changed)
+                            else if (e is DesktopAuthenticationRejected) problem = getString(R.string.your_computer_no_longer_recognizes_this_board)
+                            else if (e is java.net.SocketTimeoutException) problem = getString(R.string.companion_not_responding)
                         }
                     }
                     if (network != null && active()) hosts = DesktopConnection.computers(network.address as Inet4Address, network.prefixLength, target)
@@ -1197,11 +1253,11 @@ class MainActivity : AppCompatActivity() {
                         }
                         problem = failure.message.orEmpty()
                     }
-                    message.text = if (hosts.isEmpty()) "$problem\nStart IZIS Open Companion and connect both devices to the same Wi-Fi."
-                        else (if (saved == null) "" else "$problem\n") + "Choose your computer."
+                    message.text = if (hosts.isEmpty()) getString(R.string.start_izis_open_companion_and_connect_both, problem)
+                        else (if (saved == null) "" else "$problem\n") + getString(R.string.choose_your_computer)
                     fun requestPairing(computer: Computer) {
                         choices.removeAllViews()
-                        message.text = "Requesting permission…"
+                        message.text = getString(R.string.requesting_permission)
                         var code = ""
                         thread {
                             val pairing = runCatching {
@@ -1209,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
                                     code = number
                                     runOnUiThread {
                                         if (current() && version == generation)
-                                            message.text = "Compare with ${computer.name}\n\n$number\n\nChoose Yes on your computer only if the numbers match."
+                                            message.text = getString(R.string.compare_with_choose_yes_on_your_computer, computer.name, number)
                                     }
                                 }
                             }
@@ -1217,42 +1273,42 @@ class MainActivity : AppCompatActivity() {
                                 if (!current() || version != generation) return@finish
                                 val paired = pairing.getOrNull()
                                 if (paired == null) {
-                                    message.text = "Connection declined, busy or expired. Check Companion and retry in ten seconds."
-                                    button("Retry", choices) { attempt() }
+                                    message.text = getString(R.string.connection_declined_busy_or_expired_check_companion)
+                                    button(getString(R.string.retry), choices) { attempt() }
                                 } else {
-                                    message.text = "Did ${computer.name} show the same number?\n\n$code"
-                                    button("Numbers match · Connect", choices) {
-                                        check(saved?.toString() == s.credentials.get("desktop")) { "Connection changed. Retry." }
+                                    message.text = getString(R.string.did_show_the_same_number, computer.name, code)
+                                    button(getString(R.string.numbers_match_connect), choices) {
+                                        check(saved?.toString() == s.credentials.get("desktop")) { getString(R.string.connection_changed_retry) }
                                         s.configureDesktop(paired)
                                         attempt()
                                     }
-                                    button("Different numbers · Reject", choices) { dialog.dismiss() }
+                                    button(getString(R.string.different_numbers_reject), choices) { dialog.dismiss() }
                                 }
                             }
                         }
                     }
                     hosts.forEachIndexed { index, computer ->
-                        if (computer.pin.isEmpty()) text("Update the older Companion to use code pairing.", choices)
-                        else button("Connect · ${computer.name}" + if (hosts.count { it.name == computer.name } > 1) " (${index+1})" else "", choices) {
+                        if (computer.pin.isEmpty()) text(getString(R.string.update_the_older_companion_to_use_code), choices)
+                        else button(getString(R.string.connect, computer.name) + if (hosts.count { it.name == computer.name } > 1) " (${index+1})" else "", choices) {
                             if (saved == null) requestPairing(computer)
-                            else AlertDialog.Builder(this).setTitle("Replace the saved connection?")
-                                .setMessage("This may be a different computer. Continue only if you recognize it and can compare both screens.")
-                                .setNegativeButton("Cancel", null)
-                                .setPositiveButton("Pair again") { _, _ -> if (current()) requestPairing(computer) }.show()
+                            else AlertDialog.Builder(this).setTitle(getString(R.string.replace_the_saved_connection))
+                                .setMessage(getString(R.string.this_may_be_a_different_computer_continue))
+                                .setNegativeButton(getString(R.string.cancel), null)
+                                .setPositiveButton(getString(R.string.pair_again)) { _, _ -> if (current()) requestPairing(computer) }.show()
                         }
                     }
-                    button("Retry", choices) { attempt() }
-                    button("Installation guide · QR", choices) { localComputerHelp() }
-                    button("Advanced setup", choices) {
+                    button(getString(R.string.retry), choices) { attempt() }
+                    button(getString(R.string.installation_guide_qr), choices) { localComputerHelp() }
+                    button(getString(R.string.advanced_setup), choices) {
                         val content = column()
-                        val host = field("Computer address on this Wi-Fi", content)
+                        val host = field(getString(R.string.computer_address_on_this_wi_fi), content)
                         host.inputType = InputType.TYPE_CLASS_PHONE
-                        AlertDialog.Builder(this).setTitle("Find by address").setView(content)
-                            .setNegativeButton("Cancel", null)
-                            .setNeutralButton("Legacy setup") { _, _ -> pair() }
-                            .setPositiveButton("Find") { _, _ -> safe {
+                        AlertDialog.Builder(this).setTitle(getString(R.string.find_by_address)).setView(content)
+                            .setNegativeButton(getString(R.string.cancel), null)
+                            .setNeutralButton(getString(R.string.legacy_setup)) { _, _ -> pair() }
+                            .setPositiveButton(getString(R.string.find)) { _, _ -> safe {
                                 val ip = host.text.toString().trim()
-                                require(android.util.Patterns.IP_ADDRESS.matcher(ip).matches() && ':' !in ip) { "Check the computer address." }
+                                require(android.util.Patterns.IP_ADDRESS.matcher(ip).matches() && ':' !in ip) { getString(R.string.check_the_computer_address) }
                                 attempt(java.net.InetAddress.getByName(ip) as Inet4Address)
                             } }.show()
                     }
@@ -1268,7 +1324,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun localComputerHelp() = websiteOnPhone("Install and run Local KataGo",
+    private fun localComputerHelp() = websiteOnPhone(getString(R.string.install_and_run_local_katago),
         "https://github.com/pedante/IZIS-Open/blob/smart-go-v0.9.2/smart-go/desktop/QUICKSTART.md")
     private data class ScreenPosition(
         val size: Int, val rules: GameRules, val komi: Double, val stones: IntArray, val physical: IntArray?,
@@ -1297,7 +1353,7 @@ class MainActivity : AppCompatActivity() {
         val human = if (record.optJSONObject("players")?.optJSONObject("B")?.optString("player_type") == "player:human") 1 else 2
         val settings = record.optJSONObject("smartgo")
         val opponent = if (settings?.optString("program") == "katrain") {
-            settings.opponentName()
+            settings.opponentName(this)
         } else "KataGo"
         val rules = runCatching { GameRules.read(state.optString("game_rules", "Japanese")) }.getOrDefault(GameRules.JAPANESE)
         val physical = s.hardware.observed?.let { observed ->
@@ -1313,17 +1369,17 @@ class MainActivity : AppCompatActivity() {
     internal fun chooseOpponentSpeed(current: String?, selected: (OpponentSpeed) -> Unit) {
         val options = OpponentSpeed.entries
         val checked = options.indexOfFirst { it.name == current }
-        AlertDialog.Builder(this).setTitle("AI playing speed · next search")
-            .setSingleChoiceItems(options.map { "${it.label} · up to ${it.visits} visits" }.toTypedArray(), checked) { dialog, index ->
+        AlertDialog.Builder(this).setTitle(getString(R.string.ai_playing_speed_next_search))
+            .setSingleChoiceItems(options.map { getString(R.string.up_to_visits, getString(it.label), it.visits) }.toTypedArray(), checked) { dialog, index ->
                 dialog.dismiss()
                 safe { selected(options[index]) }
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton(getString(R.string.cancel), null).show()
     }
 
     private fun scoring(s: TrainingService) {
         val position = screenPosition(s) ?: return
         check(s.twoPasses && s.position.ready(android.os.SystemClock.elapsedRealtime())) {
-            "Restore the physical board to the final position before scoring."
+            getString(R.string.restore_the_physical_board_to_the_final)
         }
         val dead = mutableSetOf<Int>()
         val neutral = mutableSetOf<Int>()
@@ -1333,16 +1389,16 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         val fields = scorePanel(position.size, position.stones, position.rules, position.komi, position.captures, dead, neutral,
-            "Leave the physical stones in place while marking dead groups.", feedback)
+            getString(R.string.leave_the_physical_stones_in_place_while), feedback)
         val scroll = ScrollView(this).apply { addView(fields) }
-        val dialog = AlertDialog.Builder(this).setTitle("${position.rules.sgf} scoring")
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.scoring, position.rules.title()))
             .setView(scroll)
-            .setNegativeButton("Back", null).setPositiveButton("Confirm score", null).show()
+            .setNegativeButton(getString(R.string.back), null).setPositiveButton(getString(R.string.confirm_score), null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             safe {
                 val confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 if (!s.position.ready(android.os.SystemClock.elapsedRealtime())) {
-                    feedback.text = "Put any lifted stones back and remove any extra stones. Mark dead groups on the screen only."
+                    feedback.text = getString(R.string.put_any_lifted_stones_back_and_remove)
                     feedback.visibility = View.VISIBLE
                     scroll.smoothScrollTo(0, 0)
                     return@safe
@@ -1354,9 +1410,7 @@ class MainActivity : AppCompatActivity() {
                         if (ok) { dialog.dismiss(); go("Result") }
                         else {
                             confirm.isEnabled = true
-                            feedback.text = if (s.notice.contains("physical position must match"))
-                                "The computer is still syncing the board. Leave all stones in place, wait a moment, then confirm again."
-                            else s.notice.ifBlank { "The score could not be saved. Try confirming again." }
+                            feedback.text = s.notice.ifBlank { getString(R.string.the_score_could_not_be_saved_try) }
                             feedback.visibility = View.VISIBLE
                             scroll.smoothScrollTo(0, 0)
                         }
@@ -1376,11 +1430,11 @@ class MainActivity : AppCompatActivity() {
         val totals = text("", fields)
         val territory = IntArray(stones.size)
         val territoryLabel = text("", fields)
-        text("Tap dead groups to mark them. Tap empty regions to mark them neutral.", fields).textSize = 13f
+        text(getString(R.string.tap_dead_groups_to_mark_them_tap), fields).textSize = 13f
         fun update() {
             val score = scorePosition(size, stones, rules, komi, captures, dead, neutral, territory)
-            totals.text = "Counted score · Black ${formatPoints(score.black.total(score.rules))}  ·  White ${formatPoints(score.white.total(score.rules))}"
-            territoryLabel.text = "Territory · ■ Black ${score.black.territory}   □ White ${score.white.territory}"
+            totals.text = getString(R.string.counted_score_black_white, formatPoints(score.black.total(score.rules)), formatPoints(score.white.total(score.rules)))
+            territoryLabel.text = getString(R.string.territory_black_white, score.black.territory, score.white.territory)
             board.territory = territory
             board.marked = dead; board.neutral = neutral; board.invalidate()
         }
@@ -1404,37 +1458,37 @@ class MainActivity : AppCompatActivity() {
 
     internal fun scoreReview(game: StudyGame, position: StudyPosition, estimate: String?) {
         fun show(rules: GameRules) {
-            val recorded = game.root["RE"].ifBlank { "None recorded" }
+            val recorded = game.root["RE"].ifBlank { getString(R.string.none_recorded) }
             val fields = scorePanel(game.size, position.board, rules, game.komi, position.captures, mutableSetOf(), mutableSetOf(),
-                "Provisional count at move ${position.count} · Komi ${formatPoints(game.komi)}\n" +
-                    "AI-estimated score · ${estimate ?: "Unavailable at this position"}\nOriginal recorded result · $recorded")
-            AlertDialog.Builder(this).setTitle("${rules.sgf} position count")
-                .setView(ScrollView(this).apply { addView(fields) }).setPositiveButton("Close", null).show()
+                getString(R.string.provisional_count_at_move_komi, position.count, formatPoints(game.komi)) +
+                    getString(R.string.ai_estimated_score_original_recorded_result, estimate ?: getString(R.string.unavailable_at_this_position), recorded))
+            AlertDialog.Builder(this).setTitle(getString(R.string.position_count, rules.title()))
+                .setView(ScrollView(this).apply { addView(fields) }).setPositiveButton(getString(R.string.close), null).show()
         }
         val rules = runCatching { GameRules.read(game.rules.trim()) }.getOrNull()
         when {
             rules != null -> show(rules)
-            game.rules.isBlank() -> AlertDialog.Builder(this).setTitle("The SGF does not specify rules")
-                .setItems(GameRules.entries.map { it.sgf }.toTypedArray()) { _, index -> show(GameRules.entries[index]) }
-                .setNegativeButton("Cancel", null).show()
-            else -> AlertDialog.Builder(this).setTitle("Position count unavailable")
-                .setMessage("IZIS Open Go cannot count a position under the recorded ${game.rules} rules.")
-                .setPositiveButton("Close", null).show()
+            game.rules.isBlank() -> AlertDialog.Builder(this).setTitle(getString(R.string.the_sgf_does_not_specify_rules))
+                .setItems(GameRules.entries.map { it.title() }.toTypedArray()) { _, index -> show(GameRules.entries[index]) }
+                .setNegativeButton(getString(R.string.cancel), null).show()
+            else -> AlertDialog.Builder(this).setTitle(getString(R.string.position_count_unavailable))
+                .setMessage(getString(R.string.izis_open_go_cannot_count_a_position, game.rules))
+                .setPositiveButton(getString(R.string.close), null).show()
         }
     }
 
     private fun result(s: TrainingService) {
         val position = screenPosition(s) ?: return
         val result = position.result ?: return
-        val winner = when { result.startsWith("B+") -> "Black wins"; result.startsWith("W+") -> "White wins"
-            result == "0" -> "Draw"; else -> "No result" }
-        val margin = result.substringAfter('+', "").let { if (it == "R") "by resignation" else if (it.isNotBlank()) "by $it points" else "" }
+        val winner = when { result.startsWith("B+") -> getString(R.string.black_wins); result.startsWith("W+") -> getString(R.string.white_wins)
+            result == "0" -> getString(R.string.draw); else -> getString(R.string.no_result) }
+        val margin = result.substringAfter('+', "").let { if (it == "R") getString(R.string.by_resignation) else if (it.isNotBlank()) getString(R.string.by_points, it) else "" }
         val heading = column().apply { background = shape(palette.jadeSurface, palette.jade) }
         body.addView(heading)
         space(heading, 16)
         text(winner, heading).apply { textSize = 33f; gravity = Gravity.CENTER; setTypeface(Typeface.DEFAULT, Typeface.BOLD) }
         if (margin.isNotEmpty()) text(margin, heading).apply { textSize = 20f; gravity = Gravity.CENTER; setTextColor(palette.jade) }
-        text("${position.rules.sgf} · ${position.size}×${position.size}", heading).gravity = Gravity.CENTER
+        text("${position.rules.title()} · ${position.size}×${position.size}", heading).gravity = Gravity.CENTER
         space(heading, 16)
         space(body, 16)
         fun line(label: String, black: String, white: String) {
@@ -1448,37 +1502,37 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        line("", "Black", "White")
+        line("", getString(R.string.black_detail), getString(R.string.white_detail))
         val score = position.score
         if (score != null) {
             val b = score.black; val w = score.white
-            if (score.rules == GameRules.CHINESE) line("Living stones", b.stones.toString(), w.stones.toString())
-            line("Territory", b.territory.toString(), w.territory.toString())
-            line(if (score.rules == GameRules.CHINESE) "Captures · info only" else "Captured in play", b.captured.toString(), w.captured.toString())
-            if (score.rules == GameRules.JAPANESE) line("Dead at scoring", b.dead.toString(), w.dead.toString())
-            line("Komi", "—", formatPoints(w.komi))
-            line("Final score", formatPoints(b.total(score.rules)), formatPoints(w.total(score.rules)))
+            if (score.rules == GameRules.CHINESE) line(getString(R.string.living_stones), b.stones.toString(), w.stones.toString())
+            line(getString(R.string.territory), b.territory.toString(), w.territory.toString())
+            line(if (score.rules == GameRules.CHINESE) getString(R.string.captures_info_only) else getString(R.string.captured_in_play), b.captured.toString(), w.captured.toString())
+            if (score.rules == GameRules.JAPANESE) line(getString(R.string.dead_at_scoring), b.dead.toString(), w.dead.toString())
+            line(getString(R.string.komi_detail_detail), "—", formatPoints(w.komi))
+            line(getString(R.string.final_score), formatPoints(b.total(score.rules)), formatPoints(w.total(score.rules)))
         } else {
-            line("Captures", position.captures[1].toString(), position.captures[2].toString())
-            line("Komi", "—", formatPoints(position.komi))
+            line(getString(R.string.captures), position.captures[1].toString(), position.captures[2].toString())
+            line(getString(R.string.komi_detail_detail), "—", formatPoints(position.komi))
         }
         space(body, 12)
         fun review(report: Boolean) {
             val id = if (s.remoteGame) s.game?.id else s.desktop?.optString("game_id")
-            val record = s.library.all().firstOrNull { it.legacy?.optString("id") == id } ?: error("Saved record unavailable")
+            val record = s.library.all().firstOrNull { it.legacy?.optString("id") == id } ?: error(getString(R.string.saved_record_unavailable))
             studyUi.openDetails(record)
             studyUi.openReview(s, record, report)
         }
-        button("Game performance") { review(true) }
+        button(getString(R.string.game_performance)) { review(true) }
         row().also {
-            rowButton(it, "Review game") { review(false) }
-            rowButton(it, "New game") { newGame(s) }
+            rowButton(it, getString(R.string.review_game)) { review(false) }
+            rowButton(it, getString(R.string.new_game_detail)) { newGame(s) }
         }
     }
     private fun exportFile(id: String) = java.io.File(filesDir, "export-$id.sgf")
 
     internal fun export(sgf: String) {
-        check(exportId == null && !stagingExport) { "An export is already in progress" }
+        check(exportId == null && !stagingExport) { getString(R.string.an_export_is_already_in_progress) }
         stagingExport = true
         val id = java.util.UUID.randomUUID().toString()
         val file = exportFile(id)
@@ -1514,7 +1568,7 @@ class MainActivity : AppCompatActivity() {
         val id = exportId
         exportId = null
         if (id == null) {
-            if (resultCode == RESULT_OK) safe { error("Export content unavailable") }
+            if (resultCode == RESULT_OK) safe { error(getString(R.string.export_content_unavailable)) }
             return
         }
         val file = exportFile(id)
@@ -1527,19 +1581,25 @@ class MainActivity : AppCompatActivity() {
         val app = applicationContext
         Thread {
             val result = runCatching {
-                requireNotNull(uri) { "No destination" }
+                requireNotNull(uri) { getString(R.string.no_destination) }
                 file.inputStream().use { input ->
-                    requireNotNull(resolver.openOutputStream(uri, "wt")) { "Cannot write destination" }
+                    requireNotNull(resolver.openOutputStream(uri, "wt")) { getString(R.string.cannot_write_destination) }
                         .use { input.copyTo(it) }
                 }
             }
             file.delete()
             runOnUiThread {
-                Toast.makeText(app, result.fold({ "SGF exported" }, { "Export failed. Try again." }), Toast.LENGTH_LONG).show()
+                Toast.makeText(app, result.fold({ getString(R.string.sgf_exported) }, { getString(R.string.export_failed_try_again) }), Toast.LENGTH_LONG).show()
             }
         }.start()
     }
-    private fun timestamp(ms: Long) = if (ms <= 0) "Never" else DateFormat.getDateTimeInstance().format(Date(ms))
+    private fun timestamp(ms: Long) = if (ms <= 0) getString(R.string.never) else DateFormat.getDateTimeInstance().format(Date(ms))
+    private fun instruction(step: BoardInstruction): String {
+        val color = getString(if (step.color == 1) R.string.black_stone else R.string.white_stone)
+        return if (step.message == R.string.restore_stone) getString(step.message, color, step.point)
+        else getString(step.message, step.point, color)
+    }
+
     private fun refresh() {
         val s = service ?: return
         if (page == "Review") {
@@ -1551,14 +1611,14 @@ class MainActivity : AppCompatActivity() {
             for ((view, status) in connectionSummaries) {
                 val state = status.state
                 view.text = when (state) {
-                    ConnectionState.UNTESTED -> "Ready to test"
+                    ConnectionState.UNTESTED -> getString(R.string.ready_to_test)
                     ConnectionState.CONNECTED, ConnectionState.READY -> if (status === s.desktopStatus)
-                        "Connected to " + (s.credentials.get("desktop")?.let(::JSONObject)?.optString("name", "computer") ?: "computer")
-                        else "Connected"
-                    ConnectionState.NOT_CONFIGURED -> if (status === s.desktopStatus) "Not connected" else "Account required"
-                    ConnectionState.AUTH_ERROR -> "Connection failed · Check account or pairing"
-                    ConnectionState.DISCONNECTED -> if (status.message.isBlank()) "Not connected" else "Connection failed · Retry"
-                    else -> state.label
+                        getString(R.string.connected_to) + (s.credentials.get("desktop")?.let(::JSONObject)?.optString("name", "computer") ?: "computer")
+                        else getString(R.string.connected)
+                    ConnectionState.NOT_CONFIGURED -> if (status === s.desktopStatus) getString(R.string.not_connected) else getString(R.string.account_required)
+                    ConnectionState.AUTH_ERROR -> getString(R.string.connection_failed_check_account_or_pairing)
+                    ConnectionState.DISCONNECTED -> if (status.message.isBlank()) getString(R.string.not_connected) else getString(R.string.connection_failed_retry)
+                    else -> getString(state.label)
                 }
                 view.setTextColor(if (state in listOf(ConnectionState.CONNECTED, ConnectionState.READY)) palette.jade else palette.muted)
             }
@@ -1566,7 +1626,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (page == "Connection details") {
             statusView?.text = (providers(s).map { (_, name, status) ->
-                listOf("$name · ${status.state.label}", "${status.configuration} · ${status.network}", status.message, status.quota)
+                val configured = getString(if (status.configured) R.string.configured else R.string.not_configured)
+                listOf("$name · ${getString(status.state.label)}", "$configured · ${getString(status.network)}", status.message, status.quota)
                     .filter { it.isNotBlank() }.joinToString("\n")
             } + s.notice).filter { it.isNotBlank() }.joinToString("\n\n")
             return
@@ -1575,8 +1636,8 @@ class MainActivity : AppCompatActivity() {
         val screen = screenPosition(s)
         val next = s.nextColor
         if (screen == null) {
-            statusView?.text = s.notice.ifBlank { "Start or continue a game from Home." }
-            detailsView?.text = "Open a game to see analysis."
+            statusView?.text = s.notice.ifBlank { getString(R.string.start_or_continue_a_game_from_home) }
+            detailsView?.text = getString(R.string.open_a_game_to_see_analysis)
             retryAnalysis?.isEnabled = false
             undoFromAnalysis?.isEnabled = false
             moveButtons.forEach { it.isEnabled = false }
@@ -1604,47 +1665,47 @@ class MainActivity : AppCompatActivity() {
             val evaluating = !s.remoteGame && s.desktop?.optBoolean("teaching_evaluating") == true
             val pendingCorrection = pending?.takeUnless {
                 s.position.matchesMove(if (next == "B") 1 else 2, screen.size, it.point, it.prisoners)
-            }?.let { s.position.guidance(screen.size, move = it).lineSequence().firstOrNull() }
+            }?.let { s.position.guidance(screen.size, move = it).firstOrNull()?.let(::instruction) }
             playerPanels.forEachIndexed { index, panel ->
                 val color = index + 1
                 val active = !s.finishedGame && !s.twoPasses && next == (if (color == 1) "B" else "W") &&
                     (color != screen.human || ready && !evaluating && !s.checkingPhysicalMove && s.notice.isBlank())
-                updatePlayerPanel(panel, color, active, if (color == screen.human) "You" else screen.opponent,
-                    "${screen.captures[color]} captures" + if (color == 2) "  ·  Komi ${formatPoints(screen.komi)}" else "")
+                updatePlayerPanel(panel, color, active, if (color == screen.human) getString(R.string.you) else screen.opponent,
+                    getString(R.string.captures_detail, screen.captures[color]) + if (color == 2) getString(R.string.komi_detail_detail_detail, formatPoints(screen.komi)) else "")
             }
             val status = when {
-                s.storageError -> s.notice.ifBlank { "Free storage, then retry saving." }
-                s.finishedGame -> "Game finished"
-                s.twoPasses && ready -> "Both players passed. No more moves. Select Score game."
-                s.twoPasses && physical == null -> "Both players passed. Waiting for the board before scoring."
+                s.storageError -> s.notice.ifBlank { getString(R.string.free_storage_then_retry_saving) }
+                s.finishedGame -> getString(R.string.game_finished)
+                s.twoPasses && ready -> getString(R.string.both_players_passed_no_more_moves_select)
+                s.twoPasses && physical == null -> getString(R.string.both_players_passed_waiting_for_the_board)
                 screen.size < 19 && s.hardware.observed?.withIndex()?.any { (i, stone) ->
                     val inset = (19 - screen.size) / 2
                     stone != 0 && (i % 19 !in inset until inset + screen.size || i / 19 !in inset until inset + screen.size)
-                } == true -> "Remove stones outside the ${screen.size}×${screen.size} playing area"
-                physical == null -> "Waiting for the board"
+                } == true -> getString(R.string.remove_stones_outside_the_playing_area, screen.size, screen.size)
+                physical == null -> getString(R.string.waiting_for_the_board)
                 !pendingCorrection.isNullOrBlank() -> pendingCorrection
-                captureCount > 0 -> "Remove $captureCount captured " + if (captureCount == 1) "stone" else "stones"
-                evaluating -> "Move detected. KaTrain is evaluating it. Leave the stone in place."
+                captureCount > 0 -> if (captureCount == 1) getString(R.string.remove_one_capture) else getString(R.string.remove_capture, captureCount)
+                evaluating -> getString(R.string.move_detected_katrain_is_evaluating_it_leave)
                 s.notice.isNotBlank() -> listOfNotNull(s.notice,
-                    s.position.guidance(screen.size, move = pending).lineSequence().firstOrNull()?.takeIf(String::isNotBlank))
+                    s.position.guidance(screen.size, move = pending).firstOrNull()?.let(::instruction)?.takeIf(String::isNotBlank))
                     .distinct().joinToString("\n")
-                s.checkingPhysicalMove -> if (s.remoteGame) "Checking your move…" else "The desktop companion is checking your move…"
+                s.checkingPhysicalMove -> if (s.remoteGame) getString(R.string.checking_your_move) else getString(R.string.the_desktop_companion_is_checking_your_move)
                 s.position.differs() -> {
                     val humanColor = screen.human.takeIf {
                         !s.twoPasses && next == if (it == 1) "B" else "W"
                     }
                     val guidance = s.position.guidance(screen.size, humanColor, s.automaticMoves, pending)
-                    val extra = guidance.lineSequence().count { it.startsWith("Remove extra stone") }
+                    val extra = guidance.count { it.message == R.string.extra_stone }
                     when {
-                        extra > 1 -> "Remove $extra marked stones"
-                        !s.remoteGame && guidance == "Checking your move…" -> "Waiting for the desktop companion to verify this placement…"
-                        else -> guidance.lineSequence().firstOrNull().orEmpty()
+                        extra > 1 -> getString(R.string.remove_marked_stones, extra)
+                        !s.remoteGame && guidance.singleOrNull()?.message == R.string.checking_your_move -> getString(R.string.waiting_for_the_desktop_companion_to_verify)
+                        else -> guidance.firstOrNull()?.let(::instruction).orEmpty()
                     }
                 }
-                s.twoPasses -> "Both players passed. Waiting for the final board position."
-                !humanTurn -> "AI is thinking. Leave the stones in place."
-                ready -> "Your turn. Place ${if (screen.human == 1) "Black" else "White"}."
-                else -> "Waiting for the board to settle"
+                s.twoPasses -> getString(R.string.both_players_passed_waiting_for_the_final)
+                !humanTurn -> getString(R.string.ai_is_thinking_leave_the_stones_in)
+                ready -> getString(R.string.your_turn_place, getString(if (screen.human == 1) R.string.black_stone else R.string.white_stone))
+                else -> getString(R.string.waiting_for_the_board_to_settle)
             }
             statusView?.apply { showText(status); visibility = if (status.isEmpty()) View.INVISIBLE else View.VISIBLE }
             teachingAlert?.apply {
@@ -1657,7 +1718,7 @@ class MainActivity : AppCompatActivity() {
                     (i == 2 || ready && (i != 1 || !s.twoPasses && next == (if (screen.human == 1) "B" else "W")))
             }
             resultButton?.apply {
-                showText(if (s.finishedGame) "Game result" else "Score game")
+                showText(if (s.finishedGame) getString(R.string.game_result) else getString(R.string.score_game))
                 visibility = if (s.finishedGame || s.twoPasses) View.VISIBLE else View.GONE
                 isEnabled = s.finishedGame || ready
             }
@@ -1699,7 +1760,7 @@ class MainActivity : AppCompatActivity() {
             else -> emptyList()
         }
         board.analysisMarks = ownership.orEmpty()
-        board.contentDescription = "${screen.size} by ${screen.size} Go board" + if (captureCount > 0) " · $captureCount prisoners to remove" else ""
+        board.contentDescription = getString(R.string.by_go_board, screen.size, screen.size) + if (captureCount > 0) getString(R.string.prisoners_to_remove, captureCount) else ""
         board.invalidate()
 
         if (page != "Analysis") return
@@ -1714,54 +1775,54 @@ class MainActivity : AppCompatActivity() {
         val samples = s.winrateHistory.let { if (black == null) it else it + (moveNumber to black) }
         val currentWinrate = samples[moveNumber]
         winrateLabel?.showText(when {
-            currentWinrate != null -> "Winrate · Black ${pct(currentWinrate)}   White ${pct(1 - currentWinrate)}" +
+            currentWinrate != null -> getString(R.string.winrate_black_white, pct(currentWinrate), pct(1 - currentWinrate)) +
                 (rootLead?.let { "   ·   $it" } ?: "")
-            s.waitingForAnalysis && s.analysisProblem == null -> "Winrate · Waiting for AI…"
-            else -> "Winrate · No estimate at move $moveNumber"
+            s.waitingForAnalysis && s.analysisProblem == null -> getString(R.string.winrate_waiting_for_ai)
+            else -> getString(R.string.winrate_no_estimate_at_move, moveNumber)
         })
         winrateGraph?.let { it.samples = samples; it.move = moveNumber; it.invalidate() }
         undoFromAnalysis?.isEnabled = moveNumber > 0 && !s.storageError &&
             s.position.ready(android.os.SystemClock.elapsedRealtime())
         retryAnalysis?.apply {
-            showText(if (s.analysisProblem == null) "Analyze position" else "Retry analysis")
+            showText(if (s.analysisProblem == null) getString(R.string.analyze_position) else getString(R.string.retry_analysis))
             visibility = if (display == null && (!s.waitingForAnalysis || s.analysisProblem != null)) View.VISIBLE else View.GONE
             isEnabled = true
         }
-        analysisTitle?.showText(if (selected == "Winrate") "Winrate" else mode?.label ?: "Analysis")
-        fun name(point: Int?) = if (point == null) "Pass" else "${"ABCDEFGHJKLMNOPQRST"[point % screen.size]}${point / screen.size + 1}"
+        analysisTitle?.showText(if (selected == "Winrate") getString(R.string.winrate) else mode?.label?.let(::getString) ?: getString(R.string.analysis_detail))
+        fun name(point: Int?) = if (point == null) getString(R.string.pass) else "${"ABCDEFGHJKLMNOPQRST"[point % screen.size]}${point / screen.size + 1}"
         fun details(move: SearchedMove): String = listOfNotNull(
-            move.score?.let(::scoreLeadText), move.winrate?.let { "Black ${pct(it)}" }, "${move.visits} visits",
-            if (!move.independent) "Symmetry estimate" else null).joinToString(" · ")
+            move.score?.let(::scoreLeadText), move.winrate?.let { getString(R.string.black_detail_detail, pct(it)) }, getString(R.string.visits, move.visits),
+            if (!move.independent) getString(R.string.symmetry_estimate) else null).joinToString(" · ")
         val info = when (selected) {
-            "Winrate" -> if (black == null) analysisStatus(s, "winrate", display != null) else
-                "Move $moveNumber · Estimated lead ${rootLead ?: "unavailable"}"
-            "Best" -> if (best.isEmpty()) analysisStatus(s, "best moves", display != null) else
+            "Winrate" -> if (black == null) analysisStatus(s, getString(R.string.winrate), display != null) else
+                getString(R.string.move_estimated_lead, moveNumber, rootLead ?: getString(R.string.not_available))
+            "Best" -> if (best.isEmpty()) analysisStatus(s, getString(R.string.best_moves), display != null) else
                 best.mapIndexed { i, move -> "${i+1}   ${name(move.point)}    ${details(move)}" }.joinToString("\n") +
-                (bestPass?.takeIf { pass -> best.none { it.point == pass.point } }?.let { "\nPass · " + details(it) } ?: "")
-            "Policy" -> if (policy.isNullOrEmpty()) analysisStatus(s, "policy", display != null) else "Before search\n" +
+                (bestPass?.takeIf { pass -> best.none { it.point == pass.point } }?.let { getString(R.string.pass_detail) + details(it) } ?: "")
+            "Policy" -> if (policy.isNullOrEmpty()) analysisStatus(s, getString(R.string.policy), display != null) else getString(R.string.before_search) +
                 policy.mapIndexed { i, move ->
                     val rank = if (move.point == null) "" else "${i+1}   "
                     "$rank${name(move.point)}    ${pct(move.probability)}"
                 }.joinToString("\n") + (quality.firstOrNull { it.point != null && it.point == analysisPoint }?.let {
-                    "\nSearched ${name(it.point)} · ${details(it)}" + (it.loss?.let { loss -> " · ${"%.1f".format(loss)} pts lost" } ?: "")
+                    getString(R.string.searched, name(it.point), details(it)) + (it.loss?.let { loss -> getString(R.string.pts_lost, "%.1f".format(loss)) } ?: "")
                 } ?: "")
             "Quality" -> if (quality.none { it.loss != null }) {
-                if (display == null) analysisStatus(s, "move quality", false)
-                else "No searched point estimates to compare. Try a deeper analysis in Settings."
+                if (display == null) analysisStatus(s, getString(R.string.move_quality), false)
+                else getString(R.string.no_searched_point_estimates_to_compare_try)
             } else {
                 val move = quality.firstOrNull { it.point != null && it.point == analysisPoint } ?: quality.first { it.loss != null }
-                "Estimated point loss · ${root?.optInt("visits") ?: 0} root visits\n" +
-                    "Green <1 pt   ·   Amber 1–3 pts   ·   Red ≥3 pts\n" +
-                    (if (quality.count { it.independent && it.loss != null } < 2) "One searched move. Try a deeper analysis for comparisons.\n" else "") +
-                    "${name(move.point)} · ${move.loss?.let { "%.1f pts lost".format(it) } ?: "No reliable comparison"}\n" + details(move)
+                getString(R.string.estimated_point_loss_root_visits, root?.optInt("visits") ?: 0) +
+                    getString(R.string.green_pt_amber_pts_red_pts) +
+                    (if (quality.count { it.independent && it.loss != null } < 2) getString(R.string.one_searched_move_try_a_deeper_analysis) else "") +
+                    "${name(move.point)} · ${move.loss?.let { getString(R.string.f_pts_lost).format(it) } ?: getString(R.string.no_reliable_comparison)}\n" + details(move)
             }
-            "Ownership" -> if (ownership == null) analysisStatus(s, "ownership estimate", display != null) else {
+            "Ownership" -> if (ownership == null) analysisStatus(s, getString(R.string.ownership_estimate), display != null) else {
                 val blackOwned = ownership.count { it.rgb shr 16 and 255 == 0 }
                 val whiteOwned = ownership.size - blackOwned
-                "Estimated control · Empty intersections\nBlack $blackOwned   ·   White $whiteOwned   ·   ${screen.stones.count { it == 0 } - ownership.size} uncertain" +
-                    (rootLead?.let { "\nEstimated lead · $it" } ?: "")
+                getString(R.string.estimated_control_empty_intersections_black_white_uncertain, blackOwned, whiteOwned, screen.stones.count { it == 0 } - ownership.size) +
+                    (rootLead?.let { getString(R.string.estimated_lead, it) } ?: "")
             }
-            else -> if (s.notice.isNotBlank()) s.notice else "Choose an analysis view."
+            else -> if (s.notice.isNotBlank()) s.notice else getString(R.string.choose_an_analysis_view)
         }
         detailsView?.let { if (it.text.toString() != info) it.text = info }
         val blackOwned = ownership?.count { it.rgb shr 16 and 255 == 0 } ?: 0
@@ -1777,10 +1838,10 @@ class MainActivity : AppCompatActivity() {
     private fun pct(value: Double) = "%.1f%%".format(java.util.Locale.ROOT, 100 * value)
 
     private fun analysisStatus(s: TrainingService, name: String, loaded: Boolean): String = when {
-        loaded -> "$name unavailable for this position."
+        loaded -> getString(R.string.unavailable_for_this_position, name)
         s.analysisProblem != null -> s.analysisProblem!!
-        s.waitingForAnalysis -> "Waiting for AI · ${name.lowercase(java.util.Locale.ROOT)}…"
-        else -> "Analyze this position to see ${name.lowercase(java.util.Locale.ROOT)}."
+        s.waitingForAnalysis -> getString(R.string.waiting_for_ai, name.lowercase(java.util.Locale.ROOT))
+        else -> getString(R.string.analyze_this_position_to_see, name.lowercase(java.util.Locale.ROOT))
     }
 
     private fun balance(parts: List<Pair<Double, Int>>) {
@@ -1811,8 +1872,8 @@ class MainActivity : AppCompatActivity() {
             "Home" -> Unit
             else -> { backPage(); return }
         }
-        AlertDialog.Builder(this).setTitle("Exit IZIS Open Go and release the board?")
-            .setNegativeButton("Stay", null).setPositiveButton("Exit") { _, _ -> finish() }.show()
+        AlertDialog.Builder(this).setTitle(getString(R.string.exit_izis_open_go_and_release_the))
+            .setNegativeButton(getString(R.string.stay), null).setPositiveButton(getString(R.string.exit)) { _, _ -> finish() }.show()
     }
     override fun onDestroy() { studyUi.close(); service?.recoverComputer = null; service?.changed = null; if (isFinishing) startService(Intent(this, TrainingService::class.java).setAction("stop")); if (bound) unbindService(connection); super.onDestroy() }
 }

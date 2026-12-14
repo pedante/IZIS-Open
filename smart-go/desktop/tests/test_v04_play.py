@@ -56,6 +56,8 @@ def test_teaching_attempt_is_provisional_and_requires_physical_confirmation(syst
         assert not flagged["teaching_keep_ready"]
         return
     assert flagged["depth"] == 0 and flagged["teaching_keep_ready"]
+    assert flagged["teaching_feedback"]["move"] == "D4"
+    assert flagged["teaching_feedback"]["retry"]
     assert "D4" in flagged["teaching_message"] and "Try another move." in flagged["teaching_message"]
     assert not parent.children
     link.observe([0] * 361, "test", 2)

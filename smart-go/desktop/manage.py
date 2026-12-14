@@ -12,7 +12,7 @@ import tempfile
 import time
 import zipfile
 
-from board import tr
+from board import load_language, tr
 from progress import activity, download, status
 
 ROOT = Path(__file__).resolve().parent
@@ -203,6 +203,7 @@ def uninstall(clean):
 
 def main():
     os.chdir(ROOT)
+    load_language()
     os.umask(0o077)
     if sys.argv[1:2] == ["bootstrap"]:
         python = Path(".venv/Scripts/python.exe")

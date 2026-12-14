@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import sys
 
+from board import load_language, tr
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -14,14 +16,14 @@ def optional_human_model(directory):
     try:
         return install(directory)
     except ValueError:
-        print("Ranked KataGo unavailable. Standard KataGo can still play. Restart online to install the ranked model.",
+        print(tr("Ranked KataGo unavailable. Standard KataGo can still play. Restart online to install the ranked model.", "暂时无法使用段位模式，仍可使用标准 KataGo。联网后重启即可安装段位模型。"),
               file=sys.stderr)
         return None
 
 
 def configure(runtime, katago, size, visits, backend="local", remote_url=None, human_model=None):
     if backend not in ("local", "remote"):
-        raise ValueError("Unsupported engine backend")
+        raise ValueError(tr("Unsupported engine backend", "不支持此引擎"))
     runtime = Path(runtime).resolve()
     runtime.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("KIVY_HOME", str(runtime / "kivy"))
@@ -39,26 +41,27 @@ def configure(runtime, katago, size, visits, backend="local", remote_url=None, h
         config=str(engine_cfg), max_visits=visits, fast_visits=visits,
         max_time=30, allow_recovery=False,
     )
+    config["general"]["lang"] = tr("en", "cn")
     config["game"].update(size=size, handicap=0)
     path = runtime / "config.json"
     exists = path.exists()
     if exists:
         config = json.loads(path.read_text())
         if config["game"]["size"] != size:
-            raise ValueError("Saved board size differs; use a new --runtime directory or matching --size")
+            raise ValueError(tr("Saved board size differs; use a new --runtime directory or matching --size", "已保存的棋盘路数不同。请用 --size 指定相同路数，或用 --runtime 指定新目录。"))
         if config["engine"].get("backend", "local") != backend:
-            raise ValueError("Saved engine differs; select the matching --engine or use a separate --runtime")
+            raise ValueError(tr("Saved engine differs; select the matching --engine or use a separate --runtime", "已保存的引擎不同。请用 --engine 选择相同引擎，或用 --runtime 指定新目录。"))
     if backend == "remote":
         if remote_url is not None:
             config["engine"]["remote_url"] = remote_url
         if not config["engine"].get("remote_url"):
-            raise ValueError("Read19 is not configured; run with --engine read19 --setup-read19 first")
+            raise ValueError(tr("Read19 is not configured; run with --engine read19 --setup-read19 first", "尚未配置 Read19，请先使用 --engine read19 --setup-read19。"))
         runtime.chmod(0o700)
     model_changed = False
     if human_model is not None:
         model = Path(human_model).expanduser().resolve()
         if backend != "local" or not model.is_file():
-            raise ValueError("Select an existing KataGo Human SL model with the local engine")
+            raise ValueError(tr("Select an existing KataGo Human SL model with the local engine", "请为本地引擎选择已有的 KataGo Human SL 模型。"))
         model_changed = config["engine"].get("humanlike_model") != str(model)
         config["engine"]["humanlike_model"] = str(model)
     if not exists or remote_url is not None or model_changed:
@@ -104,6 +107,7 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
         return engine
     main.make_engine = observed_engine if control_port else make_engine
     from kivy.clock import Clock
+    from katrain.gui.theme import Theme
     from katrain.core.constants import AI_DEFAULT, PLAYER_AI
     from .sync import Synchronizer
     from .physical import PhysicalBoard
@@ -117,7 +121,7 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
             if self.touch and self.touch.leased and message.replace("-", "_") not in (
                 "touch_request", "touch_analysis", "izis_tick", "update_state", "ai_move", "save_game"
             ):
-                self.log("Touchscreen owns this game; disconnect it before using desktop controls")
+                self.log(tr("Touchscreen owns this game; disconnect it before using desktop controls", "棋盘正在控制对局，请先断开连接，再使用电脑操作。"))
                 return
             super().__call__(message, *args, **kwargs)
 
@@ -154,11 +158,11 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
             self.board_link = PhysicalBoard(size)
             self.izis = Synchronizer(self, self.board_link, debounce=0.6)
             from kivy.uix.button import Button
-            self.connect_button = Button(text="Connect IZIS board", size_hint=(1, None), height=40)
+            self.connect_button = Button(font_name=Theme.DEFAULT_FONT, text=tr("Connect IZIS board", "连接 IZIS 棋盘"), size_hint=(1, None), height=40)
             self.connect_button.bind(on_release=lambda *_: self("izis_connection"))
             self.board_controls.parent.add_widget(self.connect_button)
             from kivy.uix.label import Label
-            self.izis_status = Label(text="", size_hint=(1, None), height=34)
+            self.izis_status = Label(font_name=Theme.DEFAULT_FONT, text="", size_hint=(1, None), height=34)
             self.board_controls.parent.add_widget(self.izis_status)
             if not human_only:
                 self.update_player("W", player_type=PLAYER_AI, player_subtype=AI_DEFAULT)
@@ -168,13 +172,13 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
                 self.touch = DesktopSession(self, runtime)
                 self.control_server = listener or ControlServer(self, runtime / "pairing", port=control_port)
                 self.control_server.app = self
-                pairing_button = Button(text="Advanced pairing", size_hint=(1, None), height=40)
+                pairing_button = Button(font_name=Theme.DEFAULT_FONT, text=tr("Advanced pairing", "高级配对"), size_hint=(1, None), height=40)
                 def pairing(*_):
                     import socket
                     from kivy.uix.popup import Popup
                     from kivy.uix.textinput import TextInput
 
-                    host = "This computer’s LAN address"
+                    host = tr("This computer’s LAN address", "本机局域网地址")
                     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
                         try:
                             route.connect(("192.0.2.1", 9))
@@ -182,10 +186,12 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
                         except OSError:
                             pass
                     code = self.control_server.pairing
-                    Popup(title="Pairing details for IZIS Open Go",
-                          content=TextInput(text=f"IP / hostname: {host}\nPort: {control_port}\n"
-                                                 f"SHA-256: {code['fingerprint']}\nPairing key: {code['token']}",
-                                            readonly=True), size_hint=(0.95, 0.55)).open()
+                    details = tr("IP / hostname: {}\nPort: {}\nSHA-256: {}\nPairing key: {}",
+                                 "IP / 主机名：{}\n端口：{}\nSHA-256：{}\n配对密钥：{}")
+                    Popup(title=tr("Pairing details for IZIS Open Go", "IZIS Open Go 配对信息"),
+                          title_font=Theme.DEFAULT_FONT,
+                          content=TextInput(text=details.format(host, control_port, code["fingerprint"], code["token"]),
+                                            font_name=Theme.DEFAULT_FONT, readonly=True), size_hint=(0.95, 0.55)).open()
                 pairing_button.bind(on_release=pairing)
                 self.board_controls.parent.add_widget(pairing_button)
 
@@ -195,13 +201,14 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
             else:
                 self.board_link.start()
             Clock.schedule_once(lambda dt: setattr(self.connect_button, "text",
-                                "Disconnect IZIS board" if self.board_link.active else "Connect IZIS board"), 0)
+                                tr("Disconnect IZIS board", "断开 IZIS 棋盘") if self.board_link.active else tr("Connect IZIS board", "连接 IZIS 棋盘")), 0)
             self.izis.refresh()
 
         def _do_izis_tick(self):
-            label = f"IZIS {'connected' if self.board_link.active and self.board_link.board is not None else 'disconnected'}"
-            engine = 'ready' if self.engine and self.engine.check_alive() else 'unavailable'
-            self.izis_status.text = f"{label}  ·  KataGo {engine}"
+            linked = self.board_link.active and self.board_link.board is not None
+            label = tr("connected", "已连接") if linked else tr("disconnected", "未连接")
+            engine = tr("ready", "就绪") if self.engine and self.engine.check_alive() else tr("unavailable", "不可用")
+            self.izis_status.text = f"IZIS {label}  ·  KataGo {engine}"
             if self.touch:
                 self.disabled = self.touch.leased
                 if self.touch.save_error:
@@ -209,11 +216,11 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
                         self.touch.capture()
                     except Exception:
                         self.izis.ready = False
-                        self.izis.status = "Autosave failed; check desktop storage"
+                        self.izis.status = tr("Autosave failed; check desktop storage", "自动保存失败，请检查电脑存储空间。")
                         return
             if self.game.board_size != (self.board_link.size, self.board_link.size):
                 self.izis.ready = False
-                self.izis.status = f"Restart the adapter for board size {self.game.board_size}"
+                self.izis.status = tr("Restart the adapter for board size {}", "请重启适配器以使用 {} 路棋盘").format(self.game.board_size)
                 self.board_link.display({})
                 return
             self.izis.refresh(accept_move=False)
@@ -231,7 +238,7 @@ def create_app(host, port, size, runtime, human_only=False, control_port=0, list
                     self.touch.capture()
                 except Exception:
                     self.izis.ready = False
-                    self.izis.status = "Autosave failed; check desktop storage"
+                    self.izis.status = tr("Autosave failed; check desktop storage", "自动保存失败，请检查电脑存储空间。")
 
         def _do_update_state(self, *args, **kwargs):
             if self.izis and self.game.board_size == (self.board_link.size, self.board_link.size):
@@ -306,10 +313,8 @@ def wait_for_board(runtime, port, show_pairing):
             future.set_exception(ControlError("KataGo starting. Retry when ready."))
 
     listener = ControlServer(waiting, runtime / "pairing", port=port)
-    language = Path(".izis-language")
-    print("等待棋盘连接。请在棋盘上打开 Connections，选择 Find my computer。"
-          if language.exists() and language.read_text().strip() == "2" else
-          "Waiting for your board. Open Connections on IZIS and choose Find my computer.", flush=True)
+    print(tr("Waiting for your board. Open Connections on IZIS and choose Find my computer.",
+             "等待棋盘连接。请在棋盘上打开“连接”，选择“查找我的电脑”。"), flush=True)
     try:
         start.wait()
     except KeyboardInterrupt:
@@ -319,6 +324,7 @@ def wait_for_board(runtime, port, show_pairing):
 
 
 def main():
+    load_language()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=5000)
@@ -338,24 +344,24 @@ def main():
     if args.visits < 2:
         parser.error("Use visits >= 2")
     if args.control_port and not 1024 <= args.control_port <= 65535:
-        parser.error("Control port must be 1024–65535")
+        parser.error(tr("Control port must be 1024–65535", "控制端口应在 1024 至 65535 之间"))
     if args.setup_read19 and args.engine != "read19":
         parser.error("--setup-read19 requires --engine read19")
     if args.engine == "local" and not Path(args.katago).is_file():
-        parser.error("Local mode requires an existing KataGo executable")
+        parser.error(tr("Local mode requires an existing KataGo executable", "找不到本地 KataGo，请先修复安装。"))
     url = None
     if args.setup_read19:
         import getpass
         import warnings
         from .remote import validate_read19_url
         if not sys.stdin.isatty():
-            parser.error("Run setup in your terminal so the URL can be entered without echo")
+            parser.error(tr("Run setup in your terminal so the URL can be entered without echo", "请在终端运行设置，以免显示输入的地址。"))
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
-                url = validate_read19_url(getpass.getpass("Read19 KaTrain WSS URL (hidden): "))
+                url = validate_read19_url(getpass.getpass(tr("Read19 KaTrain WSS URL (hidden): ", "Read19 KaTrain WSS 地址（不显示）：")))
         except (getpass.GetPassWarning, EOFError):
-            parser.error("Hidden input is unavailable; run setup in a private interactive terminal")
+            parser.error(tr("Hidden input is unavailable; run setup in a private interactive terminal", "无法隐藏输入，请在私人交互式终端中运行。"))
         except ValueError as exc:
             parser.error(str(exc))
     profile = args.runtime or str(ROOT / "runtime" / ("session" if args.engine == "local" else "read19"))
@@ -370,7 +376,7 @@ def main():
         human_model = args.human_model
         if args.on_demand:
             if not args.control_port or args.engine != "local":
-                parser.error("On-demand startup requires local control")
+                parser.error(tr("On-demand startup requires local control", "按需启动需启用本地控制"))
             from .human_model import NAME, SHA256, digest
             cached = ROOT / "runtime/katago" / NAME
             if not human_model and cached.is_file() and digest(cached) == SHA256:
@@ -385,7 +391,7 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
     if args.setup_read19:
-        print("Read19 profile saved privately. No cloud connection was made.")
+        print(tr("Read19 profile saved privately. No cloud connection was made.", "Read19 配置已安全保存，尚未连接云端。"))
         return
     listener = wait_for_board(runtime, args.control_port, True) if args.on_demand else None
     app = create_app(args.host, args.port, args.size, runtime, args.human_only, args.control_port, listener)

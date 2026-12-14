@@ -18,11 +18,12 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.max
 
-internal enum class OpponentSpeed(val label: String, val visits: Int, val seconds: Double) {
-    VERY_FAST("Very fast", 16, 0.35), FAST("Fast", 32, 0.75), BALANCED("Balanced", 64, 2.0), DEEP("Deep", 400, 8.0)
+internal enum class OpponentSpeed(val label: Int, val visits: Int, val seconds: Double) {
+    VERY_FAST(R.string.very_fast, 16, 0.35), FAST(R.string.fast, 32, 0.75), BALANCED(R.string.balanced, 64, 2.0), DEEP(R.string.deep, 400, 8.0)
 }
 
 class TrainingService : Service() {
+    private val localized get() = androidx.core.content.ContextCompat.getContextForLanguage(this)
     inner class LocalBinder : Binder() { val service: TrainingService get() = this@TrainingService }
     private val handler = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -49,7 +50,7 @@ class TrainingService : Service() {
     internal fun reviewQuery(query: JSONObject, completed: (Result<JSONObject>) -> Unit): () -> Unit {
         val client = desktopClient
         if (client == null) {
-            handler.post { completed(Result.failure(IllegalStateException("Configure Local Computer pairing first"))) }
+            handler.post { completed(Result.failure(IllegalStateException(localized.getString(R.string.configure_local_computer_pairing_first)))) }
             return {}
         }
         val cancelled = java.util.concurrent.atomic.AtomicBoolean()
@@ -65,7 +66,7 @@ class TrainingService : Service() {
                     if (!value.optBoolean("pending")) { response = value; break }
                     Thread.sleep(300)
                 }
-                checkNotNull(response) { "Local analysis timed out" }
+                checkNotNull(response) { localized.getString(R.string.local_analysis_timed_out) }
                 check(!response.has("error")) { response.getString("error") }
                 val analysis = response.getJSONObject("result")
                 analysis.optJSONArray("moveInfos")?.let { analysis.put("moveInfos", rankedMoves(it)) }
@@ -81,7 +82,7 @@ class TrainingService : Service() {
         val client = desktopClient
         studyIO.execute {
             val result = runCatching {
-                checkNotNull(client) { "Configure Local Computer pairing first" }
+                checkNotNull(client) { localized.getString(R.string.configure_local_computer_pairing_first) }
                 client.request(envelope("study_capabilities"))
             }
             handler.post { completed(result) }
@@ -97,7 +98,7 @@ class TrainingService : Service() {
         private set
     val remote: Read19Connection get() = if (profile == "kifubara") kifubara else cloud
     val remoteGame: Boolean get() = profile != "desktop"
-    val providerName: String get() = when (profile) { "cloud" -> "Read19"; "kifubara" -> "Kifubara"; else -> "Local computer" }
+    val providerName: String get() = when (profile) { "cloud" -> "Read19"; "kifubara" -> "Kifubara"; else -> localized.getString(R.string.local_computer_detail) }
     lateinit var hardware: BoardHardware
         private set
     val desktopStatus = ProfileStatus()
@@ -132,17 +133,37 @@ class TrainingService : Service() {
     private var analysisScreen = false
     private var analysisRequested = false
     private var markedMistake = ""
-    val teachingMessage get() = if (profile == "desktop") desktop?.optString("teaching_message").orEmpty() else ""
+    val teachingMessage: String get() {
+        val state = desktop?.takeIf { profile == "desktop" } ?: return ""
+        val data = state.optJSONObject("teaching_feedback")
+        val ui = localized
+        return when (data?.optString("kind")) {
+            "loss" -> buildList {
+                add(ui.getString(R.string.teach_loss, data.optString("move"), data.optDouble("loss")))
+                if (data.has("change")) add(ui.getString(R.string.teach_change, data.optDouble("change")))
+                if (data.has("line")) add(ui.getString(R.string.teach_line, data.optString("line")))
+                if (data.optBoolean("retry")) add(ui.getString(R.string.teach_retry))
+            }.joinToString(" ")
+            "none" -> ui.getString(R.string.teach_none)
+            "restore" -> ui.getString(R.string.teach_restore)
+            "retry" -> ui.getString(R.string.teach_again, data.optString("move"), data.optString("original"))
+            "estimate" -> ui.getString(R.string.teach_estimate)
+            "changed" -> ui.getString(R.string.teach_changed)
+            else -> if (state.optBoolean("teaching_evaluating"))
+                ui.getString(R.string.move_detected_katrain_is_evaluating_it_leave) else state.optString("teaching_message")
+        }
+    }
     val canKeepTeachingMove get() = profile == "desktop" && desktop?.optBoolean("teaching_keep_ready") == true
     val displayAnalysis: JSONObject? get() = if (remoteGame) analysis else
         desktop?.optJSONObject("position_analysis")?.takeIf { desktop?.optInt("analysis_visits") == visits }
     internal val winrateHistory get() = if (remoteGame) game?.winrates.orEmpty() else
         readWinrateHistory(desktop?.optJSONObject("winrate_history"))
     val analysisProblem: String? get() = when {
-        remoteGame && !remote.connected -> "Connect $providerName to analyze."
-        !remoteGame && !desktopConnected -> "Connect Local Computer to analyze."
-        generalFailed -> "Analysis unavailable. Tap Retry analysis."
+        remoteGame && !remote.connected -> localized.getString(R.string.connect_to_analyze, providerName)
+        !remoteGame && !desktopConnected -> localized.getString(R.string.connect_local_computer_to_analyze)
+        generalFailed -> localized.getString(R.string.analysis_unavailable_tap_retry_analysis)
         !remoteGame -> desktop?.optString("analysis_issue")?.takeIf { it.isNotBlank() }
+            ?.let { localized.getString(R.string.analysis_unavailable_tap_retry_analysis) }
         else -> null
     }
     val waitingForAnalysis get() = (analysisRequested || visualization != null || showWinrate) && displayAnalysis == null
@@ -191,7 +212,7 @@ class TrainingService : Service() {
             completed(true)
             return
         }
-        check(!resumePending && !starting && !newGamePending) { "Wait for the current game request" }
+        check(!resumePending && !starting && !newGamePending) { localized.getString(R.string.wait_for_the_current_game_request) }
         resumePending = true
         val destination = if (record.optString("profile") == "desktop") "desktop" else record.optString("provider", "cloud")
         fun done(ok: Boolean) {
@@ -224,7 +245,7 @@ class TrainingService : Service() {
                 handler.post(object : Runnable {
                     override fun run() {
                         if (!foreground || desktopGeneration != generation || SystemClock.elapsedRealtime() >= deadline) {
-                            notice = "Connect the computer to open this game."; changed?.invoke(); done(false); return
+                            notice = localized.getString(R.string.connect_the_computer_to_open_this_game); changed?.invoke(); done(false); return
                         }
                         if (!desktopConnected || desktopBusy) { handler.postDelayed(this, 100); return }
                         if (!reviewing && gameInProgress && desktop?.optString("game_id") == id) {
@@ -240,7 +261,7 @@ class TrainingService : Service() {
                     }
                 })
             } catch (e: Exception) {
-                notice = e.message ?: "Unable to open this game"
+                notice = e.message ?: localized.getString(R.string.unable_to_open_this_game)
                 changed?.invoke()
                 done(false)
             }
@@ -321,7 +342,7 @@ class TrainingService : Service() {
                 recoverComputer?.invoke()
                 return
             }
-            try { connect() } catch (e: IllegalStateException) { wantProvider = false; notice = e.message ?: "Provider unavailable" }
+            try { connect() } catch (e: IllegalStateException) { wantProvider = false; notice = e.message ?: localized.getString(R.string.provider_unavailable) }
         }
     }
     private var exitRequested = false
@@ -359,8 +380,8 @@ class TrainingService : Service() {
     override fun onCreate() {
         super.onCreate()
         credentials = Credentials(this); store = GameStore(this); library = StudyLibrary(this, store)
-        cloud = Read19Connection({ handler.post { persistUsage(); changed?.invoke() } }, { id, result -> handler.post { analysisFinished(id, result) } })
-        kifubara = Read19Connection({ handler.post { changed?.invoke() } }, { id, result -> handler.post { analysisFinished(id, result) } }, true)
+        cloud = Read19Connection({ localized.getString(it) }, { handler.post { persistUsage(); changed?.invoke() } }, { id, result -> handler.post { analysisFinished(id, result) } })
+        kifubara = Read19Connection({ localized.getString(it) }, { handler.post { changed?.invoke() } }, { id, result -> handler.post { analysisFinished(id, result) } }, true)
         hardware = BoardHardware(this, { value -> handler.post { hardwareStatus = value; changed?.invoke() } },
             { board -> handler.post { physical(board) } }, analyze = { mode -> handler.post { selectVisualization(mode) } })
         try {
@@ -368,7 +389,7 @@ class TrainingService : Service() {
             credentials.get("cloud")?.let { cloud.configure(it) }
             credentials.get("kifubara")?.let { kifubara.configure(it) }
             credentials.get("desktop")?.let { configureDesktop(JSONObject(it), false) }
-        } catch (_: Exception) { notice = "Secure storage unavailable. Replace credentials; no secrets were recovered." }
+        } catch (_: Exception) { notice = localized.getString(R.string.secure_storage_unavailable_replace_credentials_no_secrets) }
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
         profile = prefs.getString("profile", "desktop") ?: "desktop"
         depth = prefs.getInt("depth", 0).coerceIn(0, 2)
@@ -380,18 +401,22 @@ class TrainingService : Service() {
         prefs.getString("usage", null)?.let {
             try {
                 cloud.lastUsage = JSONObject(it); cloud.usageTime = prefs.getLong("usageTime", 0)
-                cloud.status.quota = usageText(cloud.lastUsage!!) + "\nLast successful value retained"
+                cloud.status.quota = usageText({ localized.getString(it) }, cloud.lastUsage!!) + localized.getString(R.string.last_successful_value_retained)
             } catch (_: Exception) {}
         }
+        updateNotification()
+        handler.post(heartbeat)
+    }
+
+    internal fun updateNotification() {
         if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("board", "IZIS Open Go board connection", NotificationManager.IMPORTANCE_LOW))
+            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("board", localized.getString(R.string.izis_open_go_board_connection), NotificationManager.IMPORTANCE_LOW))
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, TrainingService::class.java).setAction("stop"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         startForeground(1, NotificationCompat.Builder(this, "board").setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle(getString(R.string.app_name)).setContentText("Tap to return; Stop releases board access")
-            .setContentIntent(open).setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop).build())
-        handler.post(heartbeat)
+            .setContentTitle(getString(R.string.app_name)).setContentText(localized.getString(R.string.tap_to_return_stop_releases_board_access))
+            .setContentIntent(open).setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel, localized.getString(R.string.stop), stop).build())
     }
     override fun onBind(intent: Intent?): IBinder = LocalBinder()
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -410,7 +435,7 @@ class TrainingService : Service() {
     }
     fun selectProfile(value: String) {
         require(value in listOf("cloud", "desktop", "kifubara"))
-        check(!desktopConnected && !cloud.connected && !kifubara.connected && !desktopBusy) { "Disconnect before changing profile" }
+        check(!desktopConnected && !cloud.connected && !kifubara.connected && !desktopBusy) { localized.getString(R.string.disconnect_before_changing_profile) }
         cloud.disconnect(); kifubara.disconnect()
         if (profile != value) { game = null; analysis = null; playAnalysis = null; clearSuggestions() }
         profile = value
@@ -418,14 +443,14 @@ class TrainingService : Service() {
         runningGame = false; changed?.invoke()
     }
     fun configureCloud(value: String) {
-        check(!cloud.connected) { "Disconnect before replacing credentials" }
+        check(!cloud.connected) { localized.getString(R.string.disconnect_before_replacing_credentials) }
         val valid = validateCloudCredential(value)
         credentials.put("cloud", valid); cloud.configure(valid); cache.clear()
         getSharedPreferences("ui", MODE_PRIVATE).edit().remove("usage").remove("usageTime").remove("cloudCheck").apply()
         changed?.invoke()
     }
     fun configureKifubara(value: String) {
-        check(!kifubara.connected) { "Disconnect before replacing credentials" }
+        check(!kifubara.connected) { localized.getString(R.string.disconnect_before_replacing_credentials) }
         val valid = validateKifubaraUrl(value)
         credentials.put("kifubara", valid); kifubara.configure(valid); cache.clear()
     }
@@ -433,7 +458,7 @@ class TrainingService : Service() {
         if (provider == "cloud" || provider == "kifubara") {
             fields["computer"]?.let { fingerprint ->
                 val desktop = JSONObject(requireNotNull(credentials.get("desktop")))
-                require(fingerprint.matches(Regex("[a-f0-9]{64}")) && fingerprint == desktop.getString("fingerprint"))
+                require(fingerprint.matches(Regex("[a-f0-9]{64}")) && fingerprint.equals(desktop.getString("fingerprint").replace(":", ""), ignoreCase = true))
             }
             require(credentials.get(provider) == null || fields["replace"] == "yes")
         }
@@ -441,29 +466,29 @@ class TrainingService : Service() {
             "desktop" -> configureDesktop(phoneDesktopPairing(fields, credentials.get("desktop")?.let { JSONObject(it) }))
             "cloud" -> configureCloud(fields.getValue("credential"))
             "kifubara" -> configureKifubara(fields.getValue("credential"))
-            else -> error("Unknown provider")
+            else -> error(localized.getString(R.string.unknown_provider))
         }
     }
 
     fun checkProvider(value: String) {
-        check(profile == value || !desktopConnected && !remote.connected && !starting) { "Disconnect the current provider first" }
+        check(profile == value || !desktopConnected && !remote.connected && !starting) { localized.getString(R.string.disconnect_the_current_provider_first) }
         if (profile != value) selectProfile(value)
         checkConnection()
     }
     fun forgetDesktop() {
-        check(!desktopConnected && !desktopBusy && !gameInProgress) { "Close the game and disconnect first" }
+        check(!desktopConnected && !desktopBusy && !gameInProgress) { localized.getString(R.string.close_the_game_and_disconnect_first) }
         credentials.remove("desktop")
         desktopClient = null
-        desktopStatus.apply { state = ConnectionState.NOT_CONFIGURED; configuration = "Not configured"; message = ""; lastCheck = 0 }
+        desktopStatus.apply { state = ConnectionState.NOT_CONFIGURED; configured = false; message = ""; lastCheck = 0 }
         changed?.invoke()
     }
 
     fun configureDesktop(value: JSONObject, save: Boolean = true) {
-        check(!desktopConnected && !desktopBusy) { "Disconnect before replacing pairing" }
+        check(!desktopConnected && !desktopBusy) { localized.getString(R.string.disconnect_before_replacing_pairing) }
         val connection = DesktopConnection(value.getString("host"), value.getInt("port"), value.getString("fingerprint"), value.getString("token"))
         if (save) credentials.put("desktop", value.toString())
         desktopClient = connection
-        desktopStatus.apply { state = ConnectionState.UNTESTED; configuration = "Configured"; message = ""; lastCheck = 0 }
+        desktopStatus.apply { state = ConnectionState.UNTESTED; configured = true; message = ""; lastCheck = 0 }
         changed?.invoke()
     }
     fun connect() {
@@ -482,14 +507,14 @@ class TrainingService : Service() {
     fun testAnalysis() {
         if (profile == "desktop") desktopCommand("test_analysis")
         else {
-            check(queryId == null) { "Wait for the current analysis" }
+            check(queryId == null) { localized.getString(R.string.wait_for_the_current_analysis) }
             queryRevision = -1
             queryId = remote.analyze(GoGame(9).query(2))
         }
     }
     fun refreshUsage() { cloud.refreshUsage(true) }
     fun startBoard() {
-        check(!hardware.active) { "Board already active" }
+        check(!hardware.active) { localized.getString(R.string.board_already_active) }
 
         
         sync.reset(); position.reset(); stream = UUID.randomUUID().toString(); sensorSequence = 0
@@ -511,14 +536,14 @@ class TrainingService : Service() {
             handler.post {
                 releasing = false
                 sync.reset(); desktopStatus.state = if (desktopClient == null) ConnectionState.NOT_CONFIGURED else ConnectionState.DISCONNECTED
-                desktopStatus.network = "Disconnected"; desktopBusy = false
+                desktopStatus.network = R.string.disconnected; desktopBusy = false
                 changed?.invoke(); done()
             }
         }
     }
     fun closeGame(done: () -> Unit) {
         check(!storageError && !newGamePending && !starting && !endingGame && !resumePending &&
-            !desktopBusy && !checkingPhysicalMove) { "Wait for the move or save to finish before closing" }
+            !desktopBusy && !checkingPhysicalMove) { localized.getString(R.string.wait_for_the_move_or_save_to) }
         if (remoteGame && !review && game != null) {
             saveGame()
             check(!storageError) { notice }
@@ -534,7 +559,7 @@ class TrainingService : Service() {
         (if (remoteGame) game?.id else desktop?.optString("game_id"))
 
     fun deleteSaved(record: JSONObject, completed: (Boolean) -> Unit) {
-        check(!isOpen(record)) { "Close this game before deleting it" }
+        check(!isOpen(record)) { localized.getString(R.string.close_this_game_before_deleting_it) }
         if (record.optString("profile") == "desktop") {
             desktopCommand("delete_game", JSONObject().put("saved_id", record.getString("id"))) { ok ->
                 val deleted = ok && runCatching { store.delete(record) }.onFailure { notice = it.message.orEmpty() }.isSuccess
@@ -562,10 +587,10 @@ class TrainingService : Service() {
     fun desktopCommand(op: String, extra: JSONObject = JSONObject(), completed: ((Boolean) -> Unit)? = null) {
         if (releasing || !foreground) { completed?.invoke(false); return }
         if (op !in listOf("status", "acquire", "library", "delete_game") && (!desktopConnected || desktop?.has("controller_epoch") != true)) {
-            notice = "Connect IZIS Open Companion first"; changed?.invoke(); completed?.invoke(false); return
+            notice = localized.getString(R.string.connect_izis_open_companion_first); changed?.invoke(); completed?.invoke(false); return
         }
-        val connection = desktopClient ?: run { notice = "Configure desktop pairing first"; changed?.invoke(); completed?.invoke(false); return }
-        if (desktopBusy) { notice = "Desktop request in progress"; changed?.invoke(); completed?.invoke(false); return }
+        val connection = desktopClient ?: run { notice = localized.getString(R.string.configure_desktop_pairing_first); changed?.invoke(); completed?.invoke(false); return }
+        if (desktopBusy) { notice = localized.getString(R.string.desktop_request_in_progress); changed?.invoke(); completed?.invoke(false); return }
         desktopBusy = true
         val sentAt = SystemClock.elapsedRealtime()
         val version = desktopGeneration
@@ -578,7 +603,7 @@ class TrainingService : Service() {
             try {
                 val result = connection.request(request)
                 handler.post {
-                    if (version != desktopGeneration) { notice = "Request interrupted; reconnect to reconcile its outcome"; completed?.invoke(false); return@post }
+                    if (version != desktopGeneration) { notice = localized.getString(R.string.request_interrupted_reconnect_to_reconcile_its_outcome); completed?.invoke(false); return@post }
                     try {
                         if (op == "delete_game") {
                             check(result.optBoolean("deleted"))
@@ -593,7 +618,7 @@ class TrainingService : Service() {
                                 store.save(record, "desktop")
                                 savedDesktopRecord = encoded
                             }
-                            check(result.has("controller_epoch")) { "Use IZIS Open Companion" }
+                            check(result.has("controller_epoch")) { localized.getString(R.string.use_izis_open_companion) }
                             if (desktop?.optInt("revision") != result.optInt("revision") ||
                                 desktop?.optBoolean("review") != result.optBoolean("review")) analysisPositionChanged()
                             if (op == "acquire") {
@@ -601,7 +626,7 @@ class TrainingService : Service() {
                             }
                             if (desktopConnected && result.optString("controller") != "touchscreen") {
                                 desktopConnected = false; position.reset()
-                                notice = "Computer control lost. Reconnecting to reconcile the game."
+                                notice = localized.getString(R.string.computer_control_lost_reconnecting_to_reconcile_the)
                             }
                             val previous = desktop
                             desktop = result
@@ -650,23 +675,40 @@ class TrainingService : Service() {
                             updateLights()
                             desktopStatus.apply {
                                 state = if (result.optString("analysis") == "ready") ConnectionState.READY else ConnectionState.CONNECTED
-                                network = "Computer reachable"; authentication = "Paired and authenticated"
-                                analysis = "KaTrain: ${result.optBoolean("katrain")} · KataGo available: ${result.optBoolean("engine")} · ${result.optString("analysis")} · Test: ${result.optString("test_analysis")}"
+                                network = R.string.computer_reachable; authentication = localized.getString(R.string.paired_and_authenticated)
+                                analysis = localized.getString(R.string.katrain_katago_available_test,
+                                    localized.getString(if (result.optBoolean("katrain")) R.string.engine_ready else R.string.engine_missing),
+                                    localized.getString(if (result.optBoolean("engine")) R.string.engine_ready else R.string.engine_missing),
+                                    result.optString("analysis"), result.optString("test_analysis"))
                                 message = result.optString("status"); lastCheck = System.currentTimeMillis()
                             }
                             if (op == "acquire") { desktopConnected = true; getSharedPreferences("ui", MODE_PRIVATE).edit().putString("successfulProfile", "desktop").apply() }
                         }
                         notice = result.optJSONObject("proposal")?.let {
-                            if (it.optBoolean("accepted")) "" else it.optString("reason", "Move rejected; restore the accepted position")
+                            if (it.optBoolean("accepted")) "" else {
+                                val reason = when (it.optString("code")) {
+                                    "stale_game" -> R.string.stale_game
+                                    "wrong_turn" -> R.string.wrong_turn
+                                    "invalid_move" -> R.string.invalid_move
+                                    "incomplete_board" -> R.string.incomplete_board
+                                    "wrong_stones" -> R.string.wrong_stones
+                                    "unstable_board" -> R.string.unstable_board
+                                    "retry_placement" -> R.string.retry_placement
+                                    "illegal_placement" -> R.string.illegal_placement
+                                    else -> null
+                                }
+                                reason?.let(localized::getString)
+                                    ?: it.optString("reason", localized.getString(R.string.move_rejected_restore_the_accepted_position))
+                            }
                         } ?: ""
                         storageError = false
                     } catch (_: UnsupportedOperationException) {
                         desktopStatus.state = ConnectionState.UNSUPPORTED
-                        notice = "Unsupported desktop protocol; update the desktop integration"
+                        notice = localized.getString(R.string.unsupported_desktop_protocol_update_the_desktop_integration)
                         desktopStatus.message = notice
                         storageError = true
                     } catch (_: Exception) {
-                        notice = "Unable to validate or save desktop state; controls paused"
+                        notice = localized.getString(R.string.unable_to_validate_or_save_desktop_state)
                         storageError = true
                     }
                     desktopBusy = false; persistUsage(); changed?.invoke(); completed?.invoke(!storageError)
@@ -674,25 +716,27 @@ class TrainingService : Service() {
                 }
             } catch (e: Exception) {
                 handler.post {
-                    if (version != desktopGeneration) { notice = "Request interrupted; reconnect to reconcile its outcome"; completed?.invoke(false); return@post }
+                    if (version != desktopGeneration) { notice = localized.getString(R.string.request_interrupted_reconnect_to_reconcile_its_outcome); completed?.invoke(false); return@post }
                     desktopBusy = false
                     if (op in listOf("new", "analyze", "delete_game", "library", "finish", "opponent_speed") && e is DesktopCommandRejected) {
                         if (op == "analyze") generalFailed = true
-                        notice = e.message.orEmpty()
+                        notice = if (op == "finish" && e.message.orEmpty().contains("physical position must match"))
+                            localized.getString(R.string.the_computer_is_still_syncing_the_board) else e.message.orEmpty()
                         changed?.invoke(); completed?.invoke(false); return@post
                     }
                     position.reset(); clearSuggestions(); reconnectAt = SystemClock.elapsedRealtime() + 2500
                     desktopConnected = false // Reacquire authoritative state before any further mutation.
                     val message = e.message.orEmpty()
                     desktopStatus.state = when {
-                        message.startsWith("Authentication") -> ConnectionState.AUTH_ERROR
+                        e is DesktopAuthenticationRejected -> ConnectionState.AUTH_ERROR
                         e is javax.net.ssl.SSLException -> ConnectionState.AUTH_ERROR
                         e is java.io.IOException -> ConnectionState.DISCONNECTED
                         else -> ConnectionState.BUSY
                     }
                     notice = when (e) {
-                        is javax.net.ssl.SSLException -> "Computer identity changed. Check your computer before pairing again."
-                        is java.io.IOException -> if (op in listOf("new", "physical_proposal", "resign", "finish")) "Request outcome unknown; reconnect to reconcile before continuing." else "Computer unreachable; saved game retained. Check the network."
+                        is DesktopAuthenticationRejected -> localized.getString(R.string.status_auth)
+                        is javax.net.ssl.SSLException -> localized.getString(R.string.computer_identity_changed_check_your_computer_before)
+                        is java.io.IOException -> if (op in listOf("new", "physical_proposal", "resign", "finish")) localized.getString(R.string.request_outcome_unknown_reconnect_to_reconcile_before) else localized.getString(R.string.computer_unreachable_saved_game_retained_check_the)
                         else -> message.take(200)
                     }
                     desktopStatus.message = notice; changed?.invoke(); completed?.invoke(false)
@@ -716,10 +760,10 @@ class TrainingService : Service() {
     }
     fun startGame(size: Int, color: String, teaching: Boolean, difficulty: String,
         options: JSONObject = JSONObject(), analysisDepth: Int = depth, completed: (Boolean) -> Unit) {
-        check(!starting && !newGamePending && !endingGame && !resumePending) { "Wait for the current game request to finish" }
-        check(!storageError) { "Restore storage first" }
-        if (profile == "desktop" && desktopClient == null || remoteGame && remote.status.configuration != "Configured" && !remote.connected) {
-            notice = if (profile == "desktop") "Set up Local Computer pairing in Connections." else "Set up $providerName credentials in Connections."
+        check(!starting && !newGamePending && !endingGame && !resumePending) { localized.getString(R.string.wait_for_the_current_game_request_to) }
+        check(!storageError) { localized.getString(R.string.restore_storage_first) }
+        if (profile == "desktop" && desktopClient == null || remoteGame && !remote.status.configured && !remote.connected) {
+            notice = if (profile == "desktop") localized.getString(R.string.set_up_local_computer_pairing_in_connections) else localized.getString(R.string.set_up_credentials_in_connections, providerName)
             completed(false); return
         }
         wantProvider = true; starting = true
@@ -728,34 +772,34 @@ class TrainingService : Service() {
         var attemptedBoard = false
         fun fail(message: String) { starting = false; notice = message; changed?.invoke(); completed(false) }
         try { if (profile == "desktop" && !desktopConnected || remoteGame && !remote.connected) connect() }
-        catch (e: Exception) { fail(e.message ?: "Connection failed"); return }
+        catch (e: Exception) { fail(e.message ?: localized.getString(R.string.connection_failed)); return }
         handler.post(object : Runnable {
             override fun run() {
                 if (!starting || generation != desktopGeneration || SystemClock.elapsedRealtime() > deadline) {
                     fail(if (profile == "desktop" && !desktopConnected)
-                        "Local Computer unreachable. Start the companion and try again."
-                    else "Start timed out. Check the connection and clear the physical board."); return
+                        localized.getString(R.string.local_computer_unreachable_start_the_companion_and)
+                    else localized.getString(R.string.start_timed_out_check_the_connection_and)); return
                 }
                 val connected = if (profile == "desktop") desktopConnected else remote.connected
                 if (profile == "desktop" && !connected && !desktopBusy && desktopStatus.state != ConnectionState.CONNECTING) {
                     fail(if (desktopStatus.state == ConnectionState.DISCONNECTED)
-                        "Local Computer unreachable. Start the companion and try again."
-                    else notice.ifBlank { "Check Local Computer pairing in Connections." })
+                        localized.getString(R.string.local_computer_unreachable_start_the_companion_and)
+                    else notice.ifBlank { localized.getString(R.string.check_local_computer_pairing_in_connections) })
                     return
                 }
                 if (!connected || desktopBusy) { handler.postDelayed(this, 100); return }
                 try {
                     if (!hardware.active) {
                         if (!hardware.released) { handler.postDelayed(this, 100); return }
-                        if (attemptedBoard) { fail("Board unavailable: $hardwareStatus"); return }
+                        if (attemptedBoard) { fail(localized.getString(R.string.board_unavailable, hardwareStatus)); return }
                         attemptedBoard = true
                         startBoard()
                     }
                     val observed = hardware.observed
                     if (observed == null) {
-                        notice = "Waiting for fresh board sensors"; changed?.invoke(); handler.postDelayed(this, 100); return
+                        notice = localized.getString(R.string.waiting_for_fresh_board_sensors); changed?.invoke(); handler.postDelayed(this, 100); return
                     }
-                    if (observed.any { it != 0 }) { fail("Remove all stones from the board, then tap Start again."); return }
+                    if (observed.any { it != 0 }) { fail(localized.getString(R.string.remove_all_stones_from_the_board_then)); return }
                     if (profile == "desktop" && (desktop?.optBoolean("observation_stable") != true ||
                         desktop?.optJSONArray("physical")?.length() != 0)) {
                         handler.postDelayed(this, 100); return
@@ -765,13 +809,13 @@ class TrainingService : Service() {
                         if (ok) { stream = UUID.randomUUID().toString(); sensorSequence = 0 }
                         completed(ok)
                     }
-                } catch (e: Exception) { fail(e.message ?: "Startup failed") }
+                } catch (e: Exception) { fail(e.message ?: localized.getString(R.string.startup_failed)) }
             }
         })
     }
     fun keepTeachingMove() {
-        check(canKeepTeachingMove) { "Restore the flagged placement first" }
-        check(position.stable(SystemClock.elapsedRealtime())) { "Wait for a stable placement" }
+        check(canKeepTeachingMove) { localized.getString(R.string.restore_the_flagged_placement_first) }
+        check(position.stable(SystemClock.elapsedRealtime())) { localized.getString(R.string.wait_for_a_stable_placement) }
         desktopCommand("keep_move", JSONObject().put("physical", JSONArray(position.observed!!.toList())))
     }
 
@@ -787,7 +831,7 @@ class TrainingService : Service() {
         suggestions = null
         generalFailed = false
         if (profile == "desktop" && desktop?.optBoolean("smartgo_active") != true && mode != BoardAnalysis.BEST) {
-            notice = "Update the desktop companion and start a new game for this visualization"
+            notice = localized.getString(R.string.update_the_desktop_companion_and_start_a)
         } else notice = ""
         publishSuggestions()
         updateLights()
@@ -797,7 +841,7 @@ class TrainingService : Service() {
     fun toggleWinrate() {
         if (showWinrate) { showWinrate = false; changed?.invoke(); return }
         check(analysisScreen || review || desktop?.optBoolean("review") == true || !finishedGame && !position.differs()) {
-            "Match the physical board before requesting analysis"
+            localized.getString(R.string.match_the_physical_board_before_requesting_analysis)
         }
         clearSuggestions(); showWinrate = true; generalFailed = false
         publishSuggestions(); updateLights(); changed?.invoke()
@@ -862,7 +906,7 @@ class TrainingService : Service() {
     }
     fun newGame(size: Int, color: String, teaching: Boolean, difficulty: String,
         options: JSONObject = JSONObject(), analysisDepth: Int = depth, completed: (Boolean) -> Unit = {}) {
-        check(!starting && !newGamePending) { "New game already pending" }
+        check(!starting && !newGamePending) { localized.getString(R.string.new_game_already_pending) }
         fun finished(ok: Boolean) {
             newGamePending = false
             if (ok) {
@@ -875,30 +919,30 @@ class TrainingService : Service() {
         }
         if (profile == "desktop") {
             check(!storageError)
-            check(desktopConnected) { "Connect the computer first" }
+            check(desktopConnected) { localized.getString(R.string.connect_the_computer_first) }
             check(options.length() == 0 || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v04") == true) {
-                "Update IZIS Open Companion for opponent options"
+                localized.getString(R.string.update_izis_open_companion_for_opponent_options)
             }
             check(!options.has("rules") || desktop?.optJSONObject("capabilities")?.optBoolean("smartgo_v05") == true) {
-                "Update IZIS Open Companion for custom rules"
+                localized.getString(R.string.update_izis_open_companion_for_custom_rules)
             }
             val style = options.optString("strength")
             val capabilities = desktop?.optJSONObject("capabilities")
             if (style in opponentStyles && style.isNotBlank()) {
                 check(style !in listOf("human", "pro") || capabilities?.optBoolean("human_model") == true) {
-                    "Install the optional Human SL model using the desktop guide and restart the companion."
+                    localized.getString(R.string.install_the_optional_human_sl_model_using)
                 }
                 val styles = capabilities?.optJSONArray("styles")
                 check(style == "human" || styles != null && (0 until styles.length()).any { styles.optString(it) == style }) {
-                    "Update the desktop companion to use ${opponentStyles[style]}."
+                    localized.getString(R.string.update_the_desktop_companion_to_use, localized.getString(opponentStyles.getValue(style)))
                 }
             }
             check(options.optString("teaching") !in listOf("feedback", "review") ||
                 desktop?.optJSONObject("capabilities")?.optBoolean("teaching_modes") == true) {
-                "Update the desktop companion before using this teaching mode."
+                localized.getString(R.string.update_the_desktop_companion_before_using_this)
             }
             check(options.optInt("handicap") == 0 || desktop?.optJSONObject("capabilities")?.optBoolean("fixed_handicap") == true) {
-                "Update the desktop companion before playing handicap games."
+                localized.getString(R.string.update_the_desktop_companion_before_playing_handicap)
             }
             newGamePending = true
             val generation = desktopGeneration
@@ -906,7 +950,7 @@ class TrainingService : Service() {
             val send = object : Runnable {
                 override fun run() {
                     if (generation != desktopGeneration || !desktopConnected || SystemClock.elapsedRealtime() > until) {
-                        notice = "New game not sent; reconnect and try again"; finished(false); return
+                        notice = localized.getString(R.string.new_game_not_sent_reconnect_and_try); finished(false); return
                     }
                     if (desktopBusy) { handler.postDelayed(this, 100); return }
                     val legacyFast = options.length() == 0 && getSharedPreferences("ui", MODE_PRIVATE).getBoolean("fastTesting", false)
@@ -922,14 +966,14 @@ class TrainingService : Service() {
             handler.post(send)
             return
         }
-        check(!hardware.active || hardware.observed?.all { it == 0 } == true) { "Remove all stones from the board before starting a new game" }
-        check(!storageError) { "Restore storage before starting a new game" }
-        check(difficulty == "ai:default" && (!teaching || options.length() == 0) && options.optString("strength", "full") in listOf("full", "limited")) { "This provider supports full-strength KataGo games" }
-        val human = when (color) { "B" -> 1; "W" -> 2; "random" -> if (java.security.SecureRandom().nextBoolean()) 1 else 2; else -> error("Invalid color") }
+        check(!hardware.active || hardware.observed?.all { it == 0 } == true) { localized.getString(R.string.remove_all_stones_from_the_board_before) }
+        check(!storageError) { localized.getString(R.string.restore_storage_before_starting_a_new_game) }
+        check(difficulty == "ai:default" && (!teaching || options.length() == 0) && options.optString("strength", "full") in listOf("full", "limited")) { localized.getString(R.string.this_provider_supports_full_strength_katago_games) }
+        val human = when (color) { "B" -> 1; "W" -> 2; "random" -> if (java.security.SecureRandom().nextBoolean()) 1 else 2; else -> error(localized.getString(R.string.invalid_color)) }
         position.reset()
         val rules = GameRules.read(options.optString("rules", "chinese"))
         val komi = options.optDouble("komi", rules.defaultKomi)
-        require(komi in -100.0..100.0) { "Choose a valid komi" }
+        require(komi in -100.0..100.0) { localized.getString(R.string.choose_a_valid_komi) }
         setAnalysisOptions(analysisDepth, afterEach)
         game = GoGame(size, human, teaching, komi, rules).apply { provider = profile; playingVisits = if (options.optString("strength") == "limited") 16 else 64 }; review = false; reviewSource = null
         runningGame = true; positionChanged(completedMove = false)
@@ -938,14 +982,14 @@ class TrainingService : Service() {
     }
     fun openSaved(record: JSONObject, reviewing: Boolean) {
         if (record.getString("profile") == "desktop") {
-            check(profile == "desktop") { "Select the desktop profile to resume or analyze this KaTrain game" }
+            check(profile == "desktop") { localized.getString(R.string.select_the_desktop_profile_to_resume_or) }
             desktopCommand(if (reviewing) "review" else "resume", JSONObject().put("saved_id", record.getString("id")))
             return
         }
-        check(profile == record.optString("provider", "cloud")) { "Select the saved game provider in Settings first" }
-        check(game == null || finishedGame || !hardware.active || sync.fresh(SystemClock.elapsedRealtime())) { "Resolve physical correction first" }
+        check(profile == record.optString("provider", "cloud")) { localized.getString(R.string.select_the_saved_game_provider_in_settings) }
+        check(game == null || finishedGame || !hardware.active || sync.fresh(SystemClock.elapsedRealtime())) { localized.getString(R.string.resolve_physical_correction_first) }
         val restored = GoGame.restore(record)
-        check(reviewing || restored.result == null) { "Finished game: use Review" }
+        check(reviewing || restored.result == null) { localized.getString(R.string.finished_game_use_review) }
         game = restored; review = reviewing; reviewSource = if (reviewing) record else null
         priorAnalysis = null
         reviewIndex = restored.moves.size; runningGame = !reviewing; positionChanged(save = false)
@@ -957,7 +1001,7 @@ class TrainingService : Service() {
     fun reviewStep(delta: Int) {
         if (profile == "desktop") { desktopCommand(if (delta < 0) "previous" else "next"); return }
         val source = reviewSource ?: return
-        check(!hardware.active || sync.fresh(SystemClock.elapsedRealtime())) { "Correct the physical board before navigating" }
+        check(!hardware.active || sync.fresh(SystemClock.elapsedRealtime())) { localized.getString(R.string.correct_the_physical_board_before_navigating) }
         val restored = GoGame.restore(source)
         reviewIndex = (reviewIndex + delta).coerceIn(0, restored.moves.size)
         restored.undo(restored.moves.size - reviewIndex)
@@ -989,14 +1033,14 @@ class TrainingService : Service() {
     private fun saveGame() {
         val current = game ?: return
         try { store.save(current.json().put("analysis_options", analysisOptions()), "cloud"); storageError = false }
-        catch (_: Exception) { storageError = true; runningGame = false; notice = "Autosave failed. Free storage; game remains in memory. Tap Retry save before continuing." }
+        catch (_: Exception) { storageError = true; runningGame = false; notice = localized.getString(R.string.autosave_failed_free_storage_game_remains_in) }
     }
     fun retrySave() {
-        check(remoteGame && !review && game != null) { "Open the active standalone game to retry saving" }
+        check(remoteGame && !review && game != null) { localized.getString(R.string.open_the_active_standalone_game_to_retry) }
         saveGame(); if (!storageError) runningGame = true; changed?.invoke()
     }
     fun finishScore(dead: Set<Int>, neutral: Set<Int>, completed: (Boolean) -> Unit) {
-        check(twoPasses && position.ready(SystemClock.elapsedRealtime())) { "Restore the physical board to the final position and leave the dead stones in place. Mark them on the screen, then confirm the score." }
+        check(twoPasses && position.ready(SystemClock.elapsedRealtime())) { localized.getString(R.string.restore_the_physical_board_to_the_final_detail) }
         if (remoteGame) {
             check(!review && !storageError)
             game!!.finish(dead, neutral)
@@ -1011,11 +1055,11 @@ class TrainingService : Service() {
 
     fun action(op: String, result: String? = null, score: JSONObject? = null, toMove: Int? = null,
         completed: ((Boolean) -> Unit)? = null) {
-        check(!finishedGame) { "Finished game — start a new game or review the saved record" }
+        check(!finishedGame) { localized.getString(R.string.finished_game_start_a_new_game_or) }
         val ending = op == "resign" || op == "finish"
-        check(!endingGame) { "Waiting for the game result to be saved" }
+        check(!endingGame) { localized.getString(R.string.waiting_for_the_game_result_to_be) }
         if (profile == "desktop") {
-            check(!storageError) { "Storage unavailable" }
+            check(!storageError) { localized.getString(R.string.storage_unavailable) }
             val extra = score ?: JSONObject().apply {
                 if (result != null) put("result", result)
                 if (op == "undo" && toMove != null) put("to_depth", toMove)
@@ -1028,7 +1072,7 @@ class TrainingService : Service() {
             handler.post(object : Runnable {
                 override fun run() {
                     if (generation != desktopGeneration || SystemClock.elapsedRealtime() > deadline) {
-                        notice = "The game result was not sent. Reconnect and try again."
+                        notice = localized.getString(R.string.the_game_result_was_not_sent_reconnect)
                         finished(false); return
                     }
                     if (desktopBusy) { handler.postDelayed(this, 100); return }
@@ -1037,30 +1081,30 @@ class TrainingService : Service() {
             })
             return
         }
-        val current = game ?: error("Start or resume a game")
-        check(!review && !storageError) { "Open an active game with working storage" }
-        check(ending || sync.fresh(SystemClock.elapsedRealtime())) { "Resolve physical correction before changing the game" }
+        val current = game ?: error(localized.getString(R.string.start_or_resume_a_game))
+        check(!review && !storageError) { localized.getString(R.string.open_an_active_game_with_working_storage) }
+        check(ending || sync.fresh(SystemClock.elapsedRealtime())) { localized.getString(R.string.resolve_physical_correction_before_changing_the_game) }
         when (op) {
-            "pass" -> { check(current.next == current.human) { "Wait for the engine turn" }; priorAnalysis = analysis; current.play(null) }
+            "pass" -> { check(current.next == current.human) { localized.getString(R.string.wait_for_the_engine_turn) }; priorAnalysis = analysis; current.play(null) }
             "undo" -> {
-                if (toMove != null) require(toMove in 0 until current.moves.size) { "Choose an earlier move" }
+                if (toMove != null) require(toMove in 0 until current.moves.size) { localized.getString(R.string.choose_an_earlier_move) }
                 current.undo(if (toMove != null) current.moves.size - toMove
                     else if (current.moves.lastOrNull()?.color != current.human && current.moves.size > 1) 2 else 1)
             }
             "resign" -> current.result = "${if (current.human == 1) "W" else "B"}+R"
             "finish" -> {
-                require(result != null && result.matches(Regex("(?:[BW]\\+(?:R|[0-9]+(?:\\.[0-9]+)?)|0|Void)"))) { "Enter a valid agreed result" }
+                require(result != null && result.matches(Regex("(?:[BW]\\+(?:R|[0-9]+(?:\\.[0-9]+)?)|0|Void)"))) { localized.getString(R.string.enter_a_valid_agreed_result) }
                 current.result = result
             }
-            else -> error("Unsupported command")
+            else -> error(localized.getString(R.string.unsupported_command))
         }
         positionChanged(completedMove = op == "pass")
         completed?.invoke(!storageError)
     }
     fun setThreshold(value: Double) {
         require(value.isFinite() && value in 0.0..100.0)
-        check(!review && !storageError) { "Change teaching settings in an active game" }
-        val current = game ?: error("Start a teaching game")
+        check(!review && !storageError) { localized.getString(R.string.change_teaching_settings_in_an_active_game) }
+        val current = game ?: error(localized.getString(R.string.start_a_teaching_game))
         current.threshold = value; saveGame(); changed?.invoke()
     }
     private fun acceptGamePosition(opponentMove: Int? = null) {
@@ -1108,30 +1152,30 @@ class TrainingService : Service() {
         if (remoteGame && !remote.connected) return
         try { confirmPhysicalMove() } catch (_: IllegalStateException) { /* Not a stable human proposal yet. */ }
         catch (_: IllegalArgumentException) {
-            position.submitted(); notice = "Illegal move; restore the accepted position"; changed?.invoke()
+            position.submitted(); notice = localized.getString(R.string.illegal_move_restore_the_accepted_position); changed?.invoke()
         }
     }
     private var desktopMoveInFlight: Int? = null
     val checkingPhysicalMove get() = desktopMoveInFlight != null
 
     fun confirmPhysicalMove() {
-        check(studyReview == null && !resumePending && !storageError && hardware.active) { "Wait for a connected board and active game" }
+        check(studyReview == null && !resumePending && !storageError && hardware.active) { localized.getString(R.string.wait_for_a_connected_board_and_active) }
         val now = SystemClock.elapsedRealtime()
         if (profile == "desktop") {
-            check(desktopConnected && !newGamePending) { "Reconnect and reconcile first" }
-            val state = desktop ?: error("Connect KaTrain first")
-            check(!state.optBoolean("review") && !state.optBoolean("two_passes") && state.optString("result").let { it.isEmpty() || it == "null" }) { "No active game" }
-            check(state.getJSONObject("record").getJSONObject("players").getJSONObject(state.getString("next_player")).getString("player_type") == "player:human") { "Wait for your turn" }
+            check(desktopConnected && !newGamePending) { localized.getString(R.string.reconnect_and_reconcile_first) }
+            val state = desktop ?: error(localized.getString(R.string.connect_katrain_first))
+            check(!state.optBoolean("review") && !state.optBoolean("two_passes") && state.optString("result").let { it.isEmpty() || it == "null" }) { localized.getString(R.string.no_active_game) }
+            check(state.getJSONObject("record").getJSONObject("players").getJSONObject(state.getString("next_player")).getString("player_type") == "player:human") { localized.getString(R.string.wait_for_your_turn) }
             val size = state.getJSONArray("board_size").getInt(0)
             val color = state.getString("next_player")
             val stone = if (color == "B") 1 else 2
-            check(!state.optBoolean("teaching_evaluating")) { "Wait for move evaluation" }
+            check(!state.optBoolean("teaching_evaluating")) { localized.getString(R.string.wait_for_move_evaluation) }
             val flagged = movePoint(state.optString("teaching_original"), size)
             val prisoners = pendingMove(size)?.prisoners.orEmpty()
             val point = position.proposal(stone, size, now, correction = flagged != null, allowRemoved = true, prisoners = prisoners)
-                ?.takeUnless { it == flagged } ?: error("Wait for one stable valid placement")
-            check(position.matchesMove(stone, size, point, prisoners)) { "Restore unrelated stones" }
-            check(!checkingPhysicalMove && !desktopBusy && state.optBoolean("observation_stable")) { "Wait for desktop sensor synchronization" }
+                ?.takeUnless { it == flagged } ?: error(localized.getString(R.string.wait_for_one_stable_valid_placement))
+            check(position.matchesMove(stone, size, point, prisoners)) { localized.getString(R.string.restore_unrelated_stones) }
+            check(!checkingPhysicalMove && !desktopBusy && state.optBoolean("observation_stable")) { localized.getString(R.string.wait_for_desktop_sensor_synchronization) }
             val remotePhysical = IntArray(361)
             val reported = state.getJSONArray("physical")
             for (i in 0 until reported.length()) {
@@ -1141,7 +1185,7 @@ class TrainingService : Service() {
                 check(x in 0..18 && y in 0..18)
                 remotePhysical[y * 19 + x] = if (stone.getString(2) == "B") 1 else 2
             }
-            check(remotePhysical.contentEquals(position.observed)) { "Wait for the desktop to receive this placement" }
+            check(remotePhysical.contentEquals(position.observed)) { localized.getString(R.string.wait_for_the_desktop_to_receive_this) }
             position.submitted(point, size)
             desktopMoveInFlight = point
             stage("desktop verification requested")
@@ -1151,27 +1195,27 @@ class TrainingService : Service() {
                 changed?.invoke()
             }
         } else {
-            val current = game ?: error("Start a game")
-            check(remote.connected && runningGame && !review && current.result == null && !current.twoPasses && current.next == current.human) { "Wait for your turn" }
+            val current = game ?: error(localized.getString(R.string.start_a_game))
+            check(remote.connected && runningGame && !review && current.result == null && !current.twoPasses && current.next == current.human) { localized.getString(R.string.wait_for_your_turn) }
             val predicted = pendingMove(current.size)
             val point = position.proposal(current.human, current.size, now, allowRemoved = true, prisoners = predicted?.prisoners.orEmpty())
-                ?: error("Wait for one stable valid placement")
+                ?: error(localized.getString(R.string.wait_for_one_stable_valid_placement))
             val observed = position.observed!!
-            val move = requireNotNull(predicted) { "Illegal move" }
-            check(position.matchesMove(current.human, current.size, point, move.prisoners)) { "Restore unrelated stones" }
+            val move = requireNotNull(predicted) { localized.getString(R.string.illegal_move) }
+            check(position.matchesMove(current.human, current.size, point, move.prisoners)) { localized.getString(R.string.restore_unrelated_stones) }
             priorAnalysis = analysis; current.play(point); position.submitted(); positionChanged(completedMove = true)
             physical(observed)
         }
     }
     private fun analysisQuery(forPlay: Boolean): JSONObject {
-        val current = game ?: error("Start a game")
+        val current = game ?: error(localized.getString(R.string.start_a_game))
         return current.query(if (forPlay) playingVisits else visits)
             .put("initialPlayer", "B")
             .put("overrideSettings", JSONObject().put("reportAnalysisWinratesAs", "BLACK"))
     }
 
     private fun requestGameAnalysis(forPlay: Boolean) {
-        check(remote.connected) { "Connect $providerName first" }
+        check(remote.connected) { localized.getString(R.string.connect_first, providerName) }
         val query = analysisQuery(forPlay)
         val key = "$profile:$query"
         cache[key]?.let {
@@ -1206,15 +1250,15 @@ class TrainingService : Service() {
                 } catch (_: IllegalArgumentException) {}
             }
             failedRevision = revision
-            notice = "No legal engine candidate; retry analysis"
-        } catch (_: Exception) { failedRevision = revision; notice = "Engine move unavailable; retry analysis" }
+            notice = localized.getString(R.string.no_legal_engine_candidate_retry_analysis)
+        } catch (_: Exception) { failedRevision = revision; notice = localized.getString(R.string.engine_move_unavailable_retry_analysis) }
     }
 
     private fun analysisFinished(id: String, value: JSONObject?) {
         if (id != queryId) return
         queryId = null
         if (queryRevision == -1) {
-            notice = if (value != null) "Test analysis succeeded" else "Test analysis failed; see connection status"
+            notice = if (value != null) localized.getString(R.string.test_analysis_succeeded) else localized.getString(R.string.test_analysis_failed_see_connection_status)
             changed?.invoke(); return
         }
         val key = requestKey ?: return
@@ -1225,7 +1269,7 @@ class TrainingService : Service() {
         if (value == null) {
             if (matchesGeneral) generalFailed = true
             if (matchesPlay) failedRevision = revision
-            notice = "Analysis unavailable. Check the provider status and retry."
+            notice = localized.getString(R.string.analysis_unavailable_check_the_provider_status_and)
         } else {
             if (matchesGeneral || matchesPlay)
                 game?.rememberEvaluation(value, analysisSettings(analysisQuery(matchesPlay)))
@@ -1238,7 +1282,7 @@ class TrainingService : Service() {
                 val after = value.optJSONObject("rootInfo")?.optDouble("scoreLead") ?: Double.NaN
                 val loss = scoreLoss(before, after, current.human)
                 if (loss != null && loss > current.threshold) {
-                    current.feedback = "Last move lost %.1f points. Restore the previous board and try again.".format(loss)
+                    current.feedback = localized.getString(R.string.last_move_lost_f_points_restore_the).format(loss)
                     current.undo(); positionChanged()
                 }
             }

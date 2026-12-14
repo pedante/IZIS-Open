@@ -196,6 +196,7 @@ class DesktopSession:
             winrate_history=self.winrate_history(node),
             quality=self.quality(node),
             teaching_message=self.play.message or ("Evaluating your move…" if self.play.attempt else ""),
+            teaching_feedback=self.play.feedback if self.play.message else {},
             teaching_evaluating=self.play.attempt is not None,
             teaching_attempt=self.play.attempt.move.gtp() if self.play.attempt else None,
             teaching_captures=sorted(getattr(self.play.attempt or self.play.original, "smartgo_captures", ())),
@@ -511,24 +512,24 @@ class DesktopSession:
         """Explicit confirmation on the existing authenticated KaTrain queue."""
         from katrain.core.game import IllegalMoveException, Move
 
-        def rejected(reason):
-            return dict(self.state(), proposal={"id": request["id"], "accepted": False, "reason": reason})
+        def rejected(code, reason):
+            return dict(self.state(), proposal={"id": request["id"], "accepted": False, "reason": reason, "code": code})
 
         if (request.get("controller_epoch") != self.epoch or
                 request.get("revision") != self.revision or request.get("game_id") != self.game_id):
-            return rejected("Stale controller or game; reconcile before proposing")
+            return rejected("stale_game", "Stale controller or game; reconcile before proposing")
         game = self.app.game
         node = game.current_node
         if self.review or game.end_result or passed_twice(node) or game.insert_mode or not self.app.next_player_info.human:
-            return rejected("No active human turn")
+            return rejected("wrong_turn", "No active human turn")
         point, color, grid = (request.get(k) for k in ("point", "color", "physical"))
         size = game.board_size[0]
         if (not isinstance(point, list) or len(point) != 2 or
                 any(type(v) is not int or not 0 <= v < size for v in point) or color != node.next_player):
-            return rejected("Invalid move or color")
+            return rejected("invalid_move", "Invalid move or color")
         if (not isinstance(grid, list) or len(grid) != 361 or
                 any(type(v) is not int or v not in (0, 1, 2) for v in grid)):
-            return rejected("A complete 361-position snapshot is required")
+            return rejected("incomplete_board", "A complete 361-position snapshot is required")
         offset = (19 - size) // 2
         physical = {(i % 19 - offset, i // 19 - offset): "BW"[v - 1]
                     for i, v in enumerate(grid) if v}
@@ -536,11 +537,11 @@ class DesktopSession:
         additions = {p: c for p, c in physical.items() if target.get(p) != c}
         removed = {p for p, c in target.items() if physical.get(p) != c}
         if additions != {tuple(point): color} or tuple(point) in target:
-            return rejected("Correct extra, replaced or wrong-color stones")
+            return rejected("wrong_stones", "Correct extra, replaced or wrong-color stones")
         link = self.app.board_link
         if hasattr(link, "observe") and (not link.active or link.board != physical or
                 time.monotonic() - link.received > 30 or time.monotonic() - link.changed < 0.6):
-            return rejected("Wait for a fresh stable observation")
+            return rejected("unstable_board", "Wait for a fresh stable observation")
         move = Move(tuple(point), player=color)
         try:
             with game._lock:
@@ -553,13 +554,13 @@ class DesktopSession:
                     game._calculate_groups()
             if self.play.options and self.play.options["threshold"] is not None and self.play.options.get("teaching") != "review":
                 if not self.play.propose(node, move, captures):
-                    return rejected("Remove the flagged stone and try another move, or choose Keep my move")
+                    return rejected("retry_placement", "Remove the flagged stone and try another move, or choose Keep my move")
                 return dict(self.state(), proposal={"id": request["id"], "accepted": False, "reason": ""})
             game.play(move, expected_node=node)
         except IllegalMoveException as exc:
-            return rejected(str(exc))
+            return rejected("illegal_placement", str(exc))
         if game.current_node is node:
-            return rejected("Game changed before acceptance")
+            return rejected("stale_game", "Game changed before acceptance")
         self.app.izis.refresh()
         return dict(self.state(), proposal={"id": request["id"], "accepted": True})
 

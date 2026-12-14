@@ -290,7 +290,7 @@ def main():
     print(tr("To start later, open", "以后启动请打开"), "run.bat" if manage.WIN else "./run.sh")
     if yes(tr("Start Companion now?", "现在启动电脑端？")):
         print(tr("On the board open Connections → Find my computer. Compare both numbers before approving.",
-                 "在棋盘上打开 Connections，选择 Find my computer。请确认两边数字一致后再同意。"), flush=True)
+                 "在棋盘上打开“连接”，选择“查找我的电脑”。请确认两边数字一致后再同意。"), flush=True)
         script("run")
     return 0
 

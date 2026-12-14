@@ -286,19 +286,19 @@ class GoBoardView(context: Context) : View(context) {
         val columns = BOARD_COLUMNS.take(size)
         val input = android.widget.EditText(context).apply {
             isSingleLine = true
-            hint = "Coordinate, e.g. A1"
+            hint = context.getString(R.string.coordinate_e_g_a)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         }
-        val dialog = android.app.AlertDialog.Builder(context).setTitle("Select intersection")
-            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Select", null).create()
+        val dialog = android.app.AlertDialog.Builder(context).setTitle(context.getString(R.string.select_intersection))
+            .setView(input).setNegativeButton(context.getString(R.string.cancel), null).setPositiveButton(context.getString(R.string.select), null).create()
         input.requestFocus()
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         dialog.show()
         val selectButton = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
         selectButton.setOnClickListener {
             val point = selectedIntersection(input.text.toString(), size)
-            if (point == null) input.error = "Use A1 through ${columns.last()}$size. Skip I."
+            if (point == null) input.error = context.getString(R.string.use_a_through_skip_i, columns.last(), size)
             else {
                 dialog.dismiss()
                 select(point)

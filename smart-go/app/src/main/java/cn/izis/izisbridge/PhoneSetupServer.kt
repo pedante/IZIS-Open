@@ -19,11 +19,13 @@ import javax.net.ssl.SSLSocket
 
 /** One HTTPS listener, tied to the setup dialog and closed before reporting completion. */
 internal class PhoneSetupServer(
+    private val text: (Int) -> String,
     tls: SSLContext,
     private val address: Inet4Address,
     private val prefix: Int,
     private val localFields: Map<String, String>,
     private val save: (String, Map<String, String>) -> Boolean,
+    private val language: String = "en",
     private val lifetimeMs: Long = 300_000,
     private val discover: (() -> List<String>)? = null,
 ) : Closeable {
@@ -89,7 +91,7 @@ internal class PhoneSetupServer(
 
     private fun respond(socket: SSLSocket, deadline: Long): Boolean {
         val input = BufferedInputStream(socket.inputStream)
-        fun page(message: String = "") = setupPage(
+        fun page(message: String = "") = setupPage(text,
             selectedDesktop?.let { localFields + mapOf("host" to it, "port" to "8767") } ?: localFields,
             message, discover != null, desktops
         )
@@ -110,7 +112,7 @@ internal class PhoneSetupServer(
             }
             val validPath = MessageDigest.isEqual(request[1].toByteArray(), path.toByteArray())
             if (!validPath || headers["host"] != authority) {
-                reply(socket, "404 Not Found", "<h1>Setup link unavailable</h1>")
+                reply(socket, "404 Not Found", "<h1>${html(text(R.string.setup_missing))}</h1>")
                 return false
             }
             when (request[0]) {
@@ -136,18 +138,18 @@ internal class PhoneSetupServer(
                                 desktops = runCatching(discover).getOrDefault(emptyList()).distinct().take(8)
                                 if (desktops.size == 1) selectedDesktop = desktops.single()
                                 when (desktops.size) {
-                                    0 -> "No computer found. Start the IZIS Open Companion on the same network and allow UDP port 8767, or enter its address below."
-                                    1 -> "Computer found. Check the fingerprint and pairing key from the desktop."
-                                    else -> "Choose the computer you want to pair."
+                                    0 -> text(R.string.setup_no_computer)
+                                    1 -> text(R.string.setup_found)
+                                    else -> text(R.string.setup_choose)
                                 }
                             }
                             "select_host" -> {
                                 val host = fields["host"]
                                 require(fields.keys == setOf("action", "host") && host in desktops)
                                 selectedDesktop = host
-                                "Check the fingerprint and pairing key from the desktop."
+                                text(R.string.setup_check)
                             }
-                            else -> return fail("400 Bad Request", "Invalid setup request.")
+                            else -> return fail("400 Bad Request", text(R.string.setup_invalid))
                         }
                         checkDeadline(deadline)
                         reply(socket, "200 OK", page(message))
@@ -155,24 +157,24 @@ internal class PhoneSetupServer(
                     }
                     val provider = fields["provider"]
                     require(provider in setOf("desktop", "cloud", "kifubara"))
-                    if (!save(provider!!, fields)) return fail("400 Bad Request", "Could not save. Check the fields and try again.")
+                    if (!save(provider!!, fields)) return fail("400 Bad Request", text(R.string.setup_failed))
                     // A browser disconnect after a successful save must still close the session.
-                    runCatching { reply(socket, "200 OK", "<main><h1>Configuration saved</h1><p>Return to IZIS Open Go on the board to test the connection.</p></main>") }
+                    runCatching { reply(socket, "200 OK", "<main><h1>${html(text(R.string.setup_saved))}</h1><p>${html(text(R.string.setup_test))}</p></main>") }
                     return true
                 }
-                else -> return fail("405 Method Not Allowed", "Open the setup link in your browser.")
+                else -> return fail("405 Method Not Allowed", text(R.string.setup_open))
             }
         } catch (_: IllegalArgumentException) {
-            return fail("400 Bad Request", "Invalid setup request.")
+            return fail("400 Bad Request", text(R.string.setup_invalid))
         }
         return false
     }
 
     private fun reply(socket: SSLSocket, status: String, body: String, computer: String? = null) {
-        val paired = computer?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }?.let { "IZIS-Computer: $it\r\n" }.orEmpty()
-        val html = ("""<!doctype html><html lang="en"><meta charset="utf-8">
+        val paired = computer?.replace(":", "")?.lowercase(Locale.ROOT)?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }?.let { "IZIS-Computer: $it\r\n" }.orEmpty()
+        val html = ("""<!doctype html><html lang="${html(language)}"><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>IZIS Open Go setup</title>
+            <title>${html(text(R.string.setup_title))}</title>
             <style>:root{color-scheme:light dark;--jade:#176451;--paper:#f1f5f0;--card:#fcfdf9;--ink:#1d2e29;--border:#809a8d}
             @media(prefers-color-scheme:dark){:root{--jade:#9ad9cd;--paper:#111920;--card:#1a252e;--ink:#edf3f4;--border:#638078}}
             body{font:1rem system-ui,sans-serif;margin:1.2rem auto;padding:0 1rem;max-width:36rem;background:var(--paper);color:var(--ink)}
@@ -237,37 +239,37 @@ internal fun parseSetupForm(body: String): Map<String, String> = buildMap {
 private fun html(value: String) = value.replace("&", "&amp;").replace("<", "&lt;")
     .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
-private fun replaceCheck(provider: String) =
-    """<label><input type="checkbox" name="replace" value="yes" style="width:auto"> Replace saved ${if (provider == "cloud") "Read19" else "Kifubara"} credential if present</label>"""
+private fun replaceCheck(label: String) =
+    """<label><input type="checkbox" name="replace" value="yes" style="width:auto"> ${html(label)}</label>"""
 
-private fun setupPage(fields: Map<String, String>, message: String, canDiscover: Boolean, desktops: List<String>) = """
-    <main><h1>Configure IZIS Open Go</h1>
-    <p>Save one connection per session. Use Test connection on the IZIS board after saving.</p>
+private fun setupPage(text: (Int) -> String, fields: Map<String, String>, message: String, canDiscover: Boolean, desktops: List<String>) = """
+    <main><h1>${html(text(R.string.setup_heading))}</h1>
+    <p>${html(text(R.string.setup_intro))}</p>
     ${if (message.isEmpty()) "" else "<p role=\"alert\">${html(message)}</p>"}
     <section>
     <form method="post" autocomplete="off">
     <h2>Read19</h2>
-    <p>Create an analysis key in your Read19 account. Paste the kg_live_ key or your authenticated KaTrain WSS URL.
-    <a href="https://read19.com/en/developers" rel="noreferrer">Read19 developer instructions</a></p>
+    <p>${html(text(R.string.read19_instructions))}
+    <a href="https://read19.com/en/developers" rel="noreferrer">${html(text(R.string.read19_link))}</a></p>
     <input type="hidden" name="provider" value="cloud">
-    <label>Analysis key or WSS URL<input name="credential" type="password" required autocomplete="new-password"></label>
-    ${replaceCheck("cloud")}
-    <button>Save Read19</button></form></section>
+    <label>${html(text(R.string.analysis_key_or_wss_url))}<input name="credential" type="password" required autocomplete="new-password"></label>
+    ${replaceCheck(text(R.string.replace_read19))}
+    <button>${html(text(R.string.read19_save))}</button></form></section>
     <section>
     <form method="post" autocomplete="off">
     <h2>Kifubara</h2>
-    <p><strong>Experimental — Not tested</strong></p>
-    <p>Sign in to Kifubara and copy your personal KataGo WSS URL.
-    <a href="https://kifubara.app/katrain" rel="noreferrer">Kifubara setup instructions</a></p>
+    <p><strong>${html(text(R.string.web_experimental))}</strong></p>
+    <p>${html(text(R.string.kifubara_instructions))}
+    <a href="https://kifubara.app/katrain" rel="noreferrer">${html(text(R.string.kifubara_link))}</a></p>
     <input type="hidden" name="provider" value="kifubara">
-    <label>Personal WSS URL<input name="credential" type="password" required autocomplete="new-password"></label>
-    ${replaceCheck("kifubara")}
-    <button>Save Kifubara</button></form></section>
-    <details><summary>Advanced · legacy computer pairing</summary>
-    <h2>Local computer</h2>
-    <p>Open Advanced pairing in the desktop companion for the certificate fingerprint and pairing key.</p>
+    <label>${html(text(R.string.personal_wss_url))}<input name="credential" type="password" required autocomplete="new-password"></label>
+    ${replaceCheck(text(R.string.replace_kifubara))}
+    <button>${html(text(R.string.kifubara_save))}</button></form></section>
+    <details><summary>${html(text(R.string.setup_legacy))}</summary>
+    <h2>${html(text(R.string.local_computer_detail))}</h2>
+    <p>${html(text(R.string.setup_computer_help))}</p>
     ${if (canDiscover) """<form method="post">
-    <button type="submit" name="action" value="discover">Find local computer</button>
+    <button type="submit" name="action" value="discover">${html(text(R.string.find_local_computer))}</button>
     </form>""" else ""}
     ${if (desktops.size > 1) """<form method="post" class="hosts">
     <input type="hidden" name="action" value="select_host">
@@ -275,11 +277,11 @@ private fun setupPage(fields: Map<String, String>, message: String, canDiscover:
     </form>""" else ""}
     <form method="post" autocomplete="off">
     <input type="hidden" name="provider" value="desktop">
-    <label>Server IP / hostname<input name="host" required value="${html(fields["host"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
-    <label>Port<input name="port" type="number" min="1024" max="65535" required value="${html(fields["port"] ?: "8767")}"></label>
-    <label>Certificate fingerprint<input name="fingerprint" required value="${html(fields["fingerprint"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
-    <label>Pairing key<input name="token" type="password" autocomplete="new-password"></label>
-    <p>Leave the key blank to keep it for the same certificate.</p>
-    <button>Save local computer</button></form></details>
+    <label>${html(text(R.string.setup_host))}<input name="host" required value="${html(fields["host"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
+    <label>${html(text(R.string.setup_port))}<input name="port" type="number" min="1024" max="65535" required value="${html(fields["port"] ?: "8767")}"></label>
+    <label>${html(text(R.string.certificate_fingerprint))}<input name="fingerprint" required value="${html(fields["fingerprint"].orEmpty())}" autocapitalize="none" spellcheck="false"></label>
+    <label>${html(text(R.string.pairing_key))}<input name="token" type="password" autocomplete="new-password"></label>
+    <p>${html(text(R.string.setup_keep))}</p>
+    <button>${html(text(R.string.setup_save_computer))}</button></form></details>
     </main>
 """.trimIndent()

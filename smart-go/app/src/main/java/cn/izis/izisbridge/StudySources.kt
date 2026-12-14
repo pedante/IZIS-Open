@@ -25,7 +25,7 @@ internal fun InputStream.readStudyDocument(limit: Int = 12 * 1024 * 1024): ByteA
     }
 }
 
-internal class StudySources(context: Context) {
+internal class StudySources(private val context: Context) {
     private val cache = File(context.cacheDir, "josekipedia").apply { mkdirs() }
     private val http = OkHttpClient.Builder().callTimeout(18, TimeUnit.SECONDS).followRedirects(false).build()
     private val ogs = "https://online-go.com/api/v1"
@@ -35,8 +35,8 @@ internal class StudySources(context: Context) {
             .header("User-Agent", "IZIS Open Go/0.6 (Android; SGF review)").build()
         http.newCall(request).execute().use { response ->
             check(response.isSuccessful) {
-                if (response.code == 429) "$service rate limit reached. Try again later."
-                else "$service returned HTTP ${response.code}"
+                if (response.code == 429) context.getString(R.string.source_limit, service)
+                else context.getString(R.string.source_http, service, response.code)
             }
             return requireNotNull(response.body).byteStream().readStudyDocument(limit)
         }
@@ -44,7 +44,7 @@ internal class StudySources(context: Context) {
 
     data class OgsPage(val rows: List<JSONObject>, val next: Int?)
     fun ogsGames(player: String, page: Int): OgsPage {
-        require(player.matches(Regex("[1-9][0-9]{0,11}"))) { "Enter the numeric player ID from your OGS profile link" }
+        require(player.matches(Regex("[1-9][0-9]{0,11}"))) { context.getString(R.string.ogs_numeric_id) }
         require(page > 0)
         val response = JSONObject(get("$ogs/players/$player/games?ordering=-ended&ended__isnull=false&page_size=50&page=$page",
             2_000_000, "OGS", "application/json").toString(Charsets.UTF_8))
@@ -71,7 +71,7 @@ internal class StudySources(context: Context) {
     }
 
     fun historicalGame(id: String): ByteArray {
-        require(id.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}[A-Za-z0-9]{0,5}"))) { "Enter a GoGoD game ID, e.g. 1846-09-11a" }
+        require(id.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}[A-Za-z0-9]{0,5}"))) { context.getString(R.string.gogod_id) }
         return get("https://smartgo.com/gogod/?sgf=$id", 12 * 1024 * 1024, "GoGoD / ELF", "application/x-go-sgf, */*")
     }
 
@@ -79,7 +79,7 @@ internal class StudySources(context: Context) {
 
     fun cwiPage(collection: CwiCollection): CwiPage {
         val url = requireNotNull(collection.url.toHttpUrlOrNull())
-        require(CwiCatalog.trusted(url)) { "Invalid CWI collection link" }
+        require(CwiCatalog.trusted(url)) { context.getString(R.string.cwi_link) }
         val data = get(collection.url, 4_000_000, "CWI", "text/html")
         val html = data.toString(Charsets.UTF_8).let { if ('\uFFFD' in it) data.toString(Charsets.ISO_8859_1) else it }
         return CwiPage(CwiCatalog.games(collection, html), CwiCatalog.sections(collection, html))
@@ -87,12 +87,12 @@ internal class StudySources(context: Context) {
 
     fun cwiGame(entry: LibraryGame): StudyGame {
         val url = requireNotNull(entry.metadata.optString("link").toHttpUrlOrNull())
-        require(CwiCatalog.trusted(url) && url.encodedPath.endsWith(".sgf", true)) { "Invalid CWI game link" }
+        require(CwiCatalog.trusted(url) && url.encodedPath.endsWith(".sgf", true)) { context.getString(R.string.cwi_game_link) }
         return StudyGame(readSgf(get(url.toString(), 12 * 1024 * 1024, "CWI", "application/x-go-sgf, */*")).single())
     }
 
     fun hostedReview(sgf: String, source: LibrarySource): String {
-        require(sgf.toByteArray(Charsets.UTF_8).size <= 256 * 1024) { "Kifubara accepts records up to 256 KB" }
+        require(sgf.toByteArray(Charsets.UTF_8).size <= 256 * 1024) { context.getString(R.string.kifubara_limit) }
         val body = JSONObject().put("sgf", sgf).put("source", "smart-go")
         if (source == LibrarySource.OGS) body.put("platform", "ogs")
         if (source == LibrarySource.FOX) body.put("platform", "foxwq")
@@ -102,11 +102,11 @@ internal class StudySources(context: Context) {
             val data = requireNotNull(response.body).byteStream().readStudyDocument(64 * 1024).toString(Charsets.UTF_8)
             val message = runCatching { JSONObject(data) }.getOrNull()
             check(response.code in listOf(200, 201)) {
-                message?.optString("message")?.takeIf { it.isNotBlank() } ?: "Kifubara returned HTTP ${response.code}"
+                message?.optString("message")?.takeIf { it.isNotBlank() } ?: context.getString(R.string.source_http, "Kifubara", response.code)
             }
             val url = message?.optString("review_url")?.toHttpUrlOrNull()
             require(url != null && url.isHttps && url.host == "kifubara.app" && url.encodedPath.startsWith("/review/")) {
-                "Kifubara returned an invalid review link"
+                context.getString(R.string.kifubara_bad_link)
             }
             return url.toString()
         }
@@ -116,7 +116,7 @@ internal class StudySources(context: Context) {
         require(id > 0 && language.matches(Regex("[a-z]{2}")))
         val url = "https://www.josekipedia.com/db/description.php?action=get&lang=$language&nodeid=$id"
         val data = JSONObject(get(url, 250_000, "Josekipedia", "application/json").toString(Charsets.UTF_8))
-        check(data.optInt("result", -1) == 0) { "Translation unavailable" }
+        check(data.optInt("result", -1) == 0) { context.getString(R.string.translation_missing) }
         val text = data.getString("text")
         // Some translated descriptions contain UTF-8 bytes decoded as Latin-1.
         val decoded = if (text.all { it.code < 256 }) runCatching {
@@ -134,7 +134,7 @@ internal class StudySources(context: Context) {
         return try {
             val bytes = get("https://www.josekipedia.com/db/node.php?id=$id", 2_000_000, "Josekipedia", "application/json, */*")
             val result = JSONObject(bytes.toString(Charsets.UTF_8))
-            require(result.optLong("_id") == id) { "Josekipedia returned a different position" }
+            require(result.optLong("_id") == id) { context.getString(R.string.joseki_wrong) }
             val out = file.startWrite()
             try { out.write(bytes); file.finishWrite(out) }
             catch (e: Exception) { file.failWrite(out); throw e }
@@ -153,10 +153,10 @@ internal fun josekiLoaded(node: StudyNode) = node[JP_LOADED] == "1"
 internal fun josekiMetadata(node: StudyNode): JSONObject? =
     node[JP_DATA].takeIf { it.isNotBlank() }?.let { JSONObject(it) }
 
-internal enum class JosekiPreference(val label: String, val screenRgb: Int, val ledRgb: Int) {
-    IDEAL("Ideal move", 0x176342, 0x000300), GOOD("Good move", 0x265887, 0x000006),
-    BAD("Bad move", 0x962e37, 0x080000), TRICK("Trick move", 0x80500a, 0x040400),
-    QUESTION("Question", 0x68437a, 0x080808)
+internal enum class JosekiPreference(val label: Int, val screenRgb: Int, val ledRgb: Int) {
+    IDEAL(R.string.ideal_move, 0x176342, 0x000300), GOOD(R.string.good_move, 0x265887, 0x000006),
+    BAD(R.string.bad_move, 0x962e37, 0x080000), TRICK(R.string.trick_move, 0x80500a, 0x040400),
+    QUESTION(R.string.question, 0x68437a, 0x080808)
 }
 
 internal fun josekiPreference(node: StudyNode) =
@@ -189,55 +189,55 @@ internal fun mergeJoseki(node: StudyNode, json: JSONObject) {
 
 // Josekipedia public English label IDs and bibliography (lang/en/labels.js, lang/sources.js).
 private val labels = mapOf(
-    23 to "Position is settled.",
-    10 to "Black can tenuki.",
-    21 to "Black collapses.",
-    49 to "Black connects.",
-    54 to "Black has bad shape.",
-    4 to "Black has good influence.",
-    25 to "Black has good profit.",
-    51 to "Black is sealed in.",
-    18 to "Black is thick.",
-    12 to "Black takes the corner.",
-    28 to "Complicated position.",
-    29 to "Fighting pattern.",
-    2 to "Good for black.",
-    1 to "Good for white.",
-    32 to "Honte.",
-    35 to "Kills.",
-    50 to "Ko.",
-    7 to "Leads to a ko.",
-    33 to "Leads to complicated variations.",
-    42 to "Leaves weaknesses.",
-    43 to "Makes life.",
-    22 to "Modern pattern.",
-    15 to "Necessary.",
-    14 to "Old pattern.",
-    40 to "Overplay.",
-    45 to "Position is even.",
-    31 to "Probing move.",
-    36 to "Reducing move.",
-    44 to "Refutes the trick play.",
-    30 to "Running battle.",
-    16 to "Sacrifice play.",
-    27 to "Simple position.",
-    53 to "Slack.",
-    46 to "Slightly good for black.",
-    47 to "Slightly good for white.",
-    13 to "Solid move.",
-    39 to "Takes sente.",
-    19 to "Tesuji.",
-    5 to "This requires a favorable ladder.",
-    26 to "Vital point.",
-    9 to "White can tenuki.",
-    20 to "White collapses.",
-    48 to "White connects.",
-    55 to "White has bad shape.",
-    3 to "White has good influence.",
-    24 to "White has good profit.",
-    52 to "White is sealed in.",
-    17 to "White is thick.",
-    11 to "White takes the corner."
+    23 to R.string.joseki_label_23,
+    10 to R.string.joseki_label_10,
+    21 to R.string.joseki_label_21,
+    49 to R.string.joseki_label_49,
+    54 to R.string.joseki_label_54,
+    4 to R.string.joseki_label_4,
+    25 to R.string.joseki_label_25,
+    51 to R.string.joseki_label_51,
+    18 to R.string.joseki_label_18,
+    12 to R.string.joseki_label_12,
+    28 to R.string.joseki_label_28,
+    29 to R.string.joseki_label_29,
+    2 to R.string.joseki_label_2,
+    1 to R.string.joseki_label_1,
+    32 to R.string.joseki_label_32,
+    35 to R.string.joseki_label_35,
+    50 to R.string.joseki_label_50,
+    7 to R.string.joseki_label_7,
+    33 to R.string.joseki_label_33,
+    42 to R.string.joseki_label_42,
+    43 to R.string.joseki_label_43,
+    22 to R.string.joseki_label_22,
+    15 to R.string.joseki_label_15,
+    14 to R.string.joseki_label_14,
+    40 to R.string.joseki_label_40,
+    45 to R.string.joseki_label_45,
+    31 to R.string.joseki_label_31,
+    36 to R.string.joseki_label_36,
+    44 to R.string.joseki_label_44,
+    30 to R.string.joseki_label_30,
+    16 to R.string.joseki_label_16,
+    27 to R.string.joseki_label_27,
+    53 to R.string.joseki_label_53,
+    46 to R.string.joseki_label_46,
+    47 to R.string.joseki_label_47,
+    13 to R.string.joseki_label_13,
+    39 to R.string.joseki_label_39,
+    19 to R.string.joseki_label_19,
+    5 to R.string.joseki_label_5,
+    26 to R.string.joseki_label_26,
+    9 to R.string.joseki_label_9,
+    20 to R.string.joseki_label_20,
+    48 to R.string.joseki_label_48,
+    55 to R.string.joseki_label_55,
+    3 to R.string.joseki_label_3,
+    24 to R.string.joseki_label_24,
+    52 to R.string.joseki_label_52,
+    17 to R.string.joseki_label_17,
+    11 to R.string.joseki_label_11
 )
 private val books = mapOf(
     "100tips" to "100 Tips for Amateur Players 1",
@@ -265,9 +265,9 @@ private val books = mapOf(
     "tij" to "Tricks in Joseki"
 )
 
-internal fun josekiLabels(node: StudyNode): String {
+internal fun josekiLabels(context: Context, node: StudyNode): String {
     val items = josekiMetadata(node)?.optJSONArray("_labels") ?: return ""
-    return (0 until items.length()).mapNotNull { labels[items.optInt(it)] }.joinToString(" ")
+    return (0 until items.length()).mapNotNull { labels[items.optInt(it)]?.let(context::getString) }.joinToString(" ")
 }
 
 internal fun josekiSources(node: StudyNode): String {

@@ -3,6 +3,8 @@ package cn.izis.izisbridge
 import android.content.*
 import android.os.*
 import androidx.test.core.app.ActivityScenario
+import androidx.appcompat.app.AppCompatDelegate
+import org.hamcrest.Matchers.startsWith
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.*
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -41,10 +43,10 @@ class ServiceGameplayTest {
         state.observe(placed, 3000)
         val evaluating = service.pendingMove(19)!!
         assertEquals(mapOf(30 to 2), state.corrections(19, evaluating.prisoners))
-        assertEquals("Place or restore white at M2", state.guidance(19, move = evaluating))
+        assertEquals(listOf(BoardInstruction(R.string.restore_stone, "M2", 2)), state.guidance(19, move = evaluating))
         desktop.put("teaching_evaluating", false).put("teaching_original", "C1")
         assertNull(service.pendingMove(19))
-        assertTrue(state.guidance(19).contains("Place or restore white at A1"))
+        assertTrue(state.guidance(19).contains(BoardInstruction(R.string.restore_stone, "A1", 2)))
         assertNull(state.proposal(1, 19, 3600, correction = true, allowRemoved = true))
         field("desktopConnected").setBoolean(service, false)
         state.reset()
@@ -115,7 +117,7 @@ class ServiceGameplayTest {
                     s.selectProfile(if (standalone) "cloud" else "desktop")
                     if (standalone) {
                         val cloud = s.cloud
-                        cloud.status.configuration = "Configured"
+                        cloud.status.configured = true
                         val resultCallback = TrainingService::class.java.getDeclaredMethod("analysisFinished", String::class.java, JSONObject::class.java).apply { isAccessible = true }
                         val socket = object : okhttp3.WebSocket {
                             override fun request() = okhttp3.Request.Builder().url("https://read19.com/v1/katago").build()
@@ -189,6 +191,8 @@ class ServiceGameplayTest {
                     assertNull(s.position.proposal(1, 9, SystemClock.elapsedRealtime()))
                     send(IntArray(361))
                     waitFor { mainState { s.sync.ready && s.position.ready(SystemClock.elapsedRealtime()) } }
+                    // A stable empty frame arms the controller. Polling ready() alone does not.
+                    send(IntArray(361))
                 }
                 send(board)
                 if (!automatic) {
@@ -197,13 +201,29 @@ class ServiceGameplayTest {
                         else s.desktop?.optBoolean("observation_stable") == true && s.desktop?.getJSONArray("physical")?.length() == 1
                     } }
                     if (standalone) {
-                        onView(withContentDescription("Game menu")).perform(click())
-                        onView(withText("Settings")).perform(click())
-                        androidx.test.espresso.Espresso.pressBack()
-                        scenario.onActivity { assertEquals("Match", it.page) }
-                        onView(withContentDescription("Game menu")).perform(click())
-                        onView(withText("Settings")).perform(click())
-                        onView(withText("Confirm physical move")).perform(scrollTo(), click())
+                        onView(withContentDescription(R.string.game_menu)).perform(click())
+                        onView(withText(R.string.settings)).perform(click())
+                        val game = s.game
+                        val previous = AppCompatDelegate.getApplicationLocales()
+                        try {
+                            onView(withText(startsWith(androidx.core.content.ContextCompat.getContextForLanguage(s).getString(R.string.language)))).perform(scrollTo(), click())
+                            onView(withText(R.string.chinese_simplified)).perform(click())
+                            scenario.onActivity {
+                                assertEquals("Settings", it.page)
+                                assertEquals("设置", it.getString(R.string.settings))
+                            }
+                            androidx.test.espresso.Espresso.pressBack()
+                            scenario.onActivity {
+                                assertEquals("Match", it.page)
+                                assertSame(game, s.game)
+                                assertTrue(s.cloud.status.configured)
+                            }
+                        } finally {
+                            scenario.onActivity { AppCompatDelegate.setApplicationLocales(previous) }
+                        }
+                        onView(withContentDescription(R.string.game_menu)).perform(click())
+                        onView(withText(R.string.settings)).perform(click())
+                        onView(withText(R.string.confirm_physical_move)).perform(scrollTo(), click())
                     } else {
                         var sent = false
                         waitFor {
@@ -231,10 +251,11 @@ class ServiceGameplayTest {
                 if (!standalone && !automatic) {
                     val before = s.desktop!!
                     for (speed in listOf(OpponentSpeed.FAST, OpponentSpeed.DEEP)) {
-                        onView(withContentDescription("Game menu")).perform(click())
-                        if (speed == OpponentSpeed.FAST) onView(withText("Settings")).perform(click())
-                        onView(withText("AI playing speed")).perform(click())
-                        onView(withText("${speed.label} · up to ${speed.visits} visits")).perform(click())
+                        onView(withContentDescription(R.string.game_menu)).perform(click())
+                        if (speed == OpponentSpeed.FAST) onView(withText(R.string.settings)).perform(click())
+                        onView(withText(R.string.ai_playing_speed)).perform(click())
+                        val ui = androidx.core.content.ContextCompat.getContextForLanguage(s)
+                        onView(withText(ui.getString(R.string.up_to_visits, ui.getString(speed.label), speed.visits))).perform(click())
                         waitFor { mainState { s.desktop?.optString("opponent_speed") == speed.name } }
                         scenario.onActivity { assertEquals("Match", it.page) }
                         val after = s.desktop!!

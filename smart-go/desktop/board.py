@@ -14,6 +14,12 @@ DIGEST = "3254e28f625484937737fd99221c6730b9ea2cd5565f34311225bc758da95b75"
 SIGNER = "c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc"
 
 
+def load_language():
+    path = Path(".izis-language")
+    if path.is_file():
+        os.environ.setdefault("IZIS_LANGUAGE", path.read_text(encoding="utf-8").strip())
+
+
 def tr(en, zh):
     return zh if os.getenv("IZIS_LANGUAGE") == "2" else en
 

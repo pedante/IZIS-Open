@@ -76,14 +76,14 @@ internal data class LibraryGame(
         !overlay.has("sgf") && meta("HA").toIntOrNull().let { it == null || it == 0 } &&
         meta("C").trim() in listOf("", "Japanese scoring.", "Chinese scoring.") &&
         game.root.properties.keys.all { it in setOf("GM", "FF", "CA", "AP", "SZ", "KM", "RU", "HA", "PB", "PW", "DT", "C", "PL", "BR", "WR") }
-    val outcome get() = if (resumable) "Unfinished" else
-        readableResult(meta("RE").ifBlank { legacy?.takeUnless { it.isNull("result") }?.optString("result").orEmpty() }, userColor)
-    val matchDetails get() = if (!resumable) "" else {
+    fun outcome(context: Context) = if (resumable) context.getString(R.string.unfinished) else
+        readableResult(meta("RE").ifBlank { legacy?.takeUnless { it.isNull("result") }?.optString("result").orEmpty() }, userColor, context::getString)
+    fun matchDetails(context: Context) = if (!resumable) "" else {
         val next = game!!.position(played!!.last()).next
         val opponent = legacy?.optJSONObject("smartgo")
-        listOfNotNull(opponent?.let { if (it.optString("program") == "katrain") it.opponentName() else "KataGo" },
-            userColor?.let { if (it == "B") "You play Black" else "You play White" },
-            if (next == 1) "Black next" else "White next").joinToString(" · ")
+        listOfNotNull(opponent?.let { if (it.optString("program") == "katrain") it.opponentName(context) else "KataGo" },
+            userColor?.let { context.getString(if (it == "B") R.string.you_black else R.string.you_white) },
+            context.getString(if (next == 1) R.string.next_black else R.string.next_white)).joinToString(" · ")
     }
     val favorite get() = overlay.optBoolean("favorite")
     val mine get() = overlay.optBoolean("mine", source in listOf(LibrarySource.IZIS, LibrarySource.OGS))
@@ -106,7 +106,8 @@ internal data class LibraryGame(
             .any { it.contains(query.trim(), ignoreCase = true) }
 }
 
-internal class StudyLibrary(context: Context, private val old: GameStore) {
+internal class StudyLibrary(private val context: Context, private val old: GameStore) {
+    val localized get() = androidx.core.content.ContextCompat.getContextForLanguage(context)
     val historical = HistoricalIndex(context)
     private val directory = File(context.filesDir, "study-library").apply { mkdirs() }
     private val prefs = context.getSharedPreferences("study_sources", Context.MODE_PRIVATE)
@@ -450,22 +451,22 @@ internal fun reconcileGame(source: String, personal: String, cursor: List<Int>, 
     return current to destination.path()
 }
 
-internal fun readableResult(value: String, human: String?): String {
+internal fun readableResult(value: String, human: String?, text: (Int) -> String): String {
     val result = value.trim().uppercase(Locale.ROOT)
-    if (result in listOf("", "?")) return "Result not recorded"
-    if (result in listOf("0", "DRAW", "JIGO")) return "Draw"
+    if (result in listOf("", "?")) return text(R.string.result_missing)
+    if (result in listOf("0", "DRAW", "JIGO")) return text(R.string.draw)
     if (!result.startsWith("W+") && !result.startsWith("B+")) return value
-    val winner = if (result.first() == 'B') "Black" else "White"
+    val winner = text(if (result.first() == 'B') R.string.black_detail else R.string.white_detail)
     val reason = when (val margin = result.drop(2)) {
-        "R", "RESIGN" -> "won by resignation"
-        "T", "TIME" -> "won by time"
-        "F", "FORFEIT" -> "won by forfeit"
-        "" -> "won"
-        else -> "+$margin"
+        "R", "RESIGN" -> text(R.string.win_resign).format(winner)
+        "T", "TIME" -> text(R.string.win_time).format(winner)
+        "F", "FORFEIT" -> text(R.string.win_forfeit).format(winner)
+        "" -> text(R.string.win_game).format(winner)
+        else -> "$winner +$margin"
     }
-    return "$winner $reason" + when (human) {
+    return reason + when (human) {
         null -> ""
-        result.take(1) -> " · You won"
-        else -> " · You lost"
+        result.take(1) -> text(R.string.won)
+        else -> text(R.string.lost)
     }
 }

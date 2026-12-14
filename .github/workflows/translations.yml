@@ -1,0 +1,16 @@
+name: Android translations
+on:
+  push:
+    paths: ['smart-go/app/src/main/res/**', 'smart-go/check_translations.py', '.github/workflows/translations.yml']
+  pull_request:
+    paths: ['smart-go/app/src/main/res/**', 'smart-go/check_translations.py']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 smart-go/check_translations.py

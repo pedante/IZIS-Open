@@ -2,6 +2,8 @@ package cn.izis.izisbridge
 
 data class PhysicalMove(val point: Int, val prisoners: Set<Int>)
 
+data class BoardInstruction(val message: Int, val point: String = "", val color: Int = 0)
+
 /** A and P stay separate; Q is only a candidate until the selected controller accepts it. */
 class PhysicalPosition {
     var accepted = IntArray(361)
@@ -55,33 +57,32 @@ class PhysicalPosition {
         }.toMap()
     }
     fun differs() = correctionPoints.isNotEmpty() || observed?.contentEquals(accepted) == false
-    fun guidance(size: Int, replyColor: Int? = null, automatic: Boolean = true, move: PhysicalMove? = null): String {
-        val physical = observed ?: return "No fresh physical position"
+    fun guidance(size: Int, replyColor: Int? = null, automatic: Boolean = true, move: PhysicalMove? = null): List<BoardInstruction> {
+        val physical = observed ?: return listOf(BoardInstruction(R.string.no_fresh_position))
         val reply = move?.point ?: replyColor?.let { onePlacement(it, size, physical) }
         val prisoners = move?.prisoners.orEmpty()
         if (reply != null && hasAcceptedStones(physical, size, prisoners) &&
             onePlacement(physical[BoardPosition.fullPoint(reply, size)], size, physical) == reply) {
             val coordinate = "${"ABCDEFGHJKLMNOPQRST"[reply % size]}${reply / size + 1}"
-            return when {
-                move == null && !armed && !allowFastReply -> "Lift the stone at $coordinate, wait for the board to match, then replay it"
-                automatic -> "Checking your move…"
-                else -> "Choose Confirm move to play $coordinate"
-            }
+            return listOf(when {
+                move == null && !armed && !allowFastReply -> BoardInstruction(R.string.lift_stone, coordinate)
+                automatic -> BoardInstruction(R.string.checking_your_move)
+                else -> BoardInstruction(R.string.confirm_at, coordinate)
+            })
         }
         return (0 until size * size).mapNotNull { p ->
             val full = BoardPosition.fullPoint(p, size)
             val expected = accepted[full]
             val actual = physical[full]
             val point = "${"ABCDEFGHJKLMNOPQRST"[p % size]}${p / size + 1}"
-            val color = if (expected == 1) "black" else "white"
             when {
                 expected == actual -> null
                 p == move?.point || actual == 0 && p in prisoners -> null
-                expected == 0 -> "Remove extra stone at $point"
-                actual == 0 -> "Place or restore $color at $point"
-                else -> "Replace stone at $point with $color"
+                expected == 0 -> BoardInstruction(R.string.extra_stone, point)
+                actual == 0 -> BoardInstruction(R.string.restore_stone, point, expected)
+                else -> BoardInstruction(R.string.replace_stone_at_with, point, expected)
             }
-        }.joinToString("\n")
+        }
     }
     fun proposal(color: Int, size: Int, now: Long, correction: Boolean = false, allowRemoved: Boolean = false,
         prisoners: Set<Int> = emptySet()): Int? {

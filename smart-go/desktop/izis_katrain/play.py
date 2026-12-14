@@ -105,6 +105,7 @@ class TouchPlay:
         self.original = None
         self.original_loss = None
         self.teaching_visits = 64
+        self.feedback = {}
         self.message = ""
         self.issue = ""
         self.ai_blocked = None
@@ -302,6 +303,7 @@ class TouchPlay:
         self.attempt = child
         if self.original is None:
             self.teaching_visits = self.visits
+        self.feedback = {}
         self.message = ""
         return True
 
@@ -333,11 +335,13 @@ class TouchPlay:
             if feedback and self.matches(candidate, stable=False):
                 if self.matches(candidate):
                     self.commit(node, candidate)
+                    self.feedback = dict(kind="none")
                     self.message = "No evaluation available for that move."
                 return
             self.attempt = None
             if self.original is None:
                 self.original = candidate
+            self.feedback = dict(kind="restore")
             self.message = "Move evaluation unavailable. Restore and confirm your placement to retry, or choose Keep my move."
             return
         parent_result, result = self.result(node, self.teaching_visits), self.result(candidate, self.teaching_visits)
@@ -352,15 +356,19 @@ class TouchPlay:
             loss = candidate.points_lost
         decision = teaching_decision(loss, self.options["threshold"], self.original_loss)
         explanation = ""
+        detail = {}
         if decision == "flag":
+            detail = dict(kind="loss", move=candidate.move.gtp(), loss=loss)
             explanation = f"{candidate.move.gtp()} lost about {loss:.1f} points."
             before, after = parent_result["rootInfo"].get("winrate"), result["rootInfo"].get("winrate")
             if all(isinstance(v, (int, float)) for v in (before, after)):
-                explanation += f" Win chance {(after-before) * (100 if candidate.player == 'B' else -100):+.1f} pp."
+                detail["change"] = (after-before) * (100 if candidate.player == "B" else -100)
+                explanation += f" Win chance {detail['change']:+.1f} pp."
             moves = sorted(parent_result.get("moveInfos", []), key=lambda m: m.get("order", 999))
             if moves:
                 variation = moves[0].get("pv") or [moves[0]["move"]]
-                explanation += " Suggested: " + " → ".join(variation[:4])
+                detail["line"] = " → ".join(variation[:4])
+                explanation += " Suggested: " + detail["line"]
         if feedback:
             decision = "keep"
         if decision == "keep" and self.matches(candidate, stable=False) and not self.matches(candidate):
@@ -369,17 +377,22 @@ class TouchPlay:
         if decision == "keep" and self.matches(candidate):
             self.commit(node, candidate)
             if explanation:
+                self.feedback = detail
                 self.message = explanation
         elif decision == "flag":
             self.original, self.original_loss = candidate, loss
+            self.feedback = dict(detail, retry=True)
             self.message = explanation + " Try another move."
         elif decision == "retry":
+            self.feedback = dict(kind="retry", move=candidate.move.gtp(), original=self.original.move.gtp())
             self.message = f"{candidate.move.gtp()} did not improve on {self.original.move.gtp()}. Try another move."
         elif decision == "unavailable":
             if self.original is None:
                 self.original = candidate
+            self.feedback = dict(kind="estimate")
             self.message = "Score estimate unavailable. Try another move or choose Keep my move."
         else:
+            self.feedback = dict(kind="changed")
             self.message = "Board changed during evaluation. Restore the accepted board and place your move again."
 
     def commit(self, node, candidate):
@@ -394,4 +407,5 @@ class TouchPlay:
             if played.points_lost is not None:
                 played.smartgo_loss = played.points_lost
         self.attempt = self.original = self.original_loss = None
+        self.feedback = {}
         self.message = self.issue = ""

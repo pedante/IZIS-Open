@@ -17,9 +17,9 @@ class LibraryMetadataTest {
         val finished = match.copy(legacy = JSONObject("""{"path":[0],"result":"W+R"}"""))
         assertArrayEquals(entry.recordedBoard(), finished.recordedBoard())
         assertEquals(2, finished.moveCount)
-        assertEquals("White won by time · You lost", readableResult("W+T", "B"))
-        assertEquals("Draw", readableResult("0", null))
-        assertEquals("Black +3.5", readableResult("B+3.5", null))
+        assertEquals("White won by time · You lost", readableResult("W+T", "B", ::english))
+        assertEquals("Draw", readableResult("0", null, ::english))
+        assertEquals("Black +3.5", readableResult("B+3.5", null, ::english))
     }
 
     @Test fun recordedBoardIgnoresReviewCursorAndReplaysCapturesSetupAndPasses() {

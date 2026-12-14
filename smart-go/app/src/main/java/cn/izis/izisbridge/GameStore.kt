@@ -5,7 +5,7 @@ import android.util.AtomicFile
 import org.json.JSONObject
 import java.io.File
 
-class GameStore(context: Context) {
+class GameStore(private val context: Context) {
     private val directory = File(context.filesDir, "games").apply { mkdirs() }
     private val labels = context.getSharedPreferences("game_labels", Context.MODE_PRIVATE)
 
@@ -27,16 +27,16 @@ class GameStore(context: Context) {
     fun title(record: JSONObject) = labels.getString("${key(record)}.title", "").orEmpty()
     fun favorite(record: JSONObject) = labels.getBoolean("${key(record)}.favorite", false)
     fun rename(record: JSONObject, title: String) {
-        check(labels.edit().putString("${key(record)}.title", title.trim().take(80)).commit()) { "Unable to save game name" }
+        check(labels.edit().putString("${key(record)}.title", title.trim().take(80)).commit()) { context.getString(R.string.save_name_error) }
     }
     fun favorite(record: JSONObject, enabled: Boolean) {
-        check(labels.edit().putBoolean("${key(record)}.favorite", enabled).commit()) { "Unable to save favorite" }
+        check(labels.edit().putBoolean("${key(record)}.favorite", enabled).commit()) { context.getString(R.string.save_favorite_error) }
     }
     @Synchronized fun delete(record: JSONObject) {
         val name = key(record)
         val path = File(directory, "$name.json")
         AtomicFile(path).delete()
-        check(!path.exists() && !File(directory, "$name.json.bak").exists()) { "Unable to delete the saved game" }
+        check(!path.exists() && !File(directory, "$name.json.bak").exists()) { context.getString(R.string.delete_error) }
         labels.edit().remove("$name.title").remove("$name.favorite").apply()
     }
     @Synchronized fun all(): List<JSONObject> = (directory.listFiles() ?: emptyArray()).filter { it.name.endsWith(".json") || it.name.endsWith(".json.bak") }

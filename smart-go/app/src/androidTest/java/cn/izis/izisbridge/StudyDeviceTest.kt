@@ -292,6 +292,40 @@ class StudyDeviceTest {
         android.util.Log.i("SmartGoCwi", "opened=${hit.title} event=${hit.meta("EV")} firstMove=${move["B"]}")
     }
 
+    @Test fun languageChangeKeepsVariationAndReview() = isolated { library, _ ->
+        assumeTrue(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+        library.import("(;SZ[9];B[ee](;W[dd])(;W[de]))".toByteArray(), LibrarySource.SGF, true)
+        val record = library.all().single()
+        val previous = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales()
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var review: StudyReview
+            lateinit var node: StudyNode
+            try {
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.new_game))
+                    .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+                scenario.onActivity {
+                    it.go("Study")
+                    it.studyUi.openReview(requireNotNull(it.service), record)
+                    review = requireNotNull(it.studyUi.review)
+                    node = review.children.single().children[1]
+                    review.go(node)
+                }
+                for (language in listOf("zh-Hans", "en")) {
+                    scenario.onActivity {
+                        androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(androidx.core.os.LocaleListCompat.forLanguageTags(language))
+                    }
+                    scenario.onActivity {
+                        assertEquals("Review", it.page)
+                        assertSame(review, it.service!!.studyReview)
+                        assertSame(node, it.studyUi.review!!.node)
+                    }
+                }
+            } finally {
+                scenario.onActivity { androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(previous) }
+            }
+        }
+    }
+
     @Test fun discardingAnAiContinuationReturnsToTheSelectedDraft() = isolated { library, _ ->
         library.import("(;SZ[9];B[ee];W[dd])".toByteArray(), LibrarySource.SGF, true)
         val r = StudyReview(library.all().single(), library)

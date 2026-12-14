@@ -22,7 +22,7 @@ class GoBoardViewTest {
                 activity.setContentView(board)
                 assertTrue(board.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null))
             }
-            onView(withHint("Coordinate, e.g. A1")).perform(replaceText("E5"), pressImeActionButton())
+            onView(withHint(R.string.coordinate_e_g_a)).perform(replaceText("E5"), pressImeActionButton())
             org.junit.Assert.assertEquals(40, selected)
         }
     }

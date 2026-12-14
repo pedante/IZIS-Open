@@ -5,18 +5,18 @@ import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
 
-enum class BoardAnalysis(val label: String) {
-    BEST("Four best moves"), POLICY("Policy probability"), QUALITY("Searched move quality"), OWNERSHIP("Estimated ownership")
+enum class BoardAnalysis(val label: Int) {
+    BEST(R.string.four_best), POLICY(R.string.policy_probability), QUALITY(R.string.searched_quality), OWNERSHIP(R.string.estimated_ownership)
 }
 
 internal val opponentStyles = linkedMapOf(
-    "" to "Standard", "human" to "Human-like", "simple" to "Simple", "territory" to "Territory",
-    "influence" to "Influence", "pro" to "Historical Pro", "jigo" to "KataJigo"
+    "" to R.string.standard, "human" to R.string.human_style, "simple" to R.string.simple, "territory" to R.string.territory,
+    "influence" to R.string.influence, "pro" to R.string.historical_pro, "jigo" to R.string.style_jigo
 )
 
-internal fun JSONObject.opponentName(): String {
+internal fun JSONObject.opponentName(context: android.content.Context): String {
     val strength = optString("strength")
-    val label = opponentStyles[strength] ?: if (strength == "limited") "Reduced search" else "KaTrain"
+    val label = opponentStyles[strength]?.let(context::getString) ?: if (strength == "limited") context.getString(R.string.reduced_search) else "KaTrain"
     return listOf(label, optString("rank")).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
@@ -122,5 +122,5 @@ internal fun searchedMoves(result: JSONArray?, size: Int, next: String, board: I
 
 internal fun formatPoints(value: Double) = java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 
-internal fun scoreLeadText(value: Double): String = if (value == 0.0) "Even"
-    else "${if (value > 0) "Black" else "White"} +${"%.1f".format(Locale.ROOT, abs(value))}"
+internal fun android.content.Context.scoreLeadText(value: Double): String = if (value == 0.0) getString(R.string.even_position)
+    else "${getString(if (value > 0) R.string.black_detail else R.string.white_detail)} +${"%.1f".format(Locale.ROOT, abs(value))}"
