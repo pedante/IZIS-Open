@@ -6,34 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  staged:
-    if: github.ref == 'refs/heads/rc3'
-    runs-on: ubuntu-latest
-    # GitHub hides draft assets from read-only tokens. No checkout or execution here.
-    permissions:
-      contents: write
-    outputs:
-      digest: ${{ steps.download.outputs.digest }}
-    steps:
-      - id: download
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.0.0-rc.3") | .assets[] | select(.name == "IZIS-Open-Setup-1.0.0-rc.3.zip")' > asset.json
-          id=$(jq -er '.id' asset.json)
-          digest=$(jq -er '.digest' asset.json)
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > candidate.zip
-          test "sha256:$(sha256sum candidate.zip | cut -d' ' -f1)" = "$digest"
-          echo "digest=$digest" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: staged-setup
-          path: candidate.zip
-          retention-days: 1
   windows:
-    needs: staged
-    if: always() && (needs.staged.result == 'success' || needs.staged.result == 'skipped')
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -43,10 +16,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - uses: actions/download-artifact@v4
-        if: github.ref == 'refs/heads/rc3'
-        with:
-          name: staged-setup
       - name: Test extracted Setup ZIP
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,8 +29,17 @@ jobs:
           Write-Host "RC2 comparison exit $LASTEXITCODE"
           $version = python -c "import sys; sys.path.insert(0,'smart-go'); from desktop import board; print(board.VERSION)"
           if ($env:GITHUB_REF_NAME -eq 'rc3') {
-            if ("sha256:$((Get-FileHash candidate.zip).Hash)" -ne "${{ needs.staged.outputs.digest }}") { throw 'ZIP checksum mismatch' }
-            Expand-Archive candidate.zip $dest
+            $name = "IZIS-Open-Setup-$version.zip"
+            for ($attempt=0; $attempt -lt 12; $attempt++) {
+              gh release download "v$version" --pattern $name --pattern SHA256SUMS --clobber
+              if (!$LASTEXITCODE) { break }
+              Start-Sleep 10
+            }
+            if ($LASTEXITCODE) { throw 'Setup ZIP unavailable' }
+            $hash = (Get-FileHash $name).Hash
+            if ((Get-Content SHA256SUMS) -notcontains "$hash  $name") { throw 'ZIP checksum mismatch' }
+            Write-Host "Verified $hash"
+            Expand-Archive $name $dest
           } else {
             $source = "smart-go/artifacts/v$version"
             gh release download "v$version" --pattern '*.apk' -D $source

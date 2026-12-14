@@ -2,6 +2,17 @@
 
 [English](../../smart-go/README.md) · [用户安装](INSTALL.md) · [硬件与协议](HARDWARE.md)
 
+## RC3 验收范围
+
+用户在 Windows 上绕过 RC2 启动脚本问题后，已成功连接并操作实体 IZIS 棋盘。各项硬件测试仍需分别记录。RC3 本轮没有接入实体棋盘。
+
+- [Windows 实测](https://github.com/pedante/IZIS-Open/actions/runs/49236073586)使用待发布的完整 ZIP。解压到含空格和中文的目录后，命令提示符、PowerShell 和系统“打开”操作均启动了安装程序。未人工双击资源管理器中的文件。RC2 复现了命令被截断的问题，截断的文字与用户看到的 `se` 不同。
+- Linux 用同一份 ZIP 完成安装、更新、中文修复、卸载和重装。卸载后证书、私钥、配对和配置文件的校验值保持一致。
+- API 25 模拟器按 480 × 854 测试中英文和深浅主题。对局中换语言后能从设置回到原局，复盘变化位置保持不变。从 RC2 覆盖安装后，测试棋谱、加密测试数据和主题设置均保留，重启应用后仍为所选语言。
+- 真实 KaTrain、KataGo 和模拟棋盘验证了落子、提子、纠错、重连、分析与保存。临时网页和凭据保护使用测试数据验证，未登录真实在线账号。
+
+[详细记录和待测项目](../RELEASE.md) · [翻译维护](LOCALIZATION.md)
+
 ## 代码结构
 
 - **棋盘端**。MainActivity 与 StudyUi 构建 Android 原生界面。TrainingService 管理前台硬件访问、请求与引擎连接。BoardHardware、PhysicalPosition 和 LedController 管理观察位置、纠错及 LED 应答。
