@@ -2,7 +2,7 @@ name: Desktop install
 on:
   push:
     branches: [smart-go-v0.9.2, main, rc2, rc3]
-    paths: ['smart-go/desktop/**', 'smart-go/package_installer.py', '.github/workflows/desktop.yml']
+    paths: ['smart-go/desktop/**', 'smart-go/package_installer.py', '.github/workflows/desktop.yml', '.github/test-explorer.ps1']
 permissions:
   contents: read
 jobs:
@@ -91,6 +91,10 @@ jobs:
           Start-Sleep 4
           if ($launcher.HasExited -or !(Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
               Where-Object CommandLine -Match 'guided\.py')) { throw 'Shell did not open the guided installer' }
+      - name: Verify Explorer double-click on the public ZIP
+        if: github.ref == 'refs/heads/rc3'
+        shell: powershell
+        run: .\.github\test-explorer.ps1 -Archive (Get-Item IZIS-Open-Setup-*.zip).FullName
       - name: Show renderer diagnostics on failure
         if: failure()
         shell: pwsh
