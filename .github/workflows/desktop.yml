@@ -6,7 +6,34 @@ on:
 permissions:
   contents: read
 jobs:
+  staged:
+    if: github.ref == 'refs/heads/rc3'
+    runs-on: ubuntu-latest
+    # GitHub hides draft assets from read-only tokens. No checkout or execution here.
+    permissions:
+      contents: write
+    outputs:
+      digest: ${{ steps.download.outputs.digest }}
+    steps:
+      - id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.0.0-rc.3") | .assets[] | select(.name == "IZIS-Open-Setup-1.0.0-rc.3.zip")' > asset.json
+          id=$(jq -er '.id' asset.json)
+          digest=$(jq -er '.digest' asset.json)
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > candidate.zip
+          test "sha256:$(sha256sum candidate.zip | cut -d' ' -f1)" = "$digest"
+          echo "digest=$digest" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staged-setup
+          path: candidate.zip
+          retention-days: 1
   windows:
+    needs: staged
+    if: always() && (needs.staged.result == 'success' || needs.staged.result == 'skipped')
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -16,6 +43,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        if: github.ref == 'refs/heads/rc3'
+        with:
+          name: staged-setup
       - name: Test extracted Setup ZIP
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,15 +60,7 @@ jobs:
           Write-Host "RC2 comparison exit $LASTEXITCODE"
           $version = python -c "import sys; sys.path.insert(0,'smart-go'); from desktop import board; print(board.VERSION)"
           if ($env:GITHUB_REF_NAME -eq 'rc3') {
-            # Exercise the exact staged archive before publishing it.
-            $asset = gh api "repos/$env:GITHUB_REPOSITORY/releases" |
-              ConvertFrom-Json | ForEach-Object { $_ } |
-              Where-Object tag_name -eq "v$version" |
-              ForEach-Object assets | Where-Object name -eq "IZIS-Open-Setup-$version.zip"
-            if (!$asset.digest) { throw 'No staged Setup ZIP' }
-            gh api -H 'Accept: application/octet-stream' $asset.url > candidate.zip
-            if ($LASTEXITCODE -or "sha256:$((Get-FileHash candidate.zip).Hash)" -ne $asset.digest) { throw 'ZIP checksum mismatch' }
-            Write-Host $asset.digest
+            if ("sha256:$((Get-FileHash candidate.zip).Hash)" -ne "${{ needs.staged.outputs.digest }}") { throw 'ZIP checksum mismatch' }
             Expand-Archive candidate.zip $dest
           } else {
             $source = "smart-go/artifacts/v$version"
