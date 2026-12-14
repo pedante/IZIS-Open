@@ -40,11 +40,6 @@ jobs:
         shell: pwsh
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'IZIS Open 围棋'
-          gh release download v1.0.0-rc.2 -p '*Setup*.zip' -O old.zip
-          if ((Get-FileHash old.zip).Hash -ne '4037aa4e7b3ae524b3cdce1529ad1dcc6fb8fc952f467c4c41e020796bfc83cf') { exit 1 }
-          Expand-Archive old.zip old
-          @("1","5","") | cmd.exe /d /c old\INSTALL-WINDOWS.bat
-          Write-Host "RC2 comparison exit $LASTEXITCODE"
           $version = python -c "import sys; sys.path.insert(0,'smart-go'); from desktop import board; print(board.VERSION)"
           if ($env:GITHUB_REF_NAME -eq 'rc3') {
             $name = "IZIS-Open-Setup-$version.zip"

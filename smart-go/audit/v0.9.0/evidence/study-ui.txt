@@ -1,5 +1,0 @@
-/tmp/sg071/fixtures/josekipedia/1.json: 1 file pushed, 0 skipped. 166.2 MB/s (20747 bytes in 0.000s)
-/tmp/sg071/fixtures/josekipedia/40.json: 1 file pushed, 0 skipped. 100.3 MB/s (14367 bytes in 0.000s)
-/tmp/sg071/fixtures/josekipedia/69108.json: 1 file pushed, 0 skipped. 20.6 MB/s (1300 bytes in 0.000s)
-Study ['‹', 'Study', 'Josekipedia', 'Start at the empty board and follow a continuation.', 'Explore Josekipedia', 'Guided reveals the next moves. Guess keeps them hidden until you ask for a hint.']
-Josekipedia ['‹', 'Josekipedia', 'Notes', '⋮', '19 by 19 board, move 0', '33 continuations', '1 · R16 · Ideal move', '2 · Q16 · Ideal move', '3 · R17 · Ideal move', '4 · Q15 · Ideal move', 'Analyze', 'Move 0 · Black to play · Josekipedia\nTouchscreen · board unavailable  ›', '‹ Previous', 'Return to start', 'Continuations', 'Guided · continuations shown OFF']

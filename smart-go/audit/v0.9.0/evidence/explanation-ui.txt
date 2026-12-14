@@ -1,1 +1,0 @@
-['‹', 'Josekipedia', 'Notes •', '⋮', '19 by 19 board, move 1', "Josekipedia explanation\nStar point\n\nThis is a balanced move, aiming for influence. It is called 'Hoshi' in Japanese.", '38 continuations', 'Move 1 · White to play · Josekipedia\nTouchscreen · board unavailable  ›', '‹ Previous', 'Return to start', 'Continuations', 'Guided · continuations shown OFF']

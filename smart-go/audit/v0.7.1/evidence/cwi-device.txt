@@ -1,4 +1,0 @@
---------- beginning of system
---------- beginning of main
-12-07 10:04:44.777  5802  5825 I SmartGoCwi: checked=99043 added=97833 duplicates=1190 invalid=20 elapsedMs=279546 baselinePssKiB=39537 peakPssKiB=62856 peakManagedHeapBytes=10178176 maxManagedHeapBytes=402653184 databaseBytes=300425216
-12-07 10:04:45.384  5802  5825 I SmartGoCwi: opened=Go Seigen vs Kitani Minoru event=First 10-game match Go versus Kitani firstMove=pd

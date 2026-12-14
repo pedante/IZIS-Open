@@ -42,6 +42,8 @@ Local KataGo needs no online account. [Read19](https://read19.com/en/developers)
 
 Sign in on the provider's own site. Paste your Read19 `kg_live_` analysis key or [complete KaTrain WSS URL](https://read19.com/en/guides/katrain-cloud-engine), or your personal Kifubara WSS URL, into the matching section of the board's private page. Never enter your account password there. Save one provider per session. The page closes after saving or five minutes. Choose **Test connection** when offered, or **Manage connection → Test connection** later. A successful save confirms storage only. If a connection fails, check the account and allowance, then retry. URL-only Read19 connections don't include usage checks. Positions go directly to the chosen provider.
 
+Keep the temporary link and QR private. Anyone on the same subnet with the link may change settings while the page is open. Forgetting a computer on the board does not invalidate other copies of its pairing key. If the key leaks, stop Companion and replace the pairing identity before reconnecting.
+
 ## Troubleshooting
 
 - **Board missing during installation** — Android Settings → Wi-Fi → tap the connected network → IP address. Choose **Help** and enter just that address. Menu names vary by firmware. Approve only your own computer if Android asks. Wait for the board to respond before retrying an interrupted install. Never uninstall to bypass a signature warning.

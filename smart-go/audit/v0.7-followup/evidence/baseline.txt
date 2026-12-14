@@ -1,6 +1,0 @@
-Source checkpoint: f45c778 (Record Smart Go 0.7 validation and physical acceptance)
-APK: smart-go/artifacts/v0.7.0/Smart-Go-0.7.0.apk
-SHA-256: 0804af6fca7db008cc2eb656426d6945847364f429686e644e7c2d56e88b4900
-Signer SHA-256: c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc
-Android: API 25, physical framebuffer 480x854, density 160 dpi, no display override
-Desktop: KaTrain application window 1040x800 on Linux/Xvfb

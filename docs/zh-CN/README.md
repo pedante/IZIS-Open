@@ -21,12 +21,12 @@
 | 看传感器、串口和灯光怎么工作 | [硬件说明](HARDWARE.md) · [协议与具体限制](PROTOCOL.md) |
 | 构建和调试 | [开发指南](DEVELOP.md) |
 | 维护中英文界面 | [翻译指南](LOCALIZATION.md) |
-| 了解实测范围、找演示素材 | [研究与验收](#研究与验收) · [演示分镜及拍摄要求](../presentation/MEDIA.zh-CN.md) |
+| 查看验收和后续计划 | [研究与验收](#研究与验收) · [1.1 版设想](../ROADMAP.md) · [许可与来源](../NOTICES.md) |
 
 请下载 [1.0 RC3 完整测试包](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.3)，内含 Windows 和 Linux 安装程序及配套棋盘应用。 [公开下载](https://github.com/pedante/IZIS-Open/releases) · [English](../../README.md)
 
 ## 研究与验收
 
-当前候选版在 API 25 模拟器通过干净安装，在 M339 通过同签名原地升级，24 份原有棋局文件和加密凭据校验一致。Linux 实测了安装、更新、启动与卸载，Windows x64 在托管虚拟机通过安装、登录项注册和移除、重装及引擎启动。实际 Windows 电脑到 M339 的局域网联动仍待验证。退出清灯已收到 MCU 确认并返回原厂启动器。灯光实际可辨性、按键覆盖及原厂围棋接管后的实物识别仍有待验收。 [当前验收记录](../RELEASE.md)
+RC3 已在 Windows 托管环境、Linux 和 API 25 模拟器上测试。此前从 Windows 连接实体棋盘使用的是经过临时处理的 RC2。RC3 尚未在 M339 上验收。实机升级、灯光、按键、原厂应用接管和真实账号连接仍需验证。[当前验收记录](../RELEASE.md) · [历史技术记录](../HISTORY.md)
 
-早期记录保留各自的版本名、实测条件与已发现的问题。历史棋谱大库的 97,874 局是在模拟器测试，M339 的滚动样本是另一项测试。普通 Android 研究已归档，当前面向隐智实体棋盘。 [历史技术记录](../HISTORY.md) · [棋谱库测试和截图](../../smart-go/screens/library/README.md) · [普通 Android 评估](../../smart-go/ANDROID-EDITION.md)
+本项目由社区独立开发，未经原厂背书。欢迎提交问题或小范围改进，请说明版本、平台、复现步骤和测试环境，隐去账号、密钥、网络地址及私人棋谱。

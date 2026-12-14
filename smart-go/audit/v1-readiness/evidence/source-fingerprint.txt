@@ -1,4 +1,0 @@
-108 files
-SHA-256 f10482a7dea9afcd46090783d36465cb5627d5c63f7bc7206029e15226271f1f
-Scope: tracked and nonignored untracked smart-go/app/src, desktop/izis_katrain, desktop/tests, desktop/requirements.txt, gradle, and root/app build and settings Kotlin DSL.
-Sorted repository-relative UTF-8 paths, each followed by NUL and the binary SHA-256 of its contents. External vendor/runtime, SDK and generated APK excluded.

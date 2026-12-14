@@ -1,18 +1,12 @@
-# Research and verification archive
+# Release history and hardware research
 
-[简体中文索引](zh-CN/README.md#研究与验收) · [Current acceptance](RELEASE.md)
+[Current checks](RELEASE.md) · [简体中文](zh-CN/README.md#研究与验收) · [All published files](https://github.com/pedante/IZIS-Open/releases)
 
-Earlier versions used the name **Smart Go**. These reports describe their own builds, including failures and work that was still open at the time. For present behavior use the player, developer and protocol guides.
-
-| Period | What to look up |
+| Version | Milestone |
 | --- | --- |
-| Early hardware integration | [First public hardware guide at 0.3.2](https://github.com/pedante/IZIS-Open/blob/31ad837/hardware/README.md) · [0.5 physical checklist](../smart-go/PHYSICAL-ACCEPTANCE-0.5.md). |
-| 0.6 | [Implementation and validation](../smart-go/VALIDATION-0.6.md) · [Physical acceptance procedure](../smart-go/PHYSICAL-ACCEPTANCE-0.6.md). |
-| Early 1.0 readiness review, based on the 0.6 working tree | [Decision and baseline](../smart-go/audit/v1-readiness/01_EXECUTIVE_REVIEW.md) · [App journeys](../smart-go/audit/v1-readiness/02_UX_UI_AUDIT.md) · [Data lifecycle](../smart-go/audit/v1-readiness/03_CODE_AND_DATA_AUDIT.md) · [Hardware and providers](../smart-go/audit/v1-readiness/04_AI_HARDWARE_INTEGRATIONS.md) · [Test coverage](../smart-go/audit/v1-readiness/05_TEST_COVERAGE_AND_PERFORMANCE.md). |
-| 0.7–0.7.1 | [Corrections](../smart-go/audit/v0.7-corrections/IMPLEMENTATION.md) · [Technical follow-up](../smart-go/audit/v0.7-followup/TECHNICAL_FOLLOWUP.md) · [SGF and archive verification](../smart-go/audit/v0.7.1/VERIFICATION.md). |
-| 0.8 | [Design and navigation](../smart-go/audit/v0.8.0/DESIGN.md) · [Validation](../smart-go/audit/v0.8.0/VALIDATION.md) · [Visual comparisons](../smart-go/audit/v0.8.0/VISUAL_COMPARISONS.md) · [Library timing diagnosis](../smart-go/audit/v0.8.0/library-performance/DIAGNOSIS.md). |
-| 0.9 and 0.9.2 | [0.9 release and timings](../smart-go/audit/v0.9.0/RELEASE.md) · [0.9 physical checklist](../smart-go/audit/v0.9.0/PHYSICAL-ACCEPTANCE.md) · [0.9.2 RC evidence](../smart-go/V0.9_STATUS.md) · [Three Library layouts and physical performance](../smart-go/screens/library/README.md). |
-| Board-only decision and branding | [Archived ordinary Android assessment](../smart-go/ANDROID-EDITION.md), including the older match-speed regression evidence. The proposed Android Edition is not part of this release. |
+| [1.0 RC3](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.3) | Updated Windows and Linux installers, bilingual setup and optional provider transfer. |
+| [RC2](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.2) · [RC1](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.1) | Eight-digit comparison and guided installation. Use RC3 for the corrected Windows launcher. |
+| [0.9.2 RC2](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.2) · [RC1](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.1) | Earlier Smart Go builds. [Historical reports by version](https://github.com/pedante/IZIS-Open/blob/88f5601/docs/HISTORY.md). |
 
 ## Hardware research
 
@@ -27,5 +21,3 @@ The historical lighting comparison recommended keeping a full grid and using the
 - Which launcher versions leave compact mode behind after stock play, and did recovery to BOD19 need any device-specific timing? The current study path checks a full snapshot before resuming.
 - No current or temperature measurements establish a maximum number of LEDs or a calibrated relation between preset RGB and actual brightness. The old stock count-based brightness rule is not a hardware limit.
 - The older reports compared selected Fox and Original Go paths. Exact execution of every Unity screen and retention of every stock configuration across exit were not established.
-
-[What still needs to be photographed or demonstrated](presentation/MEDIA.md)

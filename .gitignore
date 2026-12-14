@@ -39,6 +39,7 @@ local.settings.*
 
 # Local AI tooling and working notes
 AGENTS.md
+!/AGENTS.md
 RTK.md
 CLAUDE.md
 .codex/
@@ -105,3 +106,59 @@ captures/
 
 # Local installer preferences, diagnostics and Google tools
 .izis-*
+
+# Private state, backups and local release work
+not_in_use/
+backups/
+*.enc
+*.bundle
+*.orig
+*.db
+*.db-*
+*.sqlite*
+*.sgfs
+*.sgf.gz
+games/
+profiles/
+state.json
+*credentials*.properties
+*password*.properties
+*signing*.properties
+keystore.properties
+key.properties
+*token*.txt
+*password*.txt
+*secret*.txt
+*[Kk]ifubara*url*
+*[Kk]ifubara*token*
+*read19*.txt
+*[Kk]ifubara*.txt
+*.credentials
+*.secrets
+*.password
+*.env
+.env-*/
+*.keyring
+*.jceks
+*.der
+*.crt
+*.cer
+*.p8
+*.pk8
+*.ppk
+id_rsa*
+id_ed25519*
+adbkey*
+lighting-diagnostics.txt
+*.hprof
+*.pcap*
+*.dmp
+*.exe
+*.dll
+*.AppImage
+*.tar.zst
+*.xz
+*.rar
+*.onnx
+*.pt
+*.safetensors

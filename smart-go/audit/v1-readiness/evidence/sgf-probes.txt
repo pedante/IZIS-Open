@@ -1,6 +1,0 @@
-comment=caf��
-recorded replacement=java.lang.IllegalArgumentException: Occupied or invalid point
-ELF main positions=326 replay all 456.0 ms
-move 2 rank1=Q3 ELF TE=D4
-main forks=190 rank1 differs from first TE=159
-deep tree exported chars=50017

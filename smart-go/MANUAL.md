@@ -12,7 +12,7 @@ Once the screen says it is your turn, place one stone. Let it settle. After the 
 
 Use **Undo**, **Pass**, or **Resign** in Match. Undo changes the target position and you restore the actual stones. After two passes, match the board and choose **Score game**. Mark dead groups and, when needed, neutral points. Check the rules, komi, and count before confirming. The saved result is the agreed score or outcome. An AI's estimated lead doesn't decide it.
 
-<img src="../docs/presentation/screens/dark-setup.png" width="250" alt="New game on the 1.0 candidate in dark mode"> <img src="screens/light-options.png" width="250" alt="Rules and komi in the earlier release candidate">
+<img src="../docs/presentation/screens/dark-setup.png" width="250" alt="New game on the 1.0 candidate in dark mode"> <img src="desktop/screens/en-light-options.png" width="250" alt="Rules and komi in RC3">
 
 ### Choose an opponent
 
@@ -57,7 +57,7 @@ Open a record's **Review game** and choose **Browse** to move freely on screen, 
 
 Open **Josekipedia** from Home. Choose **Explore Josekipedia**, or **Continue Josekipedia study** if you have a saved position. Read the source explanation, compare moves, then make a choice on the screen or the synchronized board. **Continuations** follows source order. The star emphasizes the first eligible Ideal, or a Good move when there is no Ideal. Here green is **Ideal**, blue **Good**, red **Bad**, amber **Trick**, and white **Question**. **Board lights** pages through options when available. Pass has no light. A linked coordinate can highlight a point without playing it. Previously loaded branches can be revisited offline. New positions and online translations need the internet.
 
-<img src="audit/v0.9.0/screens/03-josekipedia-guided.png" width="240" alt="Historical screenshot of Guided Josekipedia, before the star marker was added">
+<img src="screens/josekipedia-guided.png" width="240" alt="Historical screenshot of Guided Josekipedia, before the star marker was added">
 
 ## Analyze a position and explore a variation
 
