@@ -1,8 +1,8 @@
 # Install IZIS Open and play your first game
 
-[简体中文](../../docs/zh-CN/INSTALL.md) · [Download Setup for Windows and Linux](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.2/IZIS-Open-Setup-1.0.0-rc.2.zip)
+[简体中文](../../docs/zh-CN/INSTALL.md) · [Download Setup for Windows and Linux](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.3/IZIS-Open-Setup-1.0.0-rc.3.zip)
 
-**Updating RC1?** Close Companion and save your game. Back up the entire `runtime` folder and any custom profiles privately. Extract the new Setup ZIP into your original folder, keeping your data. Choose **2 · Update**. Your existing pairing should keep working.
+**Updating from RC1 or RC2?** Close Companion and save your game. Back up the entire `runtime` folder and any custom profiles privately. Extract the new Setup ZIP into your original folder, keeping your data. Choose **2 · Update**. Your existing pairing should keep working.
 
 ## First installation
 
@@ -14,17 +14,23 @@ Setup marks completed steps and shows download sizes when known. Git counts obje
 
 ![Linux installer in a test folder](screens/installer.png)
 
+## Choose a language
+
+Open **Settings → Language** on the board. Choose **System default**, **English** or **简体中文**. If the menus are in Chinese, open **设置 → 语言**. The app remembers your choice. Unsupported system languages use English. The computer uses the language you choose in setup. Existing KaTrain profiles keep their own preference.
+
+<img src="screens/en-dark-home.png" width="214" alt="English home in dark mode"> <img src="screens/en-light-settings.png" width="214" alt="Language under Settings"> <img src="screens/en-light-connections.png" width="214" alt="English Connections">
+
 ## Connect to play
 
 1. Start Companion and leave it open. Later, use **run.bat** or **./run.sh**. Connect both devices to the same trusted Wi-Fi.
 2. Open **IZIS Open Go → Connections → Find my computer**. Select your computer. Compare **all eight digits**. If they match, choose **Yes** on your computer, then **Numbers match · Connect** on the board. Reject unexpected requests or different numbers. You never need to type the code.
 3. Wait for **Connected**. Clear the board. Choose **New Game → Local Computer → KataGo → 9×9 → Start game**. Play in the center. Place the computer's replies at the indicated points.
 
-<img src="screens/connections.png" width="214" alt="Find my computer"> <img src="screens/computers.png" width="214" alt="Select the computer"> <img src="screens/code.png" width="214" alt="Compare the request"> <img src="screens/status.png" width="214" alt="Connected to the computer">
+<img src="screens/en-dark-setup.png" width="214" alt="Game setup"> <img src="screens/computers.png" width="214" alt="Select the computer"> <img src="screens/code.png" width="214" alt="Compare the request"> <img src="screens/status.png" width="214" alt="Connected to the computer">
 
 ![Matching computer request](screens/approval.png)
 
-These are real Linux and 480 × 854 emulator screens. Your computer name and code will differ. The emulator used **Find by address** because its virtual network blocked broadcasts.
+Home, Settings, Connections and game setup show RC3 on the 480 × 854 API 25 emulator. The Linux installer and pairing examples are from earlier tests. Your computer name and code will differ. The emulator used **Find by address** because its virtual network blocked broadcasts.
 
 **Installation puts the app on the board. Pairing lets the app ask your computer for moves.** Normal play needs only Companion and the board app. The computer starts KataGo on demand. Leave the installer closed.
 
@@ -32,9 +38,9 @@ These are real Linux and 480 × 854 emulator screens. Your computer name and cod
 
 At the end of installation, choose Read19, Kifubara, both or **4 · Skip**. On a new board, skip, pair your computer first and return to **3 → 4**. For direct setup open **Connections → Advanced setup → Configure via phone → Advanced details** on the paired board. Enter its temporary HTTPS link in the installer. Compare every SHA-256 digit on both screens. Cancel if different. Confirm replacement only if you intend it, then paste the credential at the hidden prompt. Open a new session for the second service. If verification fails, retry with a new link or skip.
 
-Local KataGo needs no online account. [Read19](https://read19.com/en/guides/katago-wss-protocol) and [Kifubara](https://kifubara.app/katrain) use personal accounts and may charge for analysis. Open **Connections → Connect to Read19** or **Connect to Kifubara**. Scan the temporary QR code or open the link under **Advanced details** on your computer. If your browser warns you, compare its certificate fingerprint with the board's Advanced details before continuing. If you cannot check, close the page and use **Advanced setup** on the board.
+Local KataGo needs no online account. [Read19](https://read19.com/en/developers) and [Kifubara](https://kifubara.app/katrain) use personal accounts and may charge for analysis. Open **Connections → Connect to Read19** or **Connect to Kifubara**. Scan the temporary QR code or open the link under **Advanced details** on your computer. If your browser warns you, compare its certificate fingerprint with the board's Advanced details before continuing. If you cannot check, close the page and use **Advanced setup** on the board.
 
-Sign in on the provider's own site. Paste your Read19 analysis key or KaTrain URL, or your personal Kifubara URL, into the matching section of the board's private page. Never enter your account password there. Save one provider per session. The page closes after saving or five minutes. Choose **Manage connection → Test connection**. URL-only Read19 connections don't include usage checks. Positions go directly to the chosen provider.
+Sign in on the provider's own site. Paste your Read19 `kg_live_` analysis key or [complete KaTrain WSS URL](https://read19.com/en/guides/katrain-cloud-engine), or your personal Kifubara WSS URL, into the matching section of the board's private page. Never enter your account password there. Save one provider per session. The page closes after saving or five minutes. Choose **Test connection** when offered, or **Manage connection → Test connection** later. A successful save confirms storage only. If a connection fails, check the account and allowance, then retry. URL-only Read19 connections don't include usage checks. Positions go directly to the chosen provider.
 
 ## Troubleshooting
 
@@ -42,7 +48,7 @@ Sign in on the provider's own site. Paste your Read19 analysis key or KaTrain UR
 - **No installation access** — Only authorized network ADB was verified on the M339 in earlier testing. USB debugging and automatic discovery of an unconfigured M339 are unverified. Setup checks attached devices and your last successful private address, without sweeping the network. The usual installation port is 5555. If your board does not already allow installation, ask the supplier for its supported installation method. Never enable debugging just to play.
 - **Computer missing during play** — Wake it, start Companion and press **Retry**. Avoid guest Wi-Fi. Allow Companion only on trusted private networks (TCP and UDP 8767). Never forward these ports. If broadcasts are blocked, use **Advanced setup** in the search dialog to find a computer by its private address.
 - **Identity changed** — Stop and check which computer you selected. Restore its original profile if possible. Only if the change is expected, pair again and compare both displays. Check your resumed position before replaying a move after a network failure.
-- **Repair or change settings** — Choose **3**, then **1** to repair Companion, **2** to finish board installation, or **3** to enable or disable startup. Use the same folder. Keep `.izis-setup.log` private.
+- **Repair or change settings** — Choose **3**, then **1** to repair Companion, **2** to finish board installation, **3** to change startup or **4** to configure online AI. Use the same folder. Keep `.izis-setup.log` private.
 - **Missing tools** — Windows can offer per-user installations. Otherwise install [Python 3.13 x64 with Launcher and Tk](https://www.python.org/downloads/windows/) and [Git for Windows with OpenSSL](https://gitforwindows.org/). Linux needs a graphical session, Git, curl, OpenSSL, util-linux and Python 3.13 with venv and Tk or uv. Setup can download [Google Platform Tools](https://developer.android.com/tools/releases/platform-tools/) into this folder with permission.
 - **Uninstall** — Choose **4** to remove the managed computer environment and startup entry. Games, pairing, downloaded files and board app remain. Android removal deletes private app data. Export games and secure your credentials first. SGF exports cannot restore live sessions.
 

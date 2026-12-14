@@ -8,9 +8,9 @@ import subprocess
 import tempfile
 
 PACKAGE = "cn.izis.local.smartgo.dev"
-VERSION = "1.0.0-rc.2"
+VERSION = "1.0.0-rc.3"
 APK = f"IZIS-Open-Go-{VERSION}.apk"
-DIGEST = "3254e28f625484937737fd99221c6730b9ea2cd5565f34311225bc758da95b75"
+DIGEST = "259f90df63ee67b9ba8e1b9ef2398377ac07e6d618cfd3a8d6bbae00072bdb13"
 SIGNER = "c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc"
 
 
@@ -64,9 +64,10 @@ def verify(path, *, existing=False):
                                 "无法核实应用签名。请保留原应用，检查下载文件。")) from error
         if f"signer #1 certificate sha-256 digest: {SIGNER}" not in result.lower().splitlines():
             raise SystemExit(tr("Different signing certificate. Installation cancelled.", "签名不符。安装已取消，请保留原应用。"))
-    # Earlier signed RC1 and 0.9.2 builds.
+    # Earlier signed RC2, RC1 and 0.9.2 builds.
     elif existing and digest not in {
         DIGEST,
+        "3254e28f625484937737fd99221c6730b9ea2cd5565f34311225bc758da95b75",
         "90090ed9f56b38a51213cc6d98a4039b8f9bf1cbf8123849d348105bdca564e0",
         "533e47cd4302b664be9e7d073acd341683c829a986e0faf0af15602f961c5ed8",
         "6e87150e30211ef6d15b9320891790677fd13354d0c57a4dc1ed46191b8a9365",

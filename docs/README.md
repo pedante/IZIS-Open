@@ -11,7 +11,7 @@
 | Check a command, reply or safeguard | [Wire and implementation reference](../hardware/protocol-reference.md). |
 | Build, debug or test | [Developer guide](../smart-go/README.md). |
 | Find out what was actually tested | [Current acceptance](RELEASE.md) and [historical reports](HISTORY.md). |
-| Review the Simplified Chinese UI plan | [Localization assessment](LOCALIZATION.md). |
+| Update interface translations | [Translation guide](LOCALIZATION.md). |
 | Prepare public material | [Showcase](presentation/SHOWCASE.md) · [Camera shot list and storyboards](presentation/MEDIA.md) · [Reddit draft](presentation/REDDIT.md) · [中文公告草稿](presentation/ANNOUNCEMENT.zh-CN.md). |
 
 The player guide explains what to do. The companion guide owns install, pairing and recovery. The hardware guide explains why the app works the way it does. Limits and commands live in the reference. Earlier reports retain their original release names, findings and test conditions.

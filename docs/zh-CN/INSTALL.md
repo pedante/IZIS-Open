@@ -1,8 +1,8 @@
 # 安装 IZIS Open，开始第一盘棋
 
-[English](../../smart-go/desktop/QUICKSTART.md) · [下载 Windows 和 Linux 通用安装包](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.2/IZIS-Open-Setup-1.0.0-rc.2.zip)
+[English](../../smart-go/desktop/QUICKSTART.md) · [下载 Windows 和 Linux 通用安装包](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.3/IZIS-Open-Setup-1.0.0-rc.3.zip)
 
-**从 RC1 更新**　先保存棋局，退出电脑端。妥善备份整个 `runtime` 文件夹及自定义配置。将新版完整安装包解压到原目录，保留原有数据。选择 **2 · 更新**，通常不用重新配对。
+**从 RC1 或 RC2 更新**　先保存棋局，退出电脑端。妥善备份整个 `runtime` 文件夹及自定义配置。将新版完整安装包解压到原目录，保留原有数据。选择 **2 · 更新**，通常不用重新配对。
 
 ## 第一次安装
 
@@ -14,17 +14,23 @@
 
 ![Linux 安装菜单，示例选用英语](../../smart-go/desktop/screens/installer.png)
 
+## 选择语言
+
+打开棋盘上的 **设置 → 语言**，选择 **跟随系统**、**English** 或 **简体中文**。如果当前显示英文，请点 **Settings → Language → 简体中文**。应用会记住你的选择。系统语言不受支持时，界面显示英文。电脑端使用安装时选定的语言，已有的 KaTrain 配置保留原来的语言设置。
+
+<img src="../../smart-go/desktop/screens/zh-Hans-dark-home.png" width="214" alt="深色首页"> <img src="../../smart-go/desktop/screens/zh-Hans-light-settings.png" width="214" alt="设置中的语言选项"> <img src="../../smart-go/desktop/screens/zh-Hans-light-connections.png" width="214" alt="连接电脑和在线服务">
+
 ## 连接电脑，下第一盘棋
 
 1. 打开电脑端并保持运行。以后可用 **run.bat** 或 **./run.sh** 启动。让棋盘和电脑连上同一个可信的无线网络。
-2. 在棋盘打开 **IZIS Open Go → Connections → Find my computer**，选择自己的电脑。逐位核对两边的八位数字。完全一致才在电脑上选择“是”，再在棋盘上点 **Numbers match · Connect**。如果数字不同，或请求并非自己发起，请拒绝。无需输入数字。
-3. 看到 **Connected** 后清空棋盘，选择 **New Game → Local Computer → KataGo → 9×9 → Start game**。在棋盘中央的九路区域落子，按提示替电脑摆上应手。
+2. 在棋盘打开 **IZIS Open Go → 连接 → 查找我的电脑**，选择自己的电脑。逐位核对两边的八位数字。完全一致才在电脑上选择“是”，再在棋盘上点 **数字一致 · 连接**。如果数字不同，或请求并非自己发起，请拒绝。无需输入数字。
+3. 看到 **已连接** 后清空棋盘，选择 **开始对弈 → 本地电脑 → KataGo → 9×9 → 开始对局**。在棋盘中央的九路区域落子，按提示替电脑摆上应手。
 
-<img src="../../smart-go/desktop/screens/connections.png" width="214" alt="查找电脑"> <img src="../../smart-go/desktop/screens/computers.png" width="214" alt="选择电脑"> <img src="../../smart-go/desktop/screens/code.png" width="214" alt="核对数字"> <img src="../../smart-go/desktop/screens/status.png" width="214" alt="已连接">
+<img src="../../smart-go/desktop/screens/zh-Hans-dark-setup.png" width="214" alt="对局设置"> <img src="../../smart-go/desktop/screens/computers.png" width="214" alt="选择电脑"> <img src="../../smart-go/desktop/screens/code.png" width="214" alt="核对数字"> <img src="../../smart-go/desktop/screens/status.png" width="214" alt="已连接">
 
 ![电脑上的确认窗口](../../smart-go/desktop/screens/approval.png)
 
-以上为 Linux 和 480 × 854 安卓模拟器的实际截图。模拟器的虚拟网络不支持广播，因此测试时用地址查找电脑。你的电脑名和数字会不同。
+首页、设置、连接和对局设置来自 480 × 854 的安卓 API 25 模拟器，运行的是 RC3。安装和配对示例沿用此前的英文实测截图。模拟器的虚拟网络不支持广播，因此测试时用地址查找电脑。你的电脑名和数字会不同。
 
 **安装是把应用装到棋盘上，配对是让棋盘能请电脑算棋。** 平时只需打开电脑端和棋盘应用。电脑端会在需要时启动 KataGo，无需再开安装程序。
 
@@ -32,17 +38,17 @@
 
 安装结束时可选 Read19、Kifubara、两者都设置或 **4 · 暂时跳过**。首次安装可先跳过，完成配对后再选安装菜单 **3 → 4**。在已配对的棋盘打开 **连接 → 高级设置 → 用手机配置 → 高级详情**，在电脑安装程序输入临时 HTTPS 链接。逐位核对两边的 SHA-256 指纹，不同就取消。确认可以替换原凭据后，在隐藏输入框粘贴凭据。第二项服务需重新打开临时链接。若验证失败，可换新链接重试或跳过。
 
-本地 KataGo 无需账号。[Read19](https://read19.com/en/guides/katago-wss-protocol) 和 [Kifubara](https://kifubara.app/katrain) 需要个人账号，分析可能收费。在 **Connections** 选对应的 **Connect to** 按钮，用手机扫码，或在电脑浏览器打开 **Advanced details** 中的临时链接。若浏览器提示证书警告，请先与棋盘 **Advanced details** 中的证书指纹核对。无法核对时请关闭网页，通过棋盘上的 **Advanced setup** 手动填写。
+本地 KataGo 无需账号。[Read19](https://read19.com/developers) 和 [Kifubara](https://kifubara.app/katrain) 需要个人账号，分析可能收费。在 **连接** 中选择 **连接 Read19** 或 **连接 Kifubara**，用手机扫码，或在电脑浏览器打开 **高级详情** 中的临时链接。若浏览器提示证书警告，请先与棋盘 **高级详情** 中的证书指纹核对。无法核对时请关闭网页，通过棋盘上的 **高级设置** 手动填写。
 
-只在服务商官网登录。将 Read19 分析密钥或 KaTrain 地址，或 Kifubara 个人地址，粘贴到棋盘私密网页的对应栏目。不要填写账号密码。每次保存一个服务，保存后或五分钟后网页关闭。回到棋盘选 **Manage connection → Test connection**。只填 Read19 地址时无法查询用量。局面直接发送给所选服务商。
+只在服务商官网登录。将 Read19 的 `kg_live_` 分析密钥或完整的 KaTrain WSS 地址，或 Kifubara 的个人 WSS 地址，粘贴到棋盘私密网页的对应栏目。不要填写账号密码。每次保存一个服务，保存后或五分钟后网页关闭。保存成功后可在棋盘上点 **测试连接**，也可以稍后选 **管理连接 → 测试连接**。保存成功只表示凭据已保存。连接失败时，请检查账号和剩余额度，再重试。只填 Read19 地址时无法查询用量。局面直接发送给所选服务商。
 
 ## 连不上时
 
 - **安装时找不到棋盘**　打开棋盘的安卓设置，进入 WLAN，点已连接的网络，查看 IP 地址。固件不同，菜单名称可能略有差异。在安装程序里选连接帮助，输入这个地址即可。如有提示，只授权自己的电脑。安装中断时等棋盘恢复响应后再重试。签名不符时不要卸载原应用。
 - **棋盘不允许安装**　M339 以往实测通过的是已授权的网络 ADB 安装。USB 调试和未配置棋盘的自动发现尚未验证。程序检查已连接设备和上次成功的地址，不扫描整个网络。默认安装端口为 5555。如果棋盘尚不允许安装，请向经销商确认支持的安装方法。下棋无需开启调试。
-- **下棋时找不到电脑**　唤醒电脑，启动电脑端，点 **Retry**。避开访客网络。仅在可信的私人网络中允许电脑端通信（TCP 和 UDP 8767），不要在路由器上转发端口。广播受限时，可在查找窗口的 **Advanced setup** 中输入电脑的内网地址。
+- **下棋时找不到电脑**　唤醒电脑，启动电脑端，点 **重试**。避开访客网络。仅在可信的私人网络中允许电脑端通信（TCP 和 UDP 8767），不要在路由器上转发端口。广播受限时，可在查找窗口的 **高级设置** 中输入电脑的内网地址。
 - **电脑身份变化**　先检查选中的电脑，尽量恢复原配置。只有确认变更符合预期时才重新配对，核对两边的数字。断线后先核实局面再补棋。
-- **修复或更改设置**　打开原目录的安装程序，选 **3**。接着选 **1** 修复电脑端，选 **2** 补装棋盘应用，选 **3** 开关自动启动。请勿公开 `.izis-setup.log`。
+- **修复或更改设置**　打开原目录的安装程序，选 **3**。接着选 **1** 修复电脑端，选 **2** 补装棋盘应用，选 **3** 开关自动启动，选 **4** 配置在线 AI。请勿公开 `.izis-setup.log`。
 - **缺少组件**　Windows 可按提示为当前用户安装，或安装带 Launcher 和 Tk 的 [Python 3.13 x64](https://www.python.org/downloads/windows/) 和带 OpenSSL 的 [Git](https://gitforwindows.org/)。Linux 需要图形桌面、Git、curl、OpenSSL、util-linux 和含 venv、Tk 的 Python 3.13，或 uv。经你同意后，程序可以自动下载并校验 [Google 安卓安装工具](https://developer.android.com/tools/releases/platform-tools/)。
 - **卸载**　选 **4** 移除电脑端运行环境和自动启动项，保留下载文件、棋谱、配对和棋盘应用。安卓卸载会清除应用私有数据。请先导出重要棋谱并妥善保存凭据。SGF 不能恢复进行中的对局。
 

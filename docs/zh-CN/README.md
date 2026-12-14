@@ -20,10 +20,10 @@
 | 查对弈、教学、定式、复盘和棋谱操作 | [使用手册](PLAYER.md) · [实物棋盘体验](../presentation/SHOWCASE.zh-CN.md) · [功能索引](FEATURES.md) · [棋谱来源](SOURCES.md) |
 | 看传感器、串口和灯光怎么工作 | [硬件说明](HARDWARE.md) · [协议与具体限制](PROTOCOL.md) |
 | 构建和调试 | [开发指南](DEVELOP.md) |
-| 评估应用界面中文化 | [简体中文本地化评估](LOCALIZATION.md) |
+| 维护中英文界面 | [翻译指南](LOCALIZATION.md) |
 | 了解实测范围、找演示素材 | [研究与验收](#研究与验收) · [演示分镜及拍摄要求](../presentation/MEDIA.zh-CN.md) |
 
-请下载 [1.0 RC2 完整测试包](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.2)，内含 Windows 和 Linux 安装程序及配套棋盘应用。 [公开下载](https://github.com/pedante/IZIS-Open/releases) · [English](../../README.md)
+请下载 [1.0 RC3 完整测试包](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.3)，内含 Windows 和 Linux 安装程序及配套棋盘应用。 [公开下载](https://github.com/pedante/IZIS-Open/releases) · [English](../../README.md)
 
 ## 研究与验收
 

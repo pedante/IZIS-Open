@@ -16,6 +16,10 @@ guided.py providers.py progress.py manage.py board.py requirements.txt izis_katr
 def add_guides(archive):
     for name in "installer connections computers code approval status".split():
         archive.write(DESKTOP / "screens" / (name + ".png"), f"screens/{name}.png")
+    for language in ("en", "zh-Hans"):
+        for screen in ("dark-home", "light-settings", "light-connections", "dark-setup", "light-options"):
+            name = f"screens/{language}-{screen}.png"
+            archive.write(DESKTOP / name, name)
     base = f"https://github.com/pedante/IZIS-Open/blob/v{board.VERSION}/"
     english = (DESKTOP / "QUICKSTART.md").read_text(encoding="utf-8")
     chinese = (ROOT.parent / "docs/zh-CN/INSTALL.md").read_text(encoding="utf-8")

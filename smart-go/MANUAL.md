@@ -2,6 +2,8 @@
 
 [简体中文](../docs/zh-CN/PLAYER.md) · [Installation and first game](desktop/QUICKSTART.md) · [Documentation index](../docs/README.md)
 
+Choose **Settings → Language** for System default, English or 简体中文. In Chinese, use **设置 → 语言**. The [installation guide](desktop/QUICKSTART.md) shows both language selection and optional online accounts.
+
 ## Play against AI
 
 Choose **New Game**, a board size and an **AI provider**. For a first game, try 9×9 with **Local Computer**. Exit any stock game and clear all the stones, including those outside the centered playing area. Start the companion before connecting. For **Read19** or **Kifubara · Experimental**, configure the provider first. These services need internet access and an account or compatible endpoint. The board still needs to see your stones.

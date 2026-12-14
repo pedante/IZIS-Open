@@ -1,4 +1,4 @@
-IZIS Open 1.0 RC2 • UniWin M339
+IZIS Open 1.0 RC3 • UniWin M339
 Windows x64     INSTALL-WINDOWS.bat
 Linux x86-64    bash install-linux.sh
 
