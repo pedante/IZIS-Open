@@ -10,17 +10,27 @@ if (![Environment]::UserInteractive) {
 $folder = Join-Path $env:RUNNER_TEMP 'IZIS Explorer test'
 Expand-Archive -LiteralPath $Archive -DestinationPath $folder
 $file = Join-Path $folder 'INSTALL-WINDOWS.bat'
-Start-Process explorer.exe -ArgumentList ('/select,"' + $file + '"')
+# A hosted runner can start without the Explorer shell. Start the shell before opening the folder.
+if (!(Get-Process explorer -ErrorAction SilentlyContinue)) {
+    Start-Process explorer.exe
+    Start-Sleep 5
+}
 $shell = New-Object -ComObject Shell.Application
-for ($i=0; $i -lt 15; $i++) {
+$shell.Open($folder)
+for ($i=0; $i -lt 12; $i++) {
     Start-Sleep 1
     $window = $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $folder } | Select-Object -First 1
-    if ($window -and $window.Document.SelectedItems().Item(0).Path -eq $file) { break }
+    if ($window) { break }
 }
-if (!$window -or $window.Document.SelectedItems().Item(0).Path -ne $file) {
-    Write-Host '::notice::Explorer did not expose a selected BAT. No mouse input sent.'
+if (!$window) {
+    Write-Host "Explorer windows $($shell.Windows().Count) in session $((Get-Process -Id $PID).SessionId)"
+    Write-Host '::notice::Explorer did not expose the requested folder. No mouse input sent.'
     exit 0
 }
+$entry = $window.Document.Folder.ParseName('INSTALL-WINDOWS.bat')
+$window.Document.SelectItem($entry, 29)
+Start-Sleep 1
+if ($window.Document.SelectedItems().Item(0).Path -ne $file) { throw 'Incorrect Explorer selection' }
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type @'
