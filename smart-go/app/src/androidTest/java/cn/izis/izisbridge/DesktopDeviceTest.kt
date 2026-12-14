@@ -73,7 +73,14 @@ class DesktopDeviceTest {
             call("physical_proposal", JSONObject().put("point", org.json.JSONArray(listOf(0, 1)))
                 .put("color", "B").put("physical", org.json.JSONArray(full.toList())))
             assertTrue(state.getJSONObject("proposal").getBoolean("accepted"))
-            waitFor { it.getInt("depth") == 2 }
+            // Real hardware keeps reporting while the engine thinks. A snapshot expires after 30 seconds.
+            waitFor {
+                if (it.getInt("depth") == 2) true else {
+                    call("observe", JSONObject().put("physical", org.json.JSONArray(full.toList()))
+                        .put("stream", stream).put("sequence", ++sequence))
+                    false
+                }
+            }
             observe(state.getJSONArray("stones"))
             waitFor { it.getBoolean("ready") }
             call("test_analysis")

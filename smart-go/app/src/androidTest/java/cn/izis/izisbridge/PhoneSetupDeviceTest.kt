@@ -41,6 +41,33 @@ class PhoneSetupDeviceTest {
         }
     }
 
+    @Test fun namedComputersAreDistinctAndLegacyRepliesDoNotOverwriteThem() {
+        val source = InetAddress.getByName("127.0.0.1") as Inet4Address
+        DatagramSocket(InetSocketAddress("127.0.0.3", 8767)).use { first ->
+            DatagramSocket(InetSocketAddress("127.0.0.2", 8767)).use { second ->
+                first.soTimeout = 3000
+                val worker = thread(isDaemon = true) {
+                    repeat(2) {
+                        val packet = DatagramPacket(ByteArray(128), 128)
+                        first.receive(packet)
+                        val nonce = String(packet.data, 0, packet.length)
+                        fun reply(socket: DatagramSocket, suffix: String) {
+                            val data = "$nonce 8767$suffix".toByteArray()
+                            socket.send(DatagramPacket(data, data.size, packet.socketAddress))
+                        }
+                        if (nonce.startsWith("IZIS_DISCOVER_2 ")) {
+                            reply(first, " Office " + "a".repeat(64))
+                            reply(second, " Home " + "b".repeat(64))
+                        } else reply(first, "")
+                    }
+                }
+                assertEquals(listOf(Computer("127.0.0.2", "Home", "b".repeat(64)),
+                    Computer("127.0.0.3", "Office", "a".repeat(64))), DesktopConnection.computers(source, 30))
+                worker.join(3500)
+            }
+        }
+    }
+
     @Test fun opensSetupFormWithAndroidKeystoreCertificate() {
         val loopback = InetAddress.getByName("127.0.0.1") as Inet4Address
         val (serverTls, fingerprint, cleanup) = phoneSetupTls("127.0.0.1")
