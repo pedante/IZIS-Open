@@ -10,6 +10,8 @@
 2. Choose English, then **1 · Install**. Accept the computer setup and wait for KataGo to play its test move. Say **yes** to automatic startup if you want Companion to wait for the board whenever you sign in.
 3. Save and close any game on your UniWin M339. Choose to install the board app. Let setup download Google's installation tool if needed. Confirm the model and device before saying yes. Keep the original launcher. If setup can't reach your board, choose **Help** or **Finish later**.
 
+Setup marks completed steps and shows download sizes when known. Git counts objects. If the board is missing, choose **2** and enter `192.168.0.37` or `192.168.0.37:5555` with your own private address. Enter leaves the address blank for automatic detection. Setup remembers a successful address.
+
 ![Linux installer in a test folder](screens/installer.png)
 
 ## Connect to play

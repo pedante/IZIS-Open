@@ -52,7 +52,7 @@ def test_missing_adb_does_not_download_without_consent(folder, monkeypatch):
 def test_interrupted_download_does_not_install(folder, monkeypatch):
     import io
     target = folder / "adb"
-    monkeypatch.setattr(guided.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"partial"))
+    monkeypatch.setattr(guided, "download", lambda url, path, limit: path.write_bytes(b"partial"))
     with pytest.raises(SystemExit):
         guided.download_tools(target)
     assert not target.exists()
@@ -186,3 +186,19 @@ def test_apk_changed_during_confirmation(folder, monkeypatch):
     answers(monkeypatch, "INSTALL")
     with pytest.raises(SystemExit, match="SHA-256"):
         board.install(apk, "board", guided=True)
+
+
+def test_correct_board_address_without_leaving_prompt(monkeypatch, capsys):
+    answers(monkeypatch, "8.8.8.8", "192.168.0.37:65536", "192.168.0.37:5555")
+    assert guided.prompt_address() == guided.network_target("192.168.0.37") == "192.168.0.37:5555"
+    assert capsys.readouterr().out.count("5555") == 2
+
+
+def test_download_progress(monkeypatch, tmp_path, capsys):
+    import io
+    import progress
+    response = io.BytesIO(b"test")
+    response.headers = {"Content-Length": "4"}
+    monkeypatch.setattr(progress.urllib.request.OpenerDirector, "open", lambda *a, **k: response)
+    progress.download("https://example.org/", tmp_path / "test", 4)
+    assert "100%" in capsys.readouterr().out

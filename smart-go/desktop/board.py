@@ -80,6 +80,7 @@ def check_installed(target, *, existing=False):
 
 
 def install(apk, serial, *, guided=False):
+    from progress import activity
     target = ("-s", serial)
     model = adb(*target, "shell", "getprop", "ro.product.model")
     print(tr("Your board", "目标棋盘"), model, serial.removesuffix(":5555"), "→ IZIS Open Go", VERSION)
@@ -104,7 +105,8 @@ def install(apk, serial, *, guided=False):
         verify(apk)
     print(tr("Installing IZIS Open Go. Keep your board connected.", "正在安装 IZIS Open Go，请保持连接。"), flush=True)
     try:
-        result = adb(*target, "install", "--no-streaming", "-r", str(apk.resolve()), timeout=900)
+        with activity(tr("Android installation", "安装安卓应用")):
+            result = adb(*target, "install", "--no-streaming", "-r", str(apk.resolve()), timeout=900)
     except subprocess.TimeoutExpired:
         raise SystemExit(tr("Android may still be installing IZIS Open Go. Wait until the device responds, then rerun this updater. Keep the existing app and data.", "棋盘可能仍在安装应用，请等棋盘恢复响应后重试，保留原应用和数据。"))
     except subprocess.CalledProcessError as error:
@@ -116,7 +118,8 @@ def install(apk, serial, *, guided=False):
     package = adb(*target, "shell", "dumpsys", "package", PACKAGE)
     if f"versionName={VERSION}" not in package.split():
         raise SystemExit(tr("Could not verify the installed version.", "无法核实已安装的版本。"))
-    check_installed(target)
+    with activity(tr("Verifying installed APK", "核对已安装的 APK")):
+        check_installed(target)
     print(tr("Verified IZIS Open Go", "已验证 IZIS Open Go"), VERSION)
 
 

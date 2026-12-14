@@ -15,6 +15,7 @@ import zipfile
 import board
 from board import tr
 import manage
+from progress import activity, download
 
 ERRORS = (OSError, ValueError, subprocess.SubprocessError, SystemExit, zipfile.BadZipFile, http.client.HTTPException)
 LANGUAGE = Path(".izis-language")
@@ -35,7 +36,7 @@ def language():
     old = LANGUAGE.read_text().strip() if LANGUAGE.exists() else ""
     if old not in ("1", "2"):
         old = ""
-    choice = os.environ.get("IZIS_BOOT", "")
+    choice = ""
     while choice not in ("1", "2"):
         choice = input("1. English    2. 简体中文 " + (f"[{old}] " if old else "") + "> ").strip() or old
     LANGUAGE.write_text(choice)
@@ -43,15 +44,17 @@ def language():
 
 
 def script(name, *args):
+    sys.stdout.flush()
     command = ["cmd.exe", "/d", "/c", name + ".bat"] if manage.WIN else ["bash", name + ".sh"]
     with LOG.open("a", encoding="utf-8") as log:
-        output = {} if name == "run" else dict(stdout=log, stderr=subprocess.STDOUT)
+        output = {} if name == "run" else dict(stderr=log, env=dict(os.environ, PYTHONUTF8="1"))
         if subprocess.run([*command, *args], **output).returncode:
             raise SystemExit(tr("Close Companion, check your internet connection and retry. Details in .izis-setup.log.",
                                 "请关闭电脑端，检查网络后重试。详情见 .izis-setup.log。"))
 
 
 def desktop(repair):
+    print(tr("Checking computer requirements…", "正在检查电脑配置…"))
     if sys.maxsize <= 2**32 or platform.machine().lower() not in ("amd64", "x86_64") or sys.platform not in ("win32", "linux"):
         raise SystemExit(tr("Use Windows or Linux x64.", "请使用 64 位 Windows 或 Linux。"))
     if manage.WIN:
@@ -73,9 +76,10 @@ def desktop(repair):
         print(tr("Missing", "缺少组件"), str(error).split()[1].rstrip("."))
         raise SystemExit(tr("Install Git with OpenSSL and curl from gitforwindows.org or your software manager.",
                             "请从 gitforwindows.org 或系统软件管理器安装 Git、OpenSSL 和 curl。"))
+    print(tr("Requirements met. Preparing Python tools…", "电脑配置符合要求，正在准备 Python 工具…"))
     python = Path(".venv/Scripts/python.exe" if manage.WIN else ".venv/bin/python")
     if not repair and python.exists() and manage.ENGINE.exists() and manage.MODEL.exists() and (manage.profile() / "config.json").exists():
-        print(tr("Checking the existing installation…", "正在检查已有安装…"))
+        print(tr("Reusing Companion. Checking existing installation…", "沿用电脑端，正在检查已有安装…"))
         try:
             script("install", "--check")
             return
@@ -94,11 +98,10 @@ def download_tools(folder):
     folder.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
         archive = Path(tmp) / "tools.zip"
-        with urllib.request.urlopen(url, timeout=60) as response:
-            data = response.read(12_000_000)
-        if hashlib.sha256(data).hexdigest() != TOOLS[system]:
+        print(tr("Downloading Android tools…", "正在下载安卓工具…"))
+        download(url, archive, 12_000_000)
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != TOOLS[system]:
             raise SystemExit(tr("Incomplete or changed download. Nothing installed. Retry.", "下载不完整或校验失败，未安装。请重试。"))
-        archive.write_bytes(data)
         with zipfile.ZipFile(archive) as package:
             package.extractall(tmp)
         source = Path(tmp) / "platform-tools"
@@ -146,15 +149,27 @@ def find_adb():
 
 
 def network_target(value):
-    host, sep, port = value.partition(":")
+    host, sep, port = value.strip().replace("：", ":").partition(":")
+    host, port = host.strip(), port.strip()
     if not sep:
         port = "5555"
     address = ipaddress.IPv4Address(host)
     if not any(address in ipaddress.ip_network(block) for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
         raise ValueError()
-    if not port.isdecimal() or not 1 <= int(port) <= 65535:
+    if not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
         raise ValueError()
     return f"{address}:{int(port)}"
+
+
+def prompt_address():
+    while True:
+        value = input(tr("Board IP (e.g. 192.168.0.37:5555, Enter to detect) ",
+                         "棋盘 IP（如 192.168.0.37:5555，回车自动检测）")).strip()
+        try:
+            return network_target(value) if value else ""
+        except ValueError:
+            print(tr("Use a private IPv4 address (10.x, 172.16–31.x or 192.168.x) and optional port 1–65535. Default 5555.",
+                     "请输入内网 IPv4 地址（10.x、172.16–31.x 或 192.168.x）。端口范围 1–65535，默认 5555。"))
 
 
 def board_step():
@@ -172,9 +187,10 @@ def board_step():
                 try:
                     selected = network_target(selected)
                 except ValueError:
-                    raise SystemExit(tr("Check the board address, e.g. 192.168.1.20.", "请核对棋盘地址，例如 192.168.1.20。")) from None
-            if selected and not any(line.startswith(selected + "\tdevice") for line in devices.splitlines()):
-                board.adb("connect", selected, timeout=20)
+                    selected = prompt_address()
+            if selected and not any(line.split()[:2] == [selected, "device"] for line in devices.splitlines()):
+                with activity(tr("Connecting to board", "连接棋盘")):
+                    board.adb("connect", selected, timeout=20)
                 devices = board.adb("devices", "-l")
             serial = board.select_device(devices, selected or None, guided=True)
             board.install(apk, serial, guided=True)
@@ -193,7 +209,7 @@ def board_step():
                      "If asked, unlock the board and approve only this computer.",
                      "在棋盘的安卓设置中打开 WLAN，点已连接的网络，查看 IP 地址。\n"
                      "请只使用可信的家庭网络。棋盘需已支持网络安装。若弹出提示，请解锁棋盘，只允许本机。"))
-            selected = input(tr("Board IP address (Enter to detect again) ", "棋盘 IP 地址（回车重新检测）")).strip()
+            selected = prompt_address()
         elif choice != "1":
             return
 
@@ -209,6 +225,7 @@ def startup():
     enable = yes(tr("Automatically start IZIS Open Companion when you sign in to your computer?", "登录电脑时自动启动 IZIS Open 电脑端吗？"))
     try:
         manage.startup(remove=not enable)
+        print(tr("Automatic startup enabled.", "已开启自动启动。") if enable else tr("Automatic startup off.", "已关闭自动启动。"))
     except SystemExit as error:
         raise SystemExit(tr("A different startup entry already exists. Check your computer’s startup settings.",
                             "已有其他自动启动项，请检查电脑的启动设置。")) from error
@@ -263,6 +280,7 @@ def main():
         board_step()
     elif choice != "3" and not Path(board.APK).exists():
         print(tr("For the board app, use the complete Setup ZIP.", "安装棋盘应用请使用完整安装包。"))
+    print(tr("Computer setup complete. For board setup later choose 3 → 2.", "电脑安装完成。稍后安装棋盘应用请选择 3 → 2。"))
     print(tr("To start later, open", "以后启动请打开"), "run.bat" if manage.WIN else "./run.sh")
     if yes(tr("Start Companion now?", "现在启动电脑端？")):
         print(tr("On the board open Connections → Find my computer. Compare both numbers before approving.",

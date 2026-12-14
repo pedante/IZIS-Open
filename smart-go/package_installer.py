@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 DESKTOP = ROOT / "desktop"
 FILES = """START.txt HUMAN-SL-LICENSE.txt INSTALL-WINDOWS.bat install-linux.sh
 install.sh run.sh uninstall.sh install.bat run.bat uninstall.bat
-guided.py manage.py board.py requirements.txt izis_katrain/izis-open.png""".split()
+guided.py progress.py manage.py board.py requirements.txt izis_katrain/izis-open.png""".split()
 
 
 def add_guides(archive):
@@ -41,7 +41,13 @@ def build():
     for path in (companion, complete):
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
             for name in FILES:
-                archive.write(DESKTOP / name, name)
+                path_in = DESKTOP / name
+                if path_in.suffix in (".bat", ".sh"):
+                    info = zipfile.ZipInfo.from_file(path_in, name)
+                    lines = path_in.read_text(encoding="ascii" if name.endswith(".bat") else "utf-8")
+                    archive.writestr(info, lines.replace("\n", "\r\n") if name.endswith(".bat") else lines)
+                else:
+                    archive.write(path_in, name)
             for module in "__init__ control human_model launch pair physical play protocol remote rules sync transport".split():
                 name = f"izis_katrain/{module}.py"
                 archive.write(DESKTOP / name, name)

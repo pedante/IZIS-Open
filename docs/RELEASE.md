@@ -4,7 +4,11 @@
 
 [Setup and screenshots](../smart-go/desktop/QUICKSTART.md) · [Candidate files](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.2)
 
-The upgrade-compatible debug signer and package are unchanged. Version code is 19. No LED, sensor, serial or physical synchronization changes. Physical M339 and Windows-to-board acceptance remain open. The records below for RC1 are historical.
+The upgrade-compatible debug signer and package are unchanged. Version code is 19. No LED, sensor, serial or physical synchronization changes. The operator confirmed successful connection and operation from Windows to a physical IZIS after working around installer issues. The records below for RC1 are historical.
+
+### RC2 physical Windows report
+
+The extracted launcher reported `'se' is not recognized`. Running `py -3.13 -X utf8 guided.py` worked. The operator also reported difficulty entering the board IP with port 5555. The successful session establishes a working Windows-to-board baseline. It does not certify the BAT launcher, an unattended install, or any of the individual hardware checks below.
 
 ### RC2 checks
 
@@ -13,7 +17,7 @@ The upgrade-compatible debug signer and package are unchanged. Version code is 1
 - **Automated** — 129 desktop tests passed, one live probe skipped in the local suite. JVM 62 passed, three skipped. Android lint reported zero errors and 78 warnings. Both ZIPs passed integrity, internal guide links and payload checks. APK manifest, signer and SHA-256 verified.
 - **API 25 emulator** — Installed RC1 then updated in place to the signed RC2. Real desktop approval, matching codes, Android confirmation, on-demand startup and saved pairing after app restart. Used the private address fallback across the emulator network. Loopback tests covered old and new discovery replies, two computers and the browser setup certificate. The initial single-packet discovery fixture missed the legacy response. It passed after processing both probes. One standalone sensor simulation timed out in the full run and passed in isolation.
 - **Simulated board** — Real KataGo analysis, reply placement, captures, correction, stale and duplicate handling, reconnect and history retention passed. The two paired service scenarios passed. The standalone Android TLS test initially stopped refreshing observations while waiting for the opponent. Its simulated position expired after 30 seconds. The retry fixture reports the unchanged grid while waiting, as the real service does. The isolated rerun passed, including bad pin and token rejection, a real opponent move, analysis and saving. The production expiry limit is unchanged.
-- **Still needed** — Physical M339 gameplay and hardware recovery, Windows-to-M339 install and pairing, reboot with actual sign-in, live provider accounts, and real Wi-Fi address changes. No USB installation claim. Do not treat the RC1 physical test records below as RC2 results.
+- **Still needed** — Physical M339 gameplay and hardware recovery, a clean Windows ZIP install and separate pairing, reconnect and identity checks, reboot with actual sign-in, live provider accounts, and real Wi-Fi address changes. No USB installation claim. Do not treat the RC1 physical test records below as RC2 results.
 
 ### Pairing review
 

@@ -9,7 +9,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
+
+from board import tr
+from progress import activity, download, status
 
 ROOT = Path(__file__).resolve().parent
 WIN = os.name == "nt"
@@ -22,6 +26,8 @@ MARK = ".smart-go-managed"
 
 
 def run(*args, **kwargs):
+    if not kwargs.get("capture_output"):
+        kwargs.setdefault("stdout", sys.stderr)
     return subprocess.run(args, check=True, **kwargs)
 
 
@@ -46,6 +52,7 @@ def tools():
 
 def download_engine():
     if ENGINE.is_file():
+        status(tr("Reusing KataGo", "沿用已有的 KataGo"))
         return
     if ENGINE.parent.exists():
         raise SystemExit("Incomplete engine directory. Check runtime/katago before retrying.")
@@ -53,12 +60,12 @@ def download_engine():
         ("windows", "074485cf150c38aa3bb14ac9f54f2952ffefbceb44673709bbb8a83650bf95d6") if WIN else
         ("linux", "993b642601e806037003d11e43775e7b4fc65281aed9b9469b7122f18fc16811"))
     url = f"https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigen-{system}-x64.zip"
-    print("Downloading KataGo 1.18.1 CPU / 正在下载 KataGo 引擎", flush=True)
+    status(tr("Downloading KataGo 1.18.1 CPU", "正在下载 KataGo 1.18.1 CPU"))
     ENGINE.parent.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ENGINE.parent.parent) as tmp:
         folder = Path(tmp).resolve()
         archive = folder / "engine.zip"
-        run("curl", "--proto", "=https", "--retry", "2", "-fsSL", url, "-o", archive)
+        download(url, archive, 512 * 1024 * 1024)
         if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
             raise SystemExit("KataGo download failed checksum verification.")
         with zipfile.ZipFile(archive) as z:
@@ -96,7 +103,7 @@ def verify():
         raise SystemExit("KataGo could not finish its test move. Check the CPU engine and model. / KataGo 试下失败，请检查引擎和模型。") from error
     if not any(json.loads(line).get("moveInfos") for line in result.stdout.splitlines()):
         raise SystemExit("KataGo returned no moves. Check model and engine configuration.")
-    print("PASS: KataGo returned a move for a 9x9 position.")
+
 
 
 def install():
@@ -105,13 +112,26 @@ def install():
     if sys.prefix == sys.base_prefix or sys.version_info[:2] != (3, 13):
         raise SystemExit("Run the installer with a private Python 3.13 environment.")
     tools()
-    if not VENDOR.exists():
+    if VENDOR.exists():
+        status(tr("Checking existing KaTrain and B10 model", "正在检查已有的 KaTrain 和 B10 模型"))
+    else:
         VENDOR.parent.mkdir(exist_ok=True)
-        print("Installing pinned KaTrain and its standard B10 model from GitHub.", flush=True)
+        status(tr("Downloading KaTrain and its B10 model", "正在下载 KaTrain 和 B10 模型"))
         with tempfile.TemporaryDirectory(dir=VENDOR.parent) as tmp:
             repo = Path(tmp) / "katrain"
             run("git", "init", "-q", repo)
-            run("git", "-C", repo, "fetch", "-q", "--depth=1", "https://github.com/sanderland/katrain.git", REV)
+            with subprocess.Popen(["git", "-C", repo, "fetch", "--progress", "--depth=1",
+                                   "https://github.com/sanderland/katrain.git", REV],
+                                  stderr=subprocess.PIPE, text=True, errors="replace",
+                                  env=dict(os.environ, LC_ALL="C", GIT_TERMINAL_PROMPT="0")) as process:
+                last = 0
+                for line in process.stderr:
+                    print(line, file=sys.stderr, end="")
+                    if line.startswith("Receiving objects:") and "|" in line and (time.monotonic() - last >= 1 or "done." in line):
+                        last = time.monotonic()
+                        status(tr("Objects received", "已接收对象") + " " + line.split(":")[1].split("|")[0].strip())
+                if process.wait():
+                    raise SystemExit("KaTrain download failed")
             run("git", "-C", repo, "checkout", "-q", "--detach", REV)
             repo.rename(VENDOR)
     if run("git", "-C", VENDOR, "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip() != REV:
@@ -120,17 +140,18 @@ def install():
         raise SystemExit("KaTrain files differ from the verified revision. Keep your files and check QUICKSTART.md.")
     if hashlib.sha256(MODEL.read_bytes()).hexdigest() != "0ba27eced5180b3e3d0b898b280c541112989765e789d1eb6cd0d31b2b2c1229":
         raise SystemExit("Unexpected standard model checksum.")
-    print("Installing companion dependencies / 正在安装电脑端所需组件", flush=True)
-    run(sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", "requirements.txt")
+    status(tr("Verified KaTrain and model", "KaTrain 和模型校验通过"))
+    with activity(tr("Installing required packages", "安装所需组件")):
+        run(sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", "requirements.txt")
     runtime = Path("runtime")
     if WIN and not runtime.exists():
         runtime.mkdir()
         sid = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True).strip().split(",")[-1].strip('"')
         run("icacls", runtime, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F")
     download_engine()
-    print("Checking KataGo on a 9x9 board / 正在用九路棋盘测试 KataGo", flush=True)
-    if subprocess.run([sys.executable, "-X", "utf8", "-c", "from manage import verify; verify()"]).returncode:
-        raise SystemExit("Companion verification failed. Keep your files and check QUICKSTART.md.")
+    with activity(tr("Testing KataGo on 9×9", "在九路棋盘测试 KataGo")):
+        if subprocess.run([sys.executable, "-X", "utf8", "-c", "from manage import verify; verify()"]).returncode:
+            raise SystemExit("Companion verification failed. Keep your files and check QUICKSTART.md.")
 
 
 def startup(remove=False):
@@ -171,18 +192,30 @@ def uninstall(clean):
         paths += [ENGINE.parent, Path("runtime/local-9")]
     owned = [p for p in paths if p.resolve() == ROOT/p and (p/MARK).is_file()
              and (p/MARK).read_text(encoding="utf-8") == str(ROOT)]
-    print("Removing this login entry and installer-owned folders only:", *owned)
+    print("Removing this login entry and installer-owned folders only:", *owned, file=sys.stderr)
     if clean and input("Back up games and pairing first. Type DELETE IZIS OPEN COMPANION to confirm: ") != "DELETE IZIS OPEN COMPANION":
         raise SystemExit("Cancelled.")
     startup(remove=True)
     for path in owned:
         shutil.rmtree(path)
-    print("Source, shared folders, external profiles and unmarked files retained.")
+    print("Source, shared folders, external profiles and unmarked files retained.", file=sys.stderr)
 
 
 def main():
     os.chdir(ROOT)
     os.umask(0o077)
+    if sys.argv[1:2] == ["bootstrap"]:
+        python = Path(".venv/Scripts/python.exe")
+        new = not Path(".venv").exists() or Path(".venv/.izis-creating").exists()
+        if new:
+            Path(".venv").mkdir(exist_ok=True)
+            Path(".venv/.izis-creating").touch()
+            with activity(tr("Preparing Python tools", "准备 Python 工具")):
+                run(sys.executable, "-m", "venv", ".venv")
+        if not python.is_file():
+            raise SystemExit("Incomplete .venv - check your folder first.")
+        args = ["--new-env"] if new else []
+        sys.exit(subprocess.call([str(python), "-X", "utf8", "manage.py", "install", *args, *sys.argv[2:]]))
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["install", "uninstall", "run"])
     parser.add_argument("--check", action="store_true")
@@ -209,7 +242,8 @@ def main():
     if extra:
         parser.error("Unexpected arguments")
     if args.action == "uninstall":
-        uninstall(args.clean)
+        with activity(tr("Removing Companion and startup entry", "移除电脑端及自动启动项")):
+            uninstall(args.clean)
         return
     if args.new_env:
         mark(Path(".venv"))
@@ -217,12 +251,13 @@ def main():
     if args.check:
         import tkinter
         import websockets
-        verify()
+        with activity(tr("Testing existing KataGo and model", "测试已有的 KataGo 和模型")):
+            verify()
         return
     install()
     if args.autostart:
         startup()
-    print("Ready. Start with", "run.bat" if WIN else "./run.sh")
+    print(tr("Ready. Start with", "已就绪，启动请用"), "run.bat" if WIN else "./run.sh")
 
 
 if __name__ == "__main__":
