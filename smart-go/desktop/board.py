@@ -51,10 +51,14 @@ def verify(path, *, existing=False):
     # Exact file pin includes the signing block. Check Android's signature scheme too when SDK tools exist.
     signer = shutil.which("apksigner")
     if signer:
-        result = subprocess.check_output([signer, "verify", "--print-certs", str(path.resolve())], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        try:
+            result = subprocess.check_output([signer, "verify", "--print-certs", str(path.resolve())], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        except subprocess.CalledProcessError as error:
+            raise SystemExit(tr("Could not verify the app signature. Keep the existing app and check the download.",
+                                "无法核实应用签名。请保留原应用，检查下载文件。")) from error
         if f"signer #1 certificate sha-256 digest: {SIGNER}" not in result.lower().splitlines():
             raise SystemExit(tr("Different signing certificate. Installation cancelled.", "签名不符。安装已取消，请保留原应用。"))
-    # Earlier updater pins for 0.9.2 with this certificate.
+    # Earlier signed RC1 and 0.9.2 builds.
     elif existing and digest not in {
         DIGEST,
         "90090ed9f56b38a51213cc6d98a4039b8f9bf1cbf8123849d348105bdca564e0",
@@ -78,7 +82,7 @@ def check_installed(target, *, existing=False):
 def install(apk, serial, *, guided=False):
     target = ("-s", serial)
     model = adb(*target, "shell", "getprop", "ro.product.model")
-    print(tr("Your board", "目标棋盘"), model, serial, "→ IZIS Open Go", VERSION)
+    print(tr("Your board", "目标棋盘"), model, serial.removesuffix(":5555"), "→ IZIS Open Go", VERSION)
     if guided and (model.lower() != "uniwin m339" or not adb(
         *target, "shell", "pm", "path", "com.example.lxf.laucher2"
     ).startswith("package:/")):
@@ -103,8 +107,12 @@ def install(apk, serial, *, guided=False):
         result = adb(*target, "install", "--no-streaming", "-r", str(apk.resolve()), timeout=900)
     except subprocess.TimeoutExpired:
         raise SystemExit(tr("Android may still be installing IZIS Open Go. Wait until the device responds, then rerun this updater. Keep the existing app and data.", "棋盘可能仍在安装应用，请等棋盘恢复响应后重试，保留原应用和数据。"))
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(tr("Android refused installation. Keep your app and data. Check free space and the signing identity.",
+                            "安卓拒绝安装。请保留应用和数据，检查剩余空间和签名。")) from error
     if "Success" not in result.splitlines():
-        raise SystemExit(result)
+        raise SystemExit(tr("Installation not confirmed. Keep the existing app and check the board.",
+                            "无法确认安装成功，请保留原应用并查看棋盘提示。")) from ValueError(result)
     package = adb(*target, "shell", "dumpsys", "package", PACKAGE)
     if f"versionName={VERSION}" not in package.split():
         raise SystemExit(tr("Could not verify the installed version.", "无法核实已安装的版本。"))

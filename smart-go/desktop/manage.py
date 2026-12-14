@@ -185,6 +185,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["install", "uninstall", "run"])
+    parser.add_argument("--check", action="store_true")
     parser.add_argument("--autostart", action="store_true")
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--new-env", action="store_true")
@@ -213,6 +214,11 @@ def main():
     if args.new_env:
         mark(Path(".venv"))
         Path(".venv/.izis-creating").unlink(missing_ok=True)
+    if args.check:
+        import tkinter
+        import websockets
+        verify()
+        return
     install()
     if args.autostart:
         startup()

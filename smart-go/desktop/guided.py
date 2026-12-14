@@ -1,5 +1,6 @@
 """Player-facing setup, shared by both launchers. Standard library only."""
 import hashlib
+import http.client
 import ipaddress
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ import board
 from board import tr
 import manage
 
-ERRORS = (OSError, ValueError, subprocess.SubprocessError, SystemExit, zipfile.BadZipFile)
+ERRORS = (OSError, ValueError, subprocess.SubprocessError, SystemExit, zipfile.BadZipFile, http.client.HTTPException)
 LANGUAGE = Path(".izis-language")
 ADDRESS = Path(".izis-board")
 LOG = Path(".izis-setup.log")
@@ -41,11 +42,11 @@ def language():
     os.environ["IZIS_LANGUAGE"] = choice
 
 
-def script(name):
+def script(name, *args):
     command = ["cmd.exe", "/d", "/c", name + ".bat"] if manage.WIN else ["bash", name + ".sh"]
     with LOG.open("a", encoding="utf-8") as log:
         output = {} if name == "run" else dict(stdout=log, stderr=subprocess.STDOUT)
-        if subprocess.run(command, **output).returncode:
+        if subprocess.run([*command, *args], **output).returncode:
             raise SystemExit(tr("Close Companion, check your internet connection and retry. Details in .izis-setup.log.",
                                 "请关闭电脑端，检查网络后重试。详情见 .izis-setup.log。"))
 
@@ -69,17 +70,17 @@ def desktop(repair):
     try:
         manage.tools()
     except SystemExit as error:
-        print(str(error).split(".")[0] if tr(True, False) else "缺少组件 " + str(error).split()[1].rstrip("."))
+        print(tr("Missing", "缺少组件"), str(error).split()[1].rstrip("."))
         raise SystemExit(tr("Install Git with OpenSSL and curl from gitforwindows.org or your software manager.",
                             "请从 gitforwindows.org 或系统软件管理器安装 Git、OpenSSL 和 curl。"))
     python = Path(".venv/Scripts/python.exe" if manage.WIN else ".venv/bin/python")
     if not repair and python.exists() and manage.ENGINE.exists() and manage.MODEL.exists() and (manage.profile() / "config.json").exists():
         print(tr("Checking the existing installation…", "正在检查已有安装…"))
-        with LOG.open("a") as log:
-            if not subprocess.run([str(python), "-X", "utf8", "-c",
-                                   "import tkinter, websockets; from manage import verify; verify()"],
-                                  stdout=log, stderr=subprocess.STDOUT).returncode:
-                return
+        try:
+            script("install", "--check")
+            return
+        except SystemExit:
+            print(tr("The check failed. Trying repair…", "检查未通过，正在尝试修复…"))
     print(tr("Installing Companion and testing KataGo. Stay online. This may take a few minutes.",
              "正在安装电脑端并试运行 KataGo，可能需要几分钟，请保持联网。"), flush=True)
     script("install")
@@ -133,7 +134,11 @@ def find_adb():
     if not yes(tr("Accept the terms and download from Google into this folder?", "同意条款并从 Google 下载到本目录？")):
         return False
     if not folder.exists():
-        download_tools(folder)
+        try:
+            download_tools(folder)
+        except (OSError, http.client.HTTPException, zipfile.BadZipFile) as exc:
+            raise SystemExit(tr("Android download interrupted. Check internet access and disk space, then retry.",
+                                "安卓工具下载中断。请检查网络和磁盘空间后重试。")) from exc
     if not works(shutil.which("adb", path=str(folder.resolve()))):
         raise SystemExit(tr("The Android tool won’t run. Check .izis-tools and your system permissions.",
                             "安卓工具无法运行。请检查 .izis-tools 目录及权限。"))
@@ -195,14 +200,18 @@ def board_step():
 
 def report(error, hint):
     with LOG.open("a", encoding="utf-8") as log:
-        print(repr(error), getattr(error, "stderr", ""), file=log)
+        print(repr(error), repr(error.__cause__), getattr(error, "stderr", ""), file=log)
     print(error if isinstance(error, SystemExit) else hint)
 
 
 def startup():
     print(tr("Companion waits for your board and starts KataGo when needed.", "电脑端会等待棋盘连接，需要时自动启动 KataGo。"))
     enable = yes(tr("Automatically start IZIS Open Companion when you sign in to your computer?", "登录电脑时自动启动 IZIS Open 电脑端吗？"))
-    manage.startup(remove=not enable)
+    try:
+        manage.startup(remove=not enable)
+    except SystemExit as error:
+        raise SystemExit(tr("A different startup entry already exists. Check your computer’s startup settings.",
+                            "已有其他自动启动项，请检查电脑的启动设置。")) from error
 
 
 def main():
@@ -216,6 +225,7 @@ def main():
         if yes(tr("Close Companion. Remove its private environment and automatic startup? Keep games, settings and the board app.",
                   "请关闭电脑端。移除电脑端运行环境和自动启动项？保留棋谱、设置和棋盘应用。")):
             script("uninstall")
+            print(tr("Uninstall finished. Games and settings kept.", "卸载完成，已保留棋谱和设置。"))
         return 0
     if choice == "3":
         repair = input(tr("1. Repair Companion    2. Install or update board app    3. Automatic startup    Enter to exit\n> ",
