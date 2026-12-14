@@ -1,53 +1,46 @@
-# 安装、配对和第一盘棋
+# 安装 IZIS Open，开始第一盘棋
 
-[English](../../smart-go/desktop/QUICKSTART.md) · [使用手册](PLAYER.md)
+[English](../../smart-go/desktop/QUICKSTART.md) · [下载 Windows 和 Linux 通用安装包](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.2/IZIS-Open-Setup-1.0.0-rc.2.zip)
 
-**以下步骤供拿到 Setup 测试包的棋友试用。** 新安装程序尚未发布。[公开下载](https://github.com/pedante/IZIS-Open/releases) 的旧版仍叫 Smart Go，请按随包说明操作，不要混用不同版本的文件。
+**从 RC1 更新**　先保存棋局，退出电脑端。妥善备份整个 `runtime` 文件夹及自定义配置。将新版完整安装包解压到原目录，保留原有数据。选择 **2 · 更新**，通常不用重新配对。
 
 ## 第一次安装
 
-1. 把 **Setup 压缩包完整解压** 到自己的文件夹，装好后也要保留。电脑保持联网。先保存并退出棋盘上的对局，保留原厂启动器。
-2. **Windows 64 位** 双击 **INSTALL-WINDOWS.bat**。**Linux x86-64** 在解压目录打开终端，输入 `bash install-linux.sh`。使用普通账号即可。
-3. 选 **1** 完整安装。提示缺少组件时，请看[安装帮助](#安装遇到问题怎么办)。看到 **电脑端安装成功** 后，如果希望每次登录时自动启动，输入 **y**。
-4. 如果 M339 支持 USB 调试，用数据线连接，解锁棋盘，只授权自己的电脑，按回车检测。已有局域网调试授权的，也可以直接输入棋盘的 IP 和端口。核对型号和设备编号，确定是自己的棋盘，再输入 **INSTALL**。等到提示 **棋盘端安装并校验成功**。
-5. 输入 **y** 启动电脑端。配对时保留这个窗口，不要把窗口内容发给别人。
+1. 把完整安装包解压到自己的文件夹，装好后保留这个目录。**Windows 64 位**双击 **INSTALL-WINDOWS.bat**。**Linux x86-64** 在此目录打开终端，输入 `bash install-linux.sh`。
+2. 选 **2 · 简体中文**，再选 **1 · 安装**。确认后等 KataGo 试下一手。希望每次登录电脑后都能直接下棋，就同意自动启动电脑端。
+3. 在 UniWin M339 上保存并退出棋局。选择安装棋盘应用。若提示需要安卓安装工具，可以同意从 Google 下载。核对设备后再确认安装。请保留原厂启动器。如果没有找到棋盘，可以查看连接帮助或稍后再装。
 
-**棋盘不在手边？** 提示连接时输入 **S**。即使棋盘暂时装不上，电脑端也能保留。以后重新打开安装程序选 **3** 就能单装棋盘端。只装电脑端选 **2**，用新版安装包更新选 **4**，退出选 **5**。
+![Linux 安装菜单，示例选用英语](../../smart-go/desktop/screens/installer.png)
 
-## 第一次配对并开局
+## 连接电脑，下第一盘棋
 
-1. 保持电脑端运行和电脑唤醒，两个设备连到同一可信网络。在棋盘进入 **New Game → Set up Local Computer**，或 **Connections → Configure connections** 选择本地电脑。
-2. **Find local computer** 在局域网广播发现电脑，默认 UDP 8767。搜到的是地址，要亲自在电脑上核对证书指纹。核对后再输入配对密钥。手动配对时要填写地址、端口、指纹和配对密钥。私有终端可看到这些信息，打开 KaTrain 后也可以用 **Android pairing**。
-3. 保存后可用 **Connections → Test connection**。退出原厂棋局、清空实体棋盘，选 **New Game → 9×9 → Local Computer**，选择 **KataGo** 或 **KaTrain**，然后 **Start game**。同步后按提示落子。 [第一盘棋怎么下](PLAYER.md#和-ai-下一盘)
+1. 打开电脑端并保持运行。以后可用 **run.bat** 或 **./run.sh** 启动。让棋盘和电脑连上同一个可信的无线网络。
+2. 在棋盘打开 **IZIS Open Go → Connections → Find my computer**，选择自己的电脑。逐位核对两边的八位数字。完全一致才在电脑上选择“是”，再在棋盘上点 **Numbers match · Connect**。如果数字不同，或请求并非自己发起，请拒绝。无需输入数字。
+3. 看到 **Connected** 后清空棋盘，选择 **New Game → Local Computer → KataGo → 9×9 → Start game**。在棋盘中央的九路区域落子，按提示替电脑摆上应手。
 
-运行脚本先启动监听器。有已配对的有效请求后，才按需打开 KaTrain 并预热 KataGo。广播发现本身不会启动引擎。监听器若已退出，先在电脑上重新运行脚本。棋盘通常先试原地址，重试时能寻找换地址的同一证书和密钥。换了身份则需要重新核对并配对。
+<img src="../../smart-go/desktop/screens/connections.png" width="214" alt="查找电脑"> <img src="../../smart-go/desktop/screens/computers.png" width="214" alt="选择电脑"> <img src="../../smart-go/desktop/screens/code.png" width="214" alt="核对数字"> <img src="../../smart-go/desktop/screens/status.png" width="214" alt="已连接">
 
-## 什么时候需要电脑？
+![电脑上的确认窗口](../../smart-go/desktop/screens/approval.png)
 
-KataGo 负责算棋。KaTrain 在电脑上运行 KataGo，能看分析，也能设置对手的棋力和风格。IZIS Open Companion 把它接到棋盘上。电脑负责搜索，棋盘负责感应、灯光和触屏。选择 **Local Computer** 对弈或 **Local KataGo** 分析时要启动电脑端。查看本地棋谱和已存分析、复习定式缓存不需要电脑。Read19 和实验性的 Kifubara 由棋盘直接连接，需要联网并单独配置服务。
+以上为 Linux 和 480 × 854 安卓模拟器的实际截图。模拟器的虚拟网络不支持广播，因此测试时用地址查找电脑。你的电脑名和数字会不同。
 
-平时如果电脑端还没启动，Windows 双击 **run.bat**，Linux 运行 `./run.sh`。下完后先在棋盘上保存退出，再关 KaTrain 窗口，或在等待连接的终端按 Ctrl+C。想改成手动启动，可在系统的启动应用设置中关闭登录启动。
+**安装是把应用装到棋盘上，配对是让棋盘能请电脑算棋。** 平时只需打开电脑端和棋盘应用。电脑端会在需要时启动 KataGo，无需再开安装程序。
 
-## 更新、备份与卸载
+## 在线 AI 可选
 
-先退出棋盘应用和电脑端，私下备份整个 `runtime` 及所有外部配置目录，保留棋局、配置、配对和上一份签名 APK。将新 ZIP 解压到同一路径覆盖发布文件，保留已有的 `runtime` 和 `vendor`，重新打开安装程序选 **4**。这一步使用刚解压的文件，不会另找新版。只更新棋盘端可选 **3**。恢复备份时先另存当前目录，再在原路径恢复。棋盘 APK 使用新版本的同签名包覆盖升级。
+本地 KataGo 无需账号。[Read19](https://read19.com/en/guides/katago-wss-protocol) 和 [Kifubara](https://kifubara.app/katrain) 需要个人账号，分析可能收费。在 **Connections** 选对应的 **Connect to** 按钮，用手机扫码，或在电脑浏览器打开 **Advanced details** 中的临时链接。若浏览器提示证书警告，请先与棋盘 **Advanced details** 中的证书指纹核对。无法核对时请关闭网页，通过棋盘上的 **Advanced setup** 手动填写。
 
-普通卸载使用 `./uninstall.sh` 或 `uninstall.bat`，移除本次安装的登录项与虚拟环境，保留棋局及配对。加 `--clean` 才会删除受安装器管理的本地配置、配对、棋局与引擎，执行前请确认列表和备份。棋盘端的系统卸载会清除应用私有数据。先导出重要棋谱并单独安全备份凭据。SGF 不能还原续局会话，复制加密偏好也无法恢复 Android Keystore 密钥。
-
-## 安装遇到问题怎么办？
-
-- **Windows** 请用自己的 NTFS 文件夹。按提示安装带 Python Launcher 的 [Python 3.13 64 位版](https://www.python.org/downloads/windows/) 和带 OpenSSL 的 [Git for Windows](https://gitforwindows.org/)，确认有 curl，再打开安装程序。
-- **Linux** 使用图形桌面。可用软件管理器安装 Git、OpenSSL、curl、util-linux（含 flock）以及带 venv 的 Python 3.13，也可用 uv 准备 Python 环境。菜单需要 Python 3.9 或更新版本，电脑端使用 3.13。
-- **缺少 Platform-Tools**。这是电脑安装棋盘应用所需的工具。按提示打开 [谷歌官方下载页](https://developer.android.com/tools/releases/platform-tools)，阅读条款，下载对应版本，把解压出来的 **platform-tools** 文件夹放到安装程序旁边，再按回车。无需全局安装。
-- **找不到棋盘或未授权**。检查数据线和棋盘上的授权提示。有多个设备时按编号选择，不确定就先断开其他设备。局域网方式只适用于已授权的可信内网 IPv4 地址和端口。日常配对不用开启网络调试。棋盘允许时，也可从 U 盘直接打开同版签名 APK。
-- **中断或拒绝安装**。棋盘安装最长可等 15 分钟。超时后等 Android 完成操作，再从原目录重试。配对文件不完整时，从备份恢复整套文件。如果签名不符或旧版无法识别，**保留原应用和数据，切勿卸载重装来绕过检查**。
+只在服务商官网登录。将 Read19 分析密钥或 KaTrain 地址，或 Kifubara 个人地址，粘贴到棋盘私密网页的对应栏目。不要填写账号密码。每次保存一个服务，保存后或五分钟后网页关闭。回到棋盘选 **Manage connection → Test connection**。只填 Read19 地址时无法查询用量。局面直接发送给所选服务商。
 
 ## 连不上时
 
-- 先确认电脑已唤醒、电脑端在监听，两台设备在同一网络。访客 Wi-Fi 可能会隔离设备。
-- **Retry connection** 重试。广播不通可选 **Manual pairing** 填地址。TCP 8767 用于配对连接，UDP 8767 用于发现。Windows 防火墙仅在私人网放行，请勿在路由器上把端口转发到公网。
-- 证书变化时，直接在电脑上核对再重新配对。失败的着法请求可能已到达电脑端，先检查续局后的局面再摆棋。
-- **Configure via phone** 提供临时 HTTPS 页面。先核对棋盘显示的指纹，再输入连接信息。无法核对时直接在棋盘输入。页面保存一个服务后关闭，未操作也会过期。反馈问题时请遮住指纹、局域网地址、临时链接和密钥。
+- **安装时找不到棋盘**　打开棋盘的安卓设置，进入 WLAN，点已连接的网络，查看 IP 地址。固件不同，菜单名称可能略有差异。在安装程序里选连接帮助，输入这个地址即可。如有提示，只授权自己的电脑。安装中断时等棋盘恢复响应后再重试。签名不符时不要卸载原应用。
+- **棋盘不允许安装**　M339 以往实测通过的是已授权的网络 ADB 安装。USB 调试和未配置棋盘的自动发现尚未验证。程序检查已连接设备和上次成功的地址，不扫描整个网络。默认安装端口为 5555。如果棋盘尚不允许安装，请向经销商确认支持的安装方法。下棋无需开启调试。
+- **下棋时找不到电脑**　唤醒电脑，启动电脑端，点 **Retry**。避开访客网络。仅在可信的私人网络中允许电脑端通信（TCP 和 UDP 8767），不要在路由器上转发端口。广播受限时，可在查找窗口的 **Advanced setup** 中输入电脑的内网地址。
+- **电脑身份变化**　先检查选中的电脑，尽量恢复原配置。只有确认变更符合预期时才重新配对，核对两边的数字。断线后先核实局面再补棋。
+- **修复或更改设置**　打开原目录的安装程序，选 **3**。接着选 **1** 修复电脑端，选 **2** 补装棋盘应用，选 **3** 开关自动启动。请勿公开 `.izis-setup.log`。
+- **缺少组件**　Windows 可按提示为当前用户安装，或安装带 Launcher 和 Tk 的 [Python 3.13 x64](https://www.python.org/downloads/windows/) 和带 OpenSSL 的 [Git](https://gitforwindows.org/)。Linux 需要图形桌面、Git、curl、OpenSSL、util-linux 和含 venv、Tk 的 Python 3.13，或 uv。经你同意后，程序可以自动下载并校验 [Google 安卓安装工具](https://developer.android.com/tools/releases/platform-tools/)。
+- **卸载**　选 **4** 移除电脑端运行环境和自动启动项，保留下载文件、棋谱、配对和棋盘应用。安卓卸载会清除应用私有数据。请先导出重要棋谱并妥善保存凭据。SGF 不能恢复进行中的对局。
 
 ## 进阶安装
 

@@ -14,7 +14,9 @@ guided.py manage.py board.py requirements.txt izis_katrain/izis-open.png""".spli
 
 
 def add_guides(archive):
-    base = "https://github.com/pedante/IZIS-Open/blob/main/"
+    for name in "installer connections computers code approval status".split():
+        archive.write(DESKTOP / "screens" / (name + ".png"), f"screens/{name}.png")
+    base = f"https://github.com/pedante/IZIS-Open/blob/v{board.VERSION}/"
     english = (DESKTOP / "QUICKSTART.md").read_text(encoding="utf-8")
     chinese = (ROOT.parent / "docs/zh-CN/INSTALL.md").read_text(encoding="utf-8")
     archive.writestr("QUICKSTART.md", english.replace("../../docs/zh-CN/INSTALL.md", "INSTALL.zh-CN.md")

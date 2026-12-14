@@ -1,16 +1,6 @@
-IZIS Open • UniWin M339
-Extract everything to a private folder. Keep the folder after installation.
-Windows x64: double-click INSTALL-WINDOWS.bat
-Linux x86-64: open a terminal here and type bash install-linux.sh
-Choose 1. No board yet? Finish the computer setup and choose 3 later.
-Save and exit games first. Check the board shown before typing INSTALL.
-Keep the original launcher. Never uninstall to bypass a signature error.
-Updating? Back up runtime and custom profiles before replacing program files.
-See QUICKSTART.md for first pairing, downloads and help.
+IZIS Open 1.0 RC2 • UniWin M339
+Windows x64     INSTALL-WINDOWS.bat
+Linux x86-64    bash install-linux.sh
 
-请把所有文件解压到自己的文件夹，安装后保留这个目录。
-Windows 双击 INSTALL-WINDOWS.bat，Linux 在本目录打开终端，输入 bash install-linux.sh
-选 1 完整安装。棋盘不在手边？可先装好电脑端，以后再选 3。
-先保存并退出棋局。核对棋盘型号和设备编号，再输入 INSTALL。
-请保留原厂启动器。签名不符时不要卸载。更新前请先备份 runtime 和自定义配置。
-首次配对、下载和常见问题请看 INSTALL.zh-CN.md。
+English         QUICKSTART.md
+简体中文        INSTALL.zh-CN.md
