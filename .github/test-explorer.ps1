@@ -36,22 +36,29 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type @'
 using System.Runtime.InteropServices;
 public static class ExplorerMouse {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
     [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 }
 '@
+[void][ExplorerMouse]::SetForegroundWindow([IntPtr]$window.HWND)
+Start-Sleep -Milliseconds 500
 $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.HWND)
 $name = $window.Document.SelectedItems().Item(0).Name
 $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
 $item = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
-$point = $item.GetClickablePoint()
+# Explorer's details view can expose a child cell under the pointer.
+$rect = $item.Current.BoundingRectangle
+$point = [Windows.Point]::new($rect.Left + 42, $rect.Top + ($rect.Height / 2))
 if (![ExplorerMouse]::SetCursorPos($point.X, $point.Y)) { throw 'No mouse access' }
 $hit = [Windows.Automation.AutomationElement]::FromPoint($point)
-if ([ExplorerMouse]::GetForegroundWindow().ToInt64() -ne $window.HWND -or
-    $hit.Current.Name -ne $name -or $window.Document.SelectedItems().Item(0).Path -ne $file) {
-    throw 'Launcher is not under the pointer'
+while ($hit -and ![Windows.Automation.Automation]::Compare($hit, $item)) {
+    $hit = [Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit)
 }
+if (!$hit) { throw 'Pointer outside the BAT item' }
+if ([ExplorerMouse]::GetForegroundWindow().ToInt64() -ne $window.HWND) { throw 'Explorer lost focus' }
+if ($window.Document.SelectedItems().Item(0).Path -ne $file) { throw 'Selection changed' }
 foreach ($flag in 2,4,2,4) { [ExplorerMouse]::mouse_event($flag,0,0,0,[UIntPtr]::Zero) }
 Start-Sleep 5
 $cmd = Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like "*$file*" }
