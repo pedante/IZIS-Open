@@ -40,7 +40,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           @("1","5","") | cmd.exe /d /c INSTALL-WINDOWS.bat
           if ($LASTEXITCODE -or !(Test-Path .izis-language)) { exit 1 }
-          @("1", "1", "y", "n", "n", "n") | .\INSTALL-WINDOWS.bat
+          @("1", "1", "y", "n", "n", "4", "n") | .\INSTALL-WINDOWS.bat
           if ($LASTEXITCODE) { exit 1 }
           icacls runtime/local-9/pairing/key.pem
           $acl = Get-Acl runtime/local-9/pairing/key.pem

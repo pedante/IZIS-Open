@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 DESKTOP = ROOT / "desktop"
 FILES = """START.txt HUMAN-SL-LICENSE.txt INSTALL-WINDOWS.bat install-linux.sh
 install.sh run.sh uninstall.sh install.bat run.bat uninstall.bat
-guided.py progress.py manage.py board.py requirements.txt izis_katrain/izis-open.png""".split()
+guided.py providers.py progress.py manage.py board.py requirements.txt izis_katrain/izis-open.png""".split()
 
 
 def add_guides(archive):

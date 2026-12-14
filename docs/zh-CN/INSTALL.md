@@ -30,6 +30,8 @@
 
 ## 在线 AI 可选
 
+安装结束时可选 Read19、Kifubara、两者都设置或 **4 · 暂时跳过**。首次安装可先跳过，完成配对后再选安装菜单 **3 → 4**。在已配对的棋盘打开 **连接 → 高级设置 → 用手机配置 → 高级详情**，在电脑安装程序输入临时 HTTPS 链接。逐位核对两边的 SHA-256 指纹，不同就取消。确认可以替换原凭据后，在隐藏输入框粘贴凭据。第二项服务需重新打开临时链接。若验证失败，可换新链接重试或跳过。
+
 本地 KataGo 无需账号。[Read19](https://read19.com/en/guides/katago-wss-protocol) 和 [Kifubara](https://kifubara.app/katrain) 需要个人账号，分析可能收费。在 **Connections** 选对应的 **Connect to** 按钮，用手机扫码，或在电脑浏览器打开 **Advanced details** 中的临时链接。若浏览器提示证书警告，请先与棋盘 **Advanced details** 中的证书指纹核对。无法核对时请关闭网页，通过棋盘上的 **Advanced setup** 手动填写。
 
 只在服务商官网登录。将 Read19 分析密钥或 KaTrain 地址，或 Kifubara 个人地址，粘贴到棋盘私密网页的对应栏目。不要填写账号密码。每次保存一个服务，保存后或五分钟后网页关闭。回到棋盘选 **Manage connection → Test connection**。只填 Read19 地址时无法查询用量。局面直接发送给所选服务商。

@@ -430,6 +430,13 @@ class TrainingService : Service() {
         credentials.put("kifubara", valid); kifubara.configure(valid); cache.clear()
     }
     internal fun configureFromPhone(provider: String, fields: Map<String, String>) {
+        if (provider == "cloud" || provider == "kifubara") {
+            fields["computer"]?.let { fingerprint ->
+                val desktop = JSONObject(requireNotNull(credentials.get("desktop")))
+                require(fingerprint.matches(Regex("[a-f0-9]{64}")) && fingerprint == desktop.getString("fingerprint"))
+            }
+            require(credentials.get(provider) == null || fields["replace"] == "yes")
+        }
         when (provider) {
             "desktop" -> configureDesktop(phoneDesktopPairing(fields, credentials.get("desktop")?.let { JSONObject(it) }))
             "cloud" -> configureCloud(fields.getValue("credential"))

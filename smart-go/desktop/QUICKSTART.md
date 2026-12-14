@@ -30,6 +30,8 @@ These are real Linux and 480 × 854 emulator screens. Your computer name and cod
 
 ## Online AI is optional
 
+At the end of installation, choose Read19, Kifubara, both or **4 · Skip**. On a new board, skip, pair your computer first and return to **3 → 4**. For direct setup open **Connections → Advanced setup → Configure via phone → Advanced details** on the paired board. Enter its temporary HTTPS link in the installer. Compare every SHA-256 digit on both screens. Cancel if different. Confirm replacement only if you intend it, then paste the credential at the hidden prompt. Open a new session for the second service. If verification fails, retry with a new link or skip.
+
 Local KataGo needs no online account. [Read19](https://read19.com/en/guides/katago-wss-protocol) and [Kifubara](https://kifubara.app/katrain) use personal accounts and may charge for analysis. Open **Connections → Connect to Read19** or **Connect to Kifubara**. Scan the temporary QR code or open the link under **Advanced details** on your computer. If your browser warns you, compare its certificate fingerprint with the board's Advanced details before continuing. If you cannot check, close the page and use **Advanced setup** on the board.
 
 Sign in on the provider's own site. Paste your Read19 analysis key or KaTrain URL, or your personal Kifubara URL, into the matching section of the board's private page. Never enter your account password there. Save one provider per session. The page closes after saving or five minutes. Choose **Manage connection → Test connection**. URL-only Read19 connections don't include usage checks. Positions go directly to the chosen provider.

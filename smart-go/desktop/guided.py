@@ -15,6 +15,7 @@ import zipfile
 import board
 from board import tr
 import manage
+import providers
 from progress import activity, download
 
 ERRORS = (OSError, ValueError, subprocess.SubprocessError, SystemExit, zipfile.BadZipFile, http.client.HTTPException)
@@ -245,8 +246,11 @@ def main():
             print(tr("Uninstall finished. Games and settings kept.", "卸载完成，已保留棋谱和设置。"))
         return 0
     if choice == "3":
-        repair = input(tr("1. Repair Companion    2. Install or update board app    3. Automatic startup    Enter to exit\n> ",
-                          "1. 修复电脑端    2. 安装或更新棋盘应用    3. 自动启动    回车退出\n> ")).strip()
+        repair = input(tr("1. Repair Companion    2. Install or update board app    3. Automatic startup    4. Online AI    Enter to exit\n> ",
+                          "1. 修复电脑端    2. 安装或更新棋盘应用    3. 自动启动    4. 在线 AI    回车退出\n> ")).strip()
+        if repair == "4":
+            providers.offer(yes, network_target)
+            return 0
         if repair == "3":
             startup()
             return 0
@@ -281,6 +285,8 @@ def main():
     elif choice != "3" and not Path(board.APK).exists():
         print(tr("For the board app, use the complete Setup ZIP.", "安装棋盘应用请使用完整安装包。"))
     print(tr("Computer setup complete. For board setup later choose 3 → 2.", "电脑安装完成。稍后安装棋盘应用请选择 3 → 2。"))
+    if choice == "1":
+        providers.offer(yes, network_target)
     print(tr("To start later, open", "以后启动请打开"), "run.bat" if manage.WIN else "./run.sh")
     if yes(tr("Start Companion now?", "现在启动电脑端？")):
         print(tr("On the board open Connections → Find my computer. Compare both numbers before approving.",

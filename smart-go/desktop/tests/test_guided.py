@@ -27,7 +27,7 @@ def test_desktop_update_repair_and_uninstall(folder, monkeypatch):
     monkeypatch.setattr(guided, "board_step", lambda: calls.append("board"))
     monkeypatch.setattr(guided, "startup", lambda: None)
     monkeypatch.setattr(guided, "script", calls.append)
-    answers(monkeypatch, "1", "1", "y", "n", "y", "", "2", "y", "y", "n",
+    answers(monkeypatch, "1", "1", "y", "n", "4", "y", "", "2", "y", "y", "n",
             "", "3", "1", "y", "n", "", "4", "y")
     for _ in range(4):
         assert guided.main() == 0
@@ -67,7 +67,7 @@ def test_finish_computer_even_if_board_unavailable(folder, monkeypatch, capsys, 
     monkeypatch.setattr(board, "verify", lambda path: None)
     monkeypatch.setattr(board, "adb", lambda *args: "List of devices attached\n" + devices)
     monkeypatch.setattr(board, "install", lambda *args, **kwargs: pytest.fail("unexpected write"))
-    answers(monkeypatch, "1", "1", "y", "y", "1", "3", "n")
+    answers(monkeypatch, "1", "1", "y", "y", "1", "3", "4", "n")
     assert guided.main() == 0
     assert capsys.readouterr().out.count("Retry") == 2
 
@@ -202,3 +202,74 @@ def test_download_progress(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(progress.urllib.request.OpenerDirector, "open", lambda *a, **k: response)
     progress.download("https://example.org/", tmp_path / "test", 4)
     assert "100%" in capsys.readouterr().out
+
+
+def test_provider_flow_verifies_before_paste_and_confirms_overwrite(folder, monkeypatch, capsys):
+    import providers
+    import ssl
+    import hashlib
+    cert = folder / "pairing/cert.pem"
+    cert.parent.mkdir()
+    cert.write_text(ssl.DER_cert_to_PEM_cert(b"certificate"))
+    monkeypatch.setattr(manage, "profile", lambda: folder)
+    monkeypatch.setattr(providers, "board_certificate", lambda *a: (None, None))
+    requests = []
+
+    class Session:
+        status = 200
+        paired = False
+
+        def request(self, method, path, *args):
+            requests.append((method, args))
+
+        def getresponse(self):
+            return self
+
+        def getheader(self, name):
+            return hashlib.sha256(b"certificate").hexdigest() if self.paired else None
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(providers, "pinned_connection", lambda *a: Session())
+    link = "https://192.168.0.37:12345/setup/" + "a" * 36
+    answers(monkeypatch, "3", "n", "n")
+    monkeypatch.setattr(providers, "hidden", lambda prompt: link)
+    providers.offer(guided.yes, guided.network_target)
+    assert requests == [("GET", ()), ("GET", ())]
+    Session.paired = True
+    secrets = iter([link, link, "synthetic-private-input"])
+    monkeypatch.setattr(providers, "hidden", lambda prompt: next(secrets))
+    answers(monkeypatch, "3", "n", "y")
+    providers.offer(guided.yes, guided.network_target)
+    assert [r[0] for r in requests] == ["GET"] * 4 + ["POST"]
+    assert "provider=kifubara" in requests[-1][1][0]
+    assert "synthetic-private-input" not in capsys.readouterr().out
+    assert not guided.LOG.exists()
+
+
+def test_pinned_setup_tls_rejects_another_leaf(tmp_path):
+    import providers
+    import ssl
+    import threading
+    from http.server import HTTPServer, BaseHTTPRequestHandler
+
+    key, cert = tmp_path / "key", tmp_path / "cert"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key,
+                    "-out", cert, "-days", "1", "-subj", "/CN=127.0.0.1"], check=True, capture_output=True)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    with HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            address = server.server_address
+            assert providers.board_certificate(*address, lambda _: False) is None
+            context, leaf = providers.board_certificate(*address, lambda _: True)
+            assert context.verify_mode == ssl.CERT_REQUIRED
+            providers.pinned_connection(*address, context, leaf).close()
+            with pytest.raises(ssl.SSLError):
+                providers.pinned_connection(*address, context, b"wrong")
+        finally:
+            server.shutdown()

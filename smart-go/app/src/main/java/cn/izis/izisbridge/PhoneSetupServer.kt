@@ -114,7 +114,7 @@ internal class PhoneSetupServer(
                 return false
             }
             when (request[0]) {
-                "GET" -> reply(socket, "200 OK", page())
+                "GET" -> reply(socket, "200 OK", page(), localFields["fingerprint"])
                 "POST" -> {
                     require(headers["origin"] == null || headers["origin"] == "https://$authority")
                     require(headers["transfer-encoding"] == null)
@@ -168,7 +168,8 @@ internal class PhoneSetupServer(
         return false
     }
 
-    private fun reply(socket: SSLSocket, status: String, body: String) {
+    private fun reply(socket: SSLSocket, status: String, body: String, computer: String? = null) {
+        val paired = computer?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }?.let { "IZIS-Computer: $it\r\n" }.orEmpty()
         val html = ("""<!doctype html><html lang="en"><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>IZIS Open Go setup</title>
@@ -183,7 +184,7 @@ internal class PhoneSetupServer(
             $body</html>""").toByteArray(Charsets.UTF_8)
         socket.outputStream.apply {
             write(("HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${html.size}\r\n" +
-                "Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
+                "${paired}Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
                 "X-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; " +
                 "style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\r\n\r\n")
                 .toByteArray(Charsets.US_ASCII))
@@ -228,13 +229,16 @@ internal fun parseSetupForm(body: String): Map<String, String> = buildMap {
         val pieces = pair.split('=', limit = 2)
         require(pieces.size == 2)
         val key = URLDecoder.decode(pieces[0], "UTF-8")
-        require(key in setOf("provider", "host", "port", "fingerprint", "token", "credential", "action") && key !in this)
+        require(key in setOf("provider", "host", "port", "fingerprint", "token", "credential", "action", "replace", "computer") && key !in this)
         put(key, URLDecoder.decode(pieces[1], "UTF-8").trim())
     }
 }
 
 private fun html(value: String) = value.replace("&", "&amp;").replace("<", "&lt;")
     .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+
+private fun replaceCheck(provider: String) =
+    """<label><input type="checkbox" name="replace" value="yes" style="width:auto"> Replace saved ${if (provider == "cloud") "Read19" else "Kifubara"} credential if present</label>"""
 
 private fun setupPage(fields: Map<String, String>, message: String, canDiscover: Boolean, desktops: List<String>) = """
     <main><h1>Configure IZIS Open Go</h1>
@@ -247,6 +251,7 @@ private fun setupPage(fields: Map<String, String>, message: String, canDiscover:
     <a href="https://read19.com/en/developers" rel="noreferrer">Read19 developer instructions</a></p>
     <input type="hidden" name="provider" value="cloud">
     <label>Analysis key or WSS URL<input name="credential" type="password" required autocomplete="new-password"></label>
+    ${replaceCheck("cloud")}
     <button>Save Read19</button></form></section>
     <section>
     <form method="post" autocomplete="off">
@@ -256,6 +261,7 @@ private fun setupPage(fields: Map<String, String>, message: String, canDiscover:
     <a href="https://kifubara.app/katrain" rel="noreferrer">Kifubara setup instructions</a></p>
     <input type="hidden" name="provider" value="kifubara">
     <label>Personal WSS URL<input name="credential" type="password" required autocomplete="new-password"></label>
+    ${replaceCheck("kifubara")}
     <button>Save Kifubara</button></form></section>
     <details><summary>Advanced · legacy computer pairing</summary>
     <h2>Local computer</h2>
