@@ -1,8 +1,17 @@
 # Install IZIS Open and play your first game
 
-[简体中文](../../docs/zh-CN/INSTALL.md) · [Download Setup for Windows and Linux](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.3/IZIS-Open-Setup-1.0.0-rc.3.zip)
+[简体中文](../../docs/zh-CN/INSTALL.md) · [Download Setup for Windows and Linux](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.4/IZIS-Open-Setup-1.0.0-rc.4.zip)
 
-**Updating from RC1 or RC2?** Close Companion and save your game. Back up the entire `runtime` folder and any custom profiles privately. Extract the new Setup ZIP into your original folder, keeping your data. Choose **2 · Update**. Your existing pairing should keep working.
+## One-time migration
+
+**RC3 and earlier have a different signature.** Android 7.1 cannot update them in place. Setup stops before changing the board. Leave the old app installed until you are ready to lose anything you cannot restore.
+
+1. Choose **Save and leave**. Finish any board-only or cloud game you need to resume. In **Library → Game details → Export SGF**, export each important game, including annotated study records. Copy the files off the board and open them to verify moves, comments and branches. SGFs restore review positions, not live matches.
+2. Record your settings, favorites, custom titles and study progress manually. Keep original import files. Close Companion and privately back up the entire computer `runtime` folder and any custom profiles. Keep that folder in place when extracting RC4. Choose **2 · Update** on the computer.
+3. **Only after checking your backups**, manually uninstall the old IZIS Open Go app in Android Settings → Apps. This erases its private data. Leave the original IZIS launcher and manufacturer apps installed. Rerun Setup and choose **3 → 2** for the board.
+4. Pair again with the same Companion profile. In **Library → My Games → Sources**, choose **Refresh desktop games**. Check **Unfinished Games** for matches saved by that computer. Re-import other SGFs from Sources, restore preferences and favorites manually, and re-enter Read19 and Kifubara credentials. Board-only study progress and unsaved drafts do not transfer automatically.
+
+For future production-signed updates keep the app installed, back up your data and choose **2 · Update**. Stop if the certificate changes unexpectedly.
 
 ## First installation
 
@@ -46,7 +55,7 @@ Keep the temporary link and QR private. Anyone on the same subnet with the link 
 
 ## Troubleshooting
 
-- **Board missing during installation** — Android Settings → Wi-Fi → tap the connected network → IP address. Choose **Help** and enter just that address. Menu names vary by firmware. Approve only your own computer if Android asks. Wait for the board to respond before retrying an interrupted install. Never uninstall to bypass a signature warning.
+- **Board missing during installation** — Android Settings → Wi-Fi → tap the connected network → IP address. Choose **Help** and enter just that address. Menu names vary by firmware. Approve only your own computer if Android asks. Wait for the board to respond before retrying an interrupted install. For a known older test build follow the migration steps above. Stop for any unexpected signature warning.
 - **No installation access** — Only authorized network ADB was verified on the M339 in earlier testing. USB debugging and automatic discovery of an unconfigured M339 are unverified. Setup checks attached devices and your last successful private address, without sweeping the network. The usual installation port is 5555. If your board does not already allow installation, ask the supplier for its supported installation method. Never enable debugging just to play.
 - **Computer missing during play** — Wake it, start Companion and press **Retry**. Avoid guest Wi-Fi. Allow Companion only on trusted private networks (TCP and UDP 8767). Never forward these ports. If broadcasts are blocked, use **Advanced setup** in the search dialog to find a computer by its private address.
 - **Identity changed** — Stop and check which computer you selected. Restore its original profile if possible. Only if the change is expected, pair again and compare both displays. Check your resumed position before replaying a move after a network failure.
@@ -59,7 +68,7 @@ Keep the temporary link and QR private. Anyone on the same subnet with the link 
 The Setup ZIP contains the same files as the companion ZIP plus the signed APK and its checksum. Check the external SHA256SUMS against your download before running it. For separate downloads put the exact matching APK beside the scripts. The installer checks the KaTrain revision and standard model, verifies the official [KataGo 1.18.1 CPU archive](https://github.com/lightvector/KataGo/releases/tag/v1.18.1) on download and requests a real 9×9 move. No dedicated GPU is needed.
 
 - Manual desktop setup uses `bash install.sh` or `install.bat`. Add `--autostart` for login startup. View pairing details privately with `./run.sh --pair` or `run.bat --pair`.
-- For manual ADB setup put adb on PATH and run `.venv/bin/python board.py` or `.venv\Scripts\python.exe board.py` after desktop setup. Options include `--check` for the APK alone, `--apk "path"` and `--serial SERIAL`. This advanced path relies on you to identify the correct target. Android enforces signing compatibility for in-place installs. The guided path also prechecks known installed builds or uses Android SDK apksigner if available. Both check the exact new APK and read back its version and bytes.
+- For manual ADB setup put adb on PATH and run `.venv/bin/python board.py` or `.venv\Scripts\python.exe board.py` after desktop setup. Options include `--check` for the APK alone, `--apk "path"` and `--serial SERIAL`. This advanced path relies on you to identify the correct target. Android enforces signing compatibility for in-place installs. Both paths precheck known installed builds or use Android SDK apksigner if available. Both check the exact new APK and read back its version and bytes.
 
 ## Optional setup
 

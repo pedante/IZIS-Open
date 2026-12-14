@@ -2,7 +2,7 @@
 
 [简体中文](zh-CN/LOCALIZATION.md) · [Screenshots and language selection](../smart-go/desktop/QUICKSTART.md)
 
-RC3 ships one APK. AppCompat stores the language choice. The default follows Android, with English as the fallback. Home, Settings, match controls, physical instructions, teaching, review, library, analysis, Josekipedia navigation, connections and private setup pages use Android resources. The catalog check covers 1,013 matching IDs. It measures resource parity. It cannot detect every hardcoded message or judge wording and fit.
+RC4 ships one APK. AppCompat stores the language choice. The default follows Android, with English as the fallback. Home, Settings, match controls, physical instructions, teaching, review, library, analysis, Josekipedia navigation, connections and private setup pages use Android resources. The catalog check covers 1,013 matching IDs. It measures resource parity. It cannot detect every hardcoded message or judge wording and fit.
 
 ## Changing a label
 

@@ -22,7 +22,7 @@ Use JDK 25, Android SDK Platform 37, Build Tools 36.0.0 and platform-tools. Set 
 adb devices -l
 ```
 
-Debug outputs are under `app/build/outputs/apk/`. The board app uses application ID `cn.izis.local.smartgo.dev` and supports API 25. For an in-place installation use the original signing certificate and `adb -s SERIAL install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk` after closing board apps. A development key that differs from the original cannot update a user's build. Keep the existing app and credentials in place when a signature check fails.
+Debug APKs under `app/build/outputs/apk/debug/` are for separate development devices only. Both variants use `cn.izis.local.smartgo.dev` and support API 25. Never install a debug build over a production installation.
 
 Run instrumentation on a disposable emulator with matching app and test APKs. Use `adb -s SERIAL shell am instrument -w cn.izis.local.smartgo.dev.test/androidx.test.runner.AndroidJUnitRunner`. Tests that need a fixture disclose it or skip. The optional `-e screens true` captures the app's own views. Mock serial and real paired KataGo tests exercise a software boundary. Record physical placement, light visibility and handoff separately. [Testing and optional fixtures](../docs/TESTING.md) · [Release checks](../docs/RELEASE.md)
 
@@ -62,7 +62,7 @@ Keep Android Keystore and production `FLAG_SECURE` in place. Never commit a user
 - Controls use a shared bearer per desktop profile. Recent request IDs, revisions and controller leases protect against accidental repeats. Anyone with the bearer can issue new requests. Forgetting a board does not revoke copies. If exposed, stop Companion, protect the games, retire the compromised profile identity and re-pair every board with a fresh identity.
 - Desktop profile files contain secrets in plaintext. Keep them private and encrypt backups. The temporary setup URL grants access. Never share it or the QR. Check the full one-use certificate fingerprint before submitting. The installer also checks the paired computer fingerprint. This identifies the configured computer to the installer and does not authenticate the browser. The page closes after a successful save, cancellation or five minutes.
 - The [installer](desktop/manage.py) checks KaTrain's revision and tracked files, hashes the standard model and downloaded KataGo archive, and reuses an existing engine. Platform tools and the optional model have download pins. Use a private, trusted directory. Existing executables, package managers and transitive Python dependencies are outside those hash checks.
-- RC3 is a debuggable, [debug-signed build](https://developer.android.com/studio/publish/app-signing). Protect the original keystore like a release key. Authorized ADB access can expose app-private data. The default debug keystore password is public and the key may be shared across local projects. This signing setup is unsuitable for normal store distribution. A replacement debug key breaks in-place updates on API 25. Never uninstall to bypass a mismatch. Decide the distribution and migration policy before stable 1.0.
+- RC4 and later public builds use the permanent release certificate. Protect the old debug key for historical builds. On API 25 the signatures are incompatible. Follow the [one-time migration](desktop/QUICKSTART.md#one-time-migration) for older test builds. Stop on any other mismatch.
 - The [updater](desktop/board.py) checks the exact new APK digest, including its signing block. It verifies the signer when apksigner is available. Guided upgrades without apksigner recognize known installed APK hashes. Verify the signed candidate and update pins before [packaging](../docs/RELEASE.md#preparing-a-candidate). Review [license notices](../docs/NOTICES.md).
 
 ### Release signing
@@ -78,4 +78,4 @@ apksigner verify --min-sdk-version 25 --verbose --print-certs "$apk"
 aapt dump badging "$apk"
 ```
 
-Check the certificate SHA-256 against the approved signer, the package and version against the intended release, and the absence of `application-debuggable`. End the private session. Production signing has no debug fallback. Changing the signing certificate blocks RC3 updates on Android 7.1. Stop before distribution if it differs. Uninstalling removes private games, settings and device-bound credentials. Exported SGFs cannot restore all app state. A new signer also requires a migration decision and installer pin review.
+Compare the signer SHA-256 with `SIGNER` in [board.py](desktop/board.py). Confirm version, package and absence of `application-debuggable`. End the private session. Use the same keystore for every public update. Never change the signer pin to work around a failed check.

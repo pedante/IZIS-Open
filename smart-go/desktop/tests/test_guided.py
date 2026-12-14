@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess
+from unittest.mock import Mock
 
 import pytest
 
@@ -151,6 +152,29 @@ def test_board_write_and_readback(folder, monkeypatch, case):
         with pytest.raises(SystemExit):
             board.install(apk, "board", guided=True)
     assert len(writes) == int(case in ("clean", "update", "bad_pull"))
+
+
+@pytest.mark.parametrize("guided, language, warning", [(True, "2", "一次性迁移"), (False, "1", "one-time migration")])
+def test_rc3_stops_before_writing(folder, monkeypatch, guided, language, warning):
+    monkeypatch.setenv("IZIS_LANGUAGE", language)
+    digest = Mock()
+    digest.hexdigest.return_value = "259f90df63ee67b9ba8e1b9ef2398377ac07e6d618cfd3a8d6bbae00072bdb13"
+    monkeypatch.setattr(board.hashlib, "sha256", lambda data: digest)
+
+    def adb(*args, **kwargs):
+        if "pull" in args:
+            Path(args[-1]).write_bytes(b"fixture")
+            return ""
+        assert "shell" in args
+        if "list" in args:
+            return "package:" + board.PACKAGE
+        if "path" in args:
+            return "package:/data/app/base.apk"
+        return {"ro.product.model": "Uniwin M339", "ro.build.version.sdk": "25"}[args[-1]]
+
+    monkeypatch.setattr(board, "adb", adb)
+    with pytest.raises(SystemExit, match=warning):
+        board.install(folder / board.APK, "board", guided=guided)
 
 
 def test_wrong_signer_cannot_be_overridden(folder, monkeypatch):

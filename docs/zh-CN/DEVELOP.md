@@ -2,7 +2,11 @@
 
 [English](../../smart-go/README.md) · [用户安装](INSTALL.md) · [硬件与协议](HARDWARE.md)
 
-## RC3 验收范围
+## RC4 签名与验证
+
+RC4（版本号 21）起公开安装包统一使用正式密钥。已核对 v2 签名、最低 API 25 和不可调试标志。在独立 API 25 模拟器上安装同签名预检版后，用完整包中的正式签名 APK 同版本覆盖安装并启动，应用 UID 和首次安装时间保持不变。尚未进行 M339 实测或真实棋谱迁移。旧测试版请先阅读[一次性迁移说明](INSTALL.md#一次性迁移)。
+
+## RC3 历史验收范围
 
 用户在 Windows 上绕过 RC2 启动脚本问题后，已成功连接并操作实体 IZIS 棋盘。各项硬件测试仍需分别记录。RC3 本轮没有接入实体棋盘。
 
@@ -30,7 +34,7 @@
 adb devices -l
 ```
 
-应用最低 API 25，包名为 `cn.izis.local.smartgo.dev`，上板须保留原厂启动器与原签名。需要覆盖安装时优先使用同版发行包内的安装脚本。开发安装命令为 `adb -s SERIAL install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk`。签名不符时停止并保留原有数据。
+应用最低 API 25，包名为 `cn.izis.local.smartgo.dev`，请保留原厂启动器。RC4 及以后的更新必须沿用正式签名。需要覆盖安装时优先使用同版发行包内的安装脚本。以下调试安装命令仅限独立开发设备，不能覆盖正式签名版： `adb -s SERIAL install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk`。签名不符时停止并保留原有数据。
 
 在一次性模拟器中安装对应测试 APK。可用 `adb -s SERIAL shell am instrument -w cn.izis.local.smartgo.dev.test/androidx.test.runner.AndroidJUnitRunner`。参数 `-e screens true` 把测试界面保存至私有目录。模拟串口服务只用于测试。真机复查传感器、灯光及退出后的原厂接管，并单独说明模拟和实物结果。
 
@@ -42,7 +46,7 @@ adb devices -l
 
 同一电脑配置下的棋盘共用访问令牌。在棋盘上忘记连接不会撤销其他副本。若令牌泄露，请停止电脑端，保全棋谱，更换配对身份，并逐台重新配对。电脑端配置含明文凭据，请限制文件权限并加密备份。发现和控制端口（UDP 和 TCP 8767）只对可信局域网开放。此协议尚未经过独立密码学审计。
 
-RC3 使用调试签名且允许调试。请妥善保管原密钥库，限制 ADB 访问。API 25 设备更换签名后无法直接覆盖安装。正式发布前须确定签名和升级方案，并[核对许可](../NOTICES.md)。
+RC3 使用调试签名且允许调试。请妥善保管原密钥库，限制 ADB 访问。API 25 设备更换签名后无法直接覆盖安装。正式发布前请[核对许可](../NOTICES.md)。
 
 本地开发继续用 `:app:assembleDebug`。发行版请按[签名步骤](../../smart-go/README.md#release-signing)在私密环境中提供仓库外的密钥库、别名和密码。从 `smart-go/` 运行 `./gradlew --no-daemon --no-configuration-cache :app:assembleRelease`。核对签名、版本及不可调试标志。不得使用默认调试密钥作为备用签名。更换证书会阻止安卓 7.1 设备覆盖安装。卸载会清除私人棋谱、设置和凭据，导出的 SGF 不能恢复全部状态。
 

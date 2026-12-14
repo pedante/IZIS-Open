@@ -16,7 +16,9 @@ This is an **independent, unofficial community project**. It uses the original I
 
 The **UniWin M339** is the tested board. For local AI, use a Windows x64 or Linux x86-64 computer on the same trusted network. You can review local SGFs without a computer. Read19 and Kifubara are optional online services. The board app and installer support English and Simplified Chinese.
 
-1. Download the [1.0 RC3 Setup ZIP](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.3) for Windows or Linux. This testing release includes the matching board app. [Release status](docs/RELEASE.md)
+**Coming from RC3 or earlier?** [Read the one-time migration steps](smart-go/desktop/QUICKSTART.md#one-time-migration) before removing anything. RC4 uses the permanent signing key.
+
+1. Download the [1.0 RC4 Setup ZIP](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.4) for Windows or Linux. This testing release includes the matching board app. [Release status](docs/RELEASE.md)
 2. [Install, pair and play your first game](smart-go/desktop/QUICKSTART.md). Start with a clear board and a 9×9 match.
 3. [Find something to try in the player guide](smart-go/MANUAL.md), or [see how a session feels](docs/presentation/SHOWCASE.md).
 

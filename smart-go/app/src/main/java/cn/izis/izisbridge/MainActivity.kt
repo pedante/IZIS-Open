@@ -1325,7 +1325,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun localComputerHelp() = websiteOnPhone(getString(R.string.install_and_run_local_katago),
-        "https://github.com/pedante/IZIS-Open/blob/smart-go-v0.9.2/smart-go/desktop/QUICKSTART.md")
+        "https://github.com/pedante/IZIS-Open/blob/main/smart-go/desktop/QUICKSTART.md")
     private data class ScreenPosition(
         val size: Int, val rules: GameRules, val komi: Double, val stones: IntArray, val physical: IntArray?,
         val captures: IntArray, val human: Int, val opponent: String, val lastMove: Int?,

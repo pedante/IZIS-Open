@@ -8,10 +8,10 @@ import subprocess
 import tempfile
 
 PACKAGE = "cn.izis.local.smartgo.dev"
-VERSION = "1.0.0-rc.3"
+VERSION = "1.0.0-rc.4"
 APK = f"IZIS-Open-Go-{VERSION}.apk"
-DIGEST = "259f90df63ee67b9ba8e1b9ef2398377ac07e6d618cfd3a8d6bbae00072bdb13"
-SIGNER = "c204fc4827a15145ec1434901b163c35949c57e6982055e776691946cccb61bc"
+DIGEST = "f0184bd2df34f482a44ac2b4fa671ce7cc87f918c200d9c765d37e3a0c86493f"
+SIGNER = "1a2c5f823824910281ad060af8e16fb8fe07104b229e28d8416529d01eb3f7ca"
 
 
 def load_language():
@@ -54,6 +54,19 @@ def verify(path, *, existing=False):
     digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
     if not existing and digest != DIGEST:
         raise SystemExit(tr(f"Missing or changed {APK} (SHA-256). Extract the complete Setup ZIP again.", "安装包缺失或已被修改，请重新解压完整安装包。"))
+    if existing and digest in {
+        "259f90df63ee67b9ba8e1b9ef2398377ac07e6d618cfd3a8d6bbae00072bdb13",
+        "3254e28f625484937737fd99221c6730b9ea2cd5565f34311225bc758da95b75",
+        "90090ed9f56b38a51213cc6d98a4039b8f9bf1cbf8123849d348105bdca564e0",
+        "533e47cd4302b664be9e7d073acd341683c829a986e0faf0af15602f961c5ed8",
+        "6e87150e30211ef6d15b9320891790677fd13354d0c57a4dc1ed46191b8a9365",
+    }:
+        raise SystemExit(tr(
+            "Earlier test build detected. RC4 starts a new signing identity. Android cannot update this copy in place. "
+            "Nothing was removed. Before any manual uninstall, export and verify your SGFs, back up Companion runtime "
+            "and read the one-time migration steps in QUICKSTART.md. Uninstalling erases board data. Pair again and re-enter provider credentials.",
+            "检测到旧测试版。RC4 启用新签名，安卓无法覆盖安装。未移除原应用。手动卸载前请导出并核对 SGF，备份电脑端 runtime，"
+            "并阅读 INSTALL.zh-CN.md 的一次性迁移说明。卸载会清除棋盘应用数据，之后需重新配对并填写在线服务凭据。"))
     # Exact file pin includes the signing block. Check Android's signature scheme too when SDK tools exist.
     signer = shutil.which("apksigner")
     if signer:
@@ -64,14 +77,7 @@ def verify(path, *, existing=False):
                                 "无法核实应用签名。请保留原应用，检查下载文件。")) from error
         if f"signer #1 certificate sha-256 digest: {SIGNER}" not in result.lower().splitlines():
             raise SystemExit(tr("Different signing certificate. Installation cancelled.", "签名不符。安装已取消，请保留原应用。"))
-    # Earlier signed RC2, RC1 and 0.9.2 builds.
-    elif existing and digest not in {
-        DIGEST,
-        "3254e28f625484937737fd99221c6730b9ea2cd5565f34311225bc758da95b75",
-        "90090ed9f56b38a51213cc6d98a4039b8f9bf1cbf8123849d348105bdca564e0",
-        "533e47cd4302b664be9e7d073acd341683c829a986e0faf0af15602f961c5ed8",
-        "6e87150e30211ef6d15b9320891790677fd13354d0c57a4dc1ed46191b8a9365",
-    }:
+    elif existing and digest != DIGEST:
         raise SystemExit(tr("Unknown installed build. Keep the existing app. Check its certificate with Android SDK apksigner.", "无法验证原应用的签名。请保留原应用，使用 Android SDK 的 apksigner 核对签名。"))
 
 
@@ -97,7 +103,7 @@ def install(apk, serial, *, guided=False):
         raise SystemExit(tr("Expected an IZIS UniWin M339 with the original launcher. No changes made.", "未找到带原厂启动器的 UniWin M339。没有进行更改。"))
     if int(adb(*target, "shell", "getprop", "ro.build.version.sdk")) < 25:
         raise SystemExit(tr("Requires Android API 25 or later.", "需要安卓 7.1 或更新版本。"))
-    if guided and f"package:{PACKAGE}" in adb(*target, "shell", "pm", "list", "packages", PACKAGE).splitlines():
+    if f"package:{PACKAGE}" in adb(*target, "shell", "pm", "list", "packages", PACKAGE).splitlines():
         print(tr("Checking the installed app…", "正在检查棋盘上的应用…"))
         if check_installed(target, existing=True):
             if f"versionName={VERSION}" not in adb(*target, "shell", "dumpsys", "package", PACKAGE).split():
@@ -108,8 +114,7 @@ def install(apk, serial, *, guided=False):
              "请先保存并退出棋局。已有棋谱和设置会保留。"))
     if input(tr("Install on this board? [y/N] ", "在这台棋盘上安装？[是/否] ")).strip().lower() not in ("install", "yes", "y", "是"):
         raise SystemExit(tr("Cancelled.", "已取消。"))
-    if guided:
-        verify(apk)
+    verify(apk)
     print(tr("Installing IZIS Open Go. Keep your board connected.", "正在安装 IZIS Open Go，请保持连接。"), flush=True)
     try:
         with activity(tr("Android installation", "安装安卓应用")):

@@ -1,8 +1,17 @@
 # 安装 IZIS Open，开始第一盘棋
 
-[English](../../smart-go/desktop/QUICKSTART.md) · [下载 Windows 和 Linux 通用安装包](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.3/IZIS-Open-Setup-1.0.0-rc.3.zip)
+[English](../../smart-go/desktop/QUICKSTART.md) · [下载 Windows 和 Linux 通用安装包](https://github.com/pedante/IZIS-Open/releases/download/v1.0.0-rc.4/IZIS-Open-Setup-1.0.0-rc.4.zip)
 
-**从 RC1 或 RC2 更新**　先保存棋局，退出电脑端。妥善备份整个 `runtime` 文件夹及自定义配置。将新版完整安装包解压到原目录，保留原有数据。选择 **2 · 更新**，通常不用重新配对。
+## 一次性迁移
+
+**RC3 及更早版本的签名不同。** 安卓 7.1 无法直接覆盖安装。安装程序会在修改棋盘前停止。如果仍有无法恢复且需要保留的内容，请先保留旧应用。
+
+1. 选择**保存并退出**。仅保存在棋盘上的对局和在线对局如需续下，请先下完。打开**棋谱库 → 棋谱详情 → 导出 SGF**，逐局导出重要棋谱及带注释的研习记录。将文件复制到电脑并打开，核对着手、注释和变化。导入 SGF 可复盘，无法恢复进行中的对局。
+2. 记下设置、收藏、自定义标题和研习进度，保留原始导入文件。退出电脑端，私下备份整个 `runtime` 目录和自定义配置。在原目录解压 RC4，保留原数据，选择 **2 · 更新**。
+3. **确认备份可用后**，再到安卓设置 → 应用中手动卸载旧版 IZIS Open Go。此操作会清除它的私有数据。请保留原厂启动器及所有原厂应用。再次运行安装程序，选择 **3 → 2** 安装棋盘端。
+4. 重新配对原电脑端配置。进入**棋谱库 → 我的棋谱 → 来源**，选择**刷新电脑端棋谱**。在**未完棋局**中查看该电脑保存的对局。通过来源重新导入其他 SGF，手动恢复设置和收藏，重新填写 Read19 和 Kifubara 凭据。棋盘本地研习进度和未保存的草稿不会自动迁移。
+
+以后使用同一正式签名的版本可直接更新。请先备份，保留应用并选择 **2 · 更新**。遇到意外的签名变化请停止安装。
 
 ## 第一次安装
 
@@ -46,7 +55,7 @@
 
 ## 连不上时
 
-- **安装时找不到棋盘**　打开棋盘的安卓设置，进入 WLAN，点已连接的网络，查看 IP 地址。固件不同，菜单名称可能略有差异。在安装程序里选连接帮助，输入这个地址即可。如有提示，只授权自己的电脑。安装中断时等棋盘恢复响应后再重试。签名不符时不要卸载原应用。
+- **安装时找不到棋盘**　打开棋盘的安卓设置，进入 WLAN，点已连接的网络，查看 IP 地址。固件不同，菜单名称可能略有差异。在安装程序里选连接帮助，输入这个地址即可。如有提示，只授权自己的电脑。安装中断时等棋盘恢复响应后再重试。仅已确认的旧测试版按上文迁移。其他签名异常请停止安装。
 - **棋盘不允许安装**　M339 以往实测通过的是已授权的网络 ADB 安装。USB 调试和未配置棋盘的自动发现尚未验证。程序检查已连接设备和上次成功的地址，不扫描整个网络。默认安装端口为 5555。如果棋盘尚不允许安装，请向经销商确认支持的安装方法。下棋无需开启调试。
 - **下棋时找不到电脑**　唤醒电脑，启动电脑端，点 **重试**。避开访客网络。仅在可信的私人网络中允许电脑端通信（TCP 和 UDP 8767），不要在路由器上转发端口。广播受限时，可在查找窗口的 **高级设置** 中输入电脑的内网地址。
 - **电脑身份变化**　先检查选中的电脑，尽量恢复原配置。只有确认变更符合预期时才重新配对，核对两边的数字。断线后先核实局面再补棋。
@@ -59,6 +68,6 @@
 Setup 包比单独的电脑端 ZIP 多了同版签名 APK 和校验值。运行前用外部 SHA256SUMS 核对下载文件。分开下载时，把同版 APK 放到安装脚本旁。安装程序核对 KaTrain 版本和标准模型，下载时校验官方 [KataGo 1.18.1 CPU 引擎](https://github.com/lightvector/KataGo/releases/tag/v1.18.1)，再让它在九路盘上实际算一手。不需要独立显卡。
 
 - 手动安装电脑端运行 `bash install.sh` 或 `install.bat`，加 `--autostart` 可设置登录启动。在私密终端用 `./run.sh --pair` 或 `run.bat --pair` 查看配对信息。
-- 手动通过 ADB 安装时，把 adb 放到 PATH。装好电脑端后，运行 `.venv/bin/python board.py` 或 `.venv\Scripts\python.exe board.py`。加 `--check` 只检查安装包，`--apk "路径"` 指定文件，`--serial 设备号` 选择设备。手动方式需自己确认目标设备。覆盖安装时 Android 会检查签名兼容性。引导安装还会事先核对已知旧版，或调用已有的 Android SDK apksigner 检查签名。两种方式都会核对新版安装包，装好后回读版本和文件。
+- 手动通过 ADB 安装时，把 adb 放到 PATH。装好电脑端后，运行 `.venv/bin/python board.py` 或 `.venv\Scripts\python.exe board.py`。加 `--check` 只检查安装包，`--apk "路径"` 指定文件，`--serial 设备号` 选择设备。手动方式需自己确认目标设备。覆盖安装时 Android 会检查签名兼容性。两种方式都会事先核对已知旧版，或调用已有的 Android SDK apksigner 检查签名。两种方式都会核对新版安装包，装好后回读版本和文件。
 - 拟人和历史棋风需要可选 Human SL 模型。先关闭电脑端。Linux 运行 `.venv/bin/python -c 'from izis_katrain.human_model import install; install("runtime/katago")'`。Windows 命令提示符运行 `.venv\Scripts\python.exe -c "from izis_katrain.human_model import install; install('runtime/katago')"`。下载约 99 MB，会校验文件。 [模型说明](../../smart-go/desktop/HUMAN-SL-LICENSE.txt)
 - 默认配置在 `runtime/local-9`。没有这个目录而旧的 `runtime/session` 有配置时，会继续用旧目录。用 `IZIS_RUNTIME` 指定其他目录时，安装和启动都要使用同一值。
