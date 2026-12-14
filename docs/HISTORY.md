@@ -1,12 +1,12 @@
 # Release history and hardware research
 
-[Current checks](RELEASE.md) · [简体中文](zh-CN/README.md#研究与验收) · [All published files](https://github.com/pedante/IZIS-Open/releases)
+[Current checks](RELEASE.md) · [简体中文](zh-CN/README.md#研究与验收) · [Current downloads](https://github.com/pedante/IZIS-Open/releases)
 
 | Version | Milestone |
 | --- | --- |
 | [1.0 RC3](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.3) | Updated Windows and Linux installers, bilingual setup and optional provider transfer. |
-| [RC2](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.2) · [RC1](https://github.com/pedante/IZIS-Open/releases/tag/v1.0.0-rc.1) | Eight-digit comparison and guided installation. Use RC3 for the corrected Windows launcher. |
-| [0.9.2 RC2](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.2) · [RC1](https://github.com/pedante/IZIS-Open/releases/tag/v0.9.2-rc.1) | Earlier Smart Go builds. [Historical reports by version](https://github.com/pedante/IZIS-Open/blob/88f5601/docs/HISTORY.md). |
+| [RC2](https://github.com/pedante/IZIS-Open/tree/v1.0.0-rc.2) · [RC1](https://github.com/pedante/IZIS-Open/tree/v1.0.0-rc.1) | Source tags for eight-digit comparison and guided installation. Use RC3 for the corrected Windows launcher. |
+| [0.9.2 RC2](https://github.com/pedante/IZIS-Open/tree/v0.9.2-rc.2) · [RC1](https://github.com/pedante/IZIS-Open/tree/v0.9.2-rc.1) | Earlier Smart Go source tags. [Historical reports by version](https://github.com/pedante/IZIS-Open/blob/88f5601/docs/HISTORY.md). |
 
 ## Hardware research
 

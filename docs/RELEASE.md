@@ -16,8 +16,8 @@ To repeat on a disposable emulator with no configured accounts, install the matc
 
 ## Preparing a candidate
 
-1. Review [notices](NOTICES.md), [security and signing](../smart-go/README.md#security-and-upgrades) and the [test guide](TESTING.md). Use the intended version, increasing version code and existing signer. Verify the package, API level and signer with Android build tools against the previous signed APK.
-2. Update the version and exact APK SHA-256 pin in `smart-go/desktop/board.py`. Place the signed APK under `smart-go/artifacts/v<version>/` with the expected name. From the repository root run `python3 smart-go/package_installer.py`. It writes into `review/` and can overwrite an earlier candidate there.
+1. Review [notices](NOTICES.md), [security and signing](../smart-go/README.md#security-and-upgrades) and the [test guide](TESTING.md). Use the intended version and a higher version code. Follow the [release signing steps](../smart-go/README.md#release-signing). Verify the package, API level and signer with Android build tools against the previous signed APK.
+2. Keep the previous digest in the fallback list for upgrades without apksigner. Update the version and exact APK SHA-256 pin in `smart-go/desktop/board.py`. Place the signed APK under `smart-go/artifacts/v<version>/` with the expected name. From the repository root run `python3 smart-go/package_installer.py`. It writes into `review/` and can overwrite an earlier candidate there.
 3. Inspect the explicit file list, both guides, license notices and line endings. Check SHA256SUMS, ZIP integrity and byte equality of the standalone and Setup APK. The Companion ZIP excludes the APK. Test these exact downloads on Windows and Linux. Preserve profiles, pairing and games through upgrades.
 4. Record outstanding results against that candidate. Keep private captures out of Git. Only publish approved binaries through GitHub Releases. Stable release and community announcements require explicit authorization.
 

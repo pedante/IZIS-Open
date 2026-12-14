@@ -20,8 +20,19 @@ android {
 
     buildFeatures { aidl = true }
 
+    signingConfigs {
+        create("production") {
+            storeFile = System.getenv("IZIS_RELEASE_STORE")?.let { file(it) }
+            storePassword = System.getenv("IZIS_RELEASE_STORE_PASSWORD")
+            keyAlias = System.getenv("IZIS_RELEASE_ALIAS")
+            keyPassword = System.getenv("IZIS_RELEASE_KEY_PASSWORD") ?: storePassword
+        }
+    }
+
     buildTypes {
         release {
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("production")
             optimization {
                 enable = false
             }

@@ -44,6 +44,8 @@ adb devices -l
 
 RC3 使用调试签名且允许调试。请妥善保管原密钥库，限制 ADB 访问。API 25 设备更换签名后无法直接覆盖安装。正式发布前须确定签名和升级方案，并[核对许可](../NOTICES.md)。
 
+本地开发继续用 `:app:assembleDebug`。发行版请按[签名步骤](../../smart-go/README.md#release-signing)在私密环境中提供仓库外的密钥库、别名和密码。从 `smart-go/` 运行 `./gradlew --no-daemon --no-configuration-cache :app:assembleRelease`。核对签名、版本及不可调试标志。不得使用默认调试密钥作为备用签名。更换证书会阻止安卓 7.1 设备覆盖安装。卸载会清除私人棋谱、设置和凭据，导出的 SGF 不能恢复全部状态。
+
 ## 测试与打包
 
 [测试指南](../TESTING.md)列出了常规检查、可选棋谱和账号、模拟器与实机验收的区别。在仓库根目录运行 `python3 smart-go/check_translations.py` 核对中英文资源。只有获得授权后才使用真实账号或操作实体棋盘。
