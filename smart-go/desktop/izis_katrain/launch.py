@@ -25,7 +25,7 @@ def configure(runtime, katago, size, visits, backend="local", remote_url=None, h
     if backend not in ("local", "remote"):
         raise ValueError(tr("Unsupported engine backend", "不支持此引擎"))
     runtime = Path(runtime).resolve()
-    runtime.mkdir(parents=True, exist_ok=True)
+    runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.environ.setdefault("KIVY_HOME", str(runtime / "kivy"))
     os.environ.setdefault("KIVY_NO_ARGS", "1")
     os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")

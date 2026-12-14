@@ -57,12 +57,15 @@ def prepare_pairing(directory):
                 sid = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True).strip().split(",")[-1].strip('"')
                 subprocess.run(["icacls", str(key), "/inheritance:r", "/grant:r", f"*{sid}:F", "*S-1-5-18:F"],
                                check=True, capture_output=True)
-            else:
-                key.chmod(0o600)
         der = ssl.PEM_cert_to_DER_cert(cert.read_text())
         atomic_json(config, {"token": secrets.token_urlsafe(32),
                              "fingerprint": hashlib.sha256(der).hexdigest()})
+    if os.name != "nt":
+        key.chmod(0o600)
+        config.chmod(0o600)
     identity = json.loads(config.read_text())
+    if not isinstance(identity.get("token"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{40,80}", identity["token"]):
+        raise ValueError("Invalid pairing token. Restore the original pairing file.")
     der = ssl.PEM_cert_to_DER_cert(cert.read_text())
     if identity["fingerprint"] != hashlib.sha256(der).hexdigest():
         raise ValueError("Restore the original matching certificate and pairing file")

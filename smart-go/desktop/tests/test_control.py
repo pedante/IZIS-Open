@@ -248,6 +248,21 @@ def test_readiness_waits_for_one_engine_response_without_acquiring_game(system, 
         request(control, "study_capabilities")
 
 
+def test_restored_pairing_rejects_truncated_token_without_replacing_it(tmp_path):
+    from izis_katrain.control import prepare_pairing
+    identity = prepare_pairing(tmp_path)
+    config = tmp_path / "pairing.json"
+    identity["token"] = identity["token"][:4]
+    config.write_text(json.dumps(identity))
+    if sys.platform != "win32":
+        config.chmod(0o644)
+    with pytest.raises(ValueError, match="Invalid pairing token"):
+        prepare_pairing(tmp_path)
+    assert json.loads(config.read_text()) == identity
+    if sys.platform != "win32":
+        assert config.stat().st_mode & 0o777 == 0o600
+
+
 def test_incomplete_pairing_preserves_the_original_key(tmp_path):
     from izis_katrain.control import prepare_pairing
     key = tmp_path / "key.pem"

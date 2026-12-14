@@ -22,6 +22,7 @@ def isolate_profile_globals(monkeypatch):
 
 def test_remote_profile_is_private_separate_and_preserved(tmp_path):
     local = configure(tmp_path / "local", "unused", 9, 40)
+    assert stat.S_IMODE(local.stat().st_mode) == 0o700
     original = (local / "config.json").read_bytes()
     remote = configure(tmp_path / "remote", "missing-engine", 9, 40, "remote", URL)
     config = remote / "config.json"
